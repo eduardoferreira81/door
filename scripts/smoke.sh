@@ -14,6 +14,12 @@ case "$variant" in
   *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 iso="${1:-$out/door.iso}"
+out="${DOOR_SMOKE_LOGDIR:-$out}"
+memory="${DOOR_VM_MEMORY:-256M}"
+if [[ ! "$memory" =~ ^[1-9][0-9]*M$ ]]; then
+  printf 'Invalid DOOR_VM_MEMORY: %s\n' "$memory" >&2
+  exit 2
+fi
 budget="${DOOR_BOOT_TIMEOUT:-60}"
 serial="$out/serial.log"
 qemu_log="$out/qemu.log"
@@ -25,7 +31,7 @@ vars="$(mktemp)"
 trap 'rm -f "$vars"' EXIT
 cp "$vars_template" "$vars"
 SECONDS=0
-qemu-system-x86_64 -machine q35,accel=tcg -m 256M \
+qemu-system-x86_64 -machine q35,accel=tcg -m "$memory" \
   -drive "if=pflash,format=raw,readonly=on,file=$firmware" \
   -drive "if=pflash,format=raw,file=$vars" -cdrom "$iso" -boot order=d \
   -display none -monitor none -nic none -serial "file:$serial" \

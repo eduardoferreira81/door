@@ -33,6 +33,19 @@ jobs:
         timeout-minutes: 2
         id: smoke
         run: bash scripts/smoke.sh
+      - name: Verify memory inventory at two VM sizes
+        timeout-minutes: 2
+        run: |
+          DOOR_VM_MEMORY=768M DOOR_SMOKE_LOGDIR=out/ram768 bash scripts/smoke.sh
+          small="$(tr -d '\r' < out/serial.log | sed -n 's/^DOOR_MEMMAP_OK conventional_pages=//p')"
+          large="$(tr -d '\r' < out/ram768/serial.log | sed -n 's/^DOOR_MEMMAP_OK conventional_pages=//p')"
+          # Smoke tests already require exact nonzero hexadecimal markers.
+          extra=$((16#$large - 16#$small))
+          if (( extra < 126976 || extra > 135168 )); then
+            printf 'Unexpected memory inventory change: %s extra pages\n' "$extra" >&2
+            exit 1
+          fi
+          printf 'Conventional 4 KiB pages: %d (256 MiB VM), %d (768 MiB VM)\n' "$((16#$small))" "$((16#$large))"
       - name: Confirm fatal CPU diagnostics in QEMU
         timeout-minutes: 4
         id: faults
@@ -66,6 +79,8 @@ jobs:
           path: |
             out/serial.log
             out/qemu.log
+            out/ram768/serial.log
+            out/ram768/qemu.log
             out/door.iso.sha256
             out/ud/serial.log
             out/ud/qemu.log
