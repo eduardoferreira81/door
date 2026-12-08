@@ -69,6 +69,7 @@ while (( SECONDS < budget )); do
      has_line 'DOOR_SYSCALL_OK version echo unknown' &&
      has_line 'DOOR_SCHEDULER_OK round robin and fault cleanup' &&
      has_line 'DOOR_PREEMPTION_OK timer stopped two spinning tasks' &&
+     has_line 'DOOR_MIXED_RUNQUEUE_OK preempted and cooperative tasks' &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$recover_user" == true ]]; then

@@ -349,46 +349,87 @@ static void init_user_context(UserContext *context, uint64_t seed) {
 }
 
 
-static bool test_task_pair(PagePool *pool, bool second_faults) {
+
+extern const unsigned char door_preempt_blob[], door_preempt_blob_end[];
+extern const unsigned char door_preempt_spin[], door_preempt_spin_end[];
+enum { USER_IF = 1 << 9 };
+
+static unsigned dispatch_task(TaskImage *image, UserContext *context,
+                              uint64_t kernel_cr3, bool timed) {
+    door_active_context = context;
+    const uint64_t cr4 = activate_task_image(image, kernel_cr3);
+    unsigned result = DOOR_PROBE_FAILED;
+    if (!timed || door_timer_begin_slice())
+        result = door_enter_scheduled_user(context);
+    if (timed) door_timer_end_slice();
+    deactivate_task_image(kernel_cr3, cr4);
+    door_active_context = 0;
+    return result;
+}
+
+static bool in_preempt_loop(const UserContext *context) {
+    const uintptr_t entry_ip = (uintptr_t)door_preempt_blob;
+    const uintptr_t first = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin - entry_ip);
+    const uintptr_t end = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin_end - entry_ip);
+    return context->rip >= first && context->rip < end;
+}
+
+static void let_preempted_task_finish(TaskImage *image, UserContext *context) {
+    image->frames[STACK][TABLE_ENTRIES - 2] = 1;
+    context->rflags &= ~(uint64_t)USER_IF;
+}
+
+/* A cooperates, or is preempted; B can co-operate, finish, or fault. */
+typedef enum { PAIR_COOPERATIVE, PAIR_FAULT, PAIR_MIXED } PairMode;
+
+static bool test_task_pair(PagePool *pool, PairMode mode) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
     const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
-    uint32_t trace = 0;
+    uint64_t trace = 0;
     unsigned ready = 3, budget = 8;
-    bool success = false;
+    bool success = false, preempted = false;
     for (unsigned i = 0; i < 2; ++i) {
-        const bool fault_image = second_faults && i == 1;
-        if (!prepare_task_image(&image[i], pool, kernel_cr3,
-                                fault_image ? door_sched_fault_blob : door_sched_blob,
-                                fault_image ? door_sched_fault_blob_end : door_sched_blob_end))
-            goto done;
+        const bool fault_image = mode == PAIR_FAULT && i == 1;
+        const bool busy_image = mode == PAIR_MIXED && i == 0;
+        const unsigned char *code = busy_image ? door_preempt_blob :
+                                   fault_image ? door_sched_fault_blob : door_sched_blob;
+        const unsigned char *end = busy_image ? door_preempt_blob_end :
+                                  fault_image ? door_sched_fault_blob_end : door_sched_blob_end;
+        if (!prepare_task_image(&image[i], pool, kernel_cr3, code, end)) goto done;
         init_user_context(&scheduled_context[i], UINT64_C(0x444f4f5200000000) | i);
+        if (busy_image) scheduled_context[i].rflags |= USER_IF;
     }
-    /* Run ready tasks in round-robin order. Reclaim completed images now,
-       without stopping unrelated tasks. An exhausted budget fails the test. */
     while (ready) {
         for (unsigned i = 0; i < 2; ++i) {
             const unsigned bit = 1u << i;
             if (!(ready & bit)) continue;
             if (!budget--) goto done;
-            door_active_context = &scheduled_context[i];
-            const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
-            const unsigned result = door_enter_scheduled_user(&scheduled_context[i]);
-            deactivate_task_image(kernel_cr3, cr4);
-            door_active_context = 0;
-            if (result < DOOR_PROBE_OK || result > DOOR_PROBE_YIELDED) goto done;
-            trace = (trace << 4) | ((i + 1) << 2) | result;
+            const bool busy = mode == PAIR_MIXED && i == 0;
+            const unsigned result = dispatch_task(&image[i], &scheduled_context[i],
+                                                  kernel_cr3, busy && !preempted);
+            if (result < DOOR_PROBE_OK || result > DOOR_PROBE_PREEMPTED) goto done;
+            trace = (trace << 5) | ((uint64_t)(i + 1) << 3) | result;
+            if (result == DOOR_PROBE_PREEMPTED) {
+                if (!busy || preempted || !in_preempt_loop(&scheduled_context[i])) goto done;
+                preempted = true;
+                let_preempted_task_finish(&image[i], &scheduled_context[i]);
+                continue; /* Remains ready for the queue's next pass. */
+            }
             if (result != DOOR_PROBE_YIELDED) {
                 if (result == DOOR_PROBE_FAULT &&
-                    (!second_faults || i != 1 || door_user_fault.vector != 6))
+                    (mode != PAIR_FAULT || i != 1 || door_user_fault.vector != 6))
                     goto done;
                 if (!release_task_image(&image[i], pool)) goto done;
                 ready &= ~bit;
             }
         }
     }
-    /* A yields twice, B once. B exits/faults before A finishes. */
-    success = trace == (second_faults ? 0x7b7a5u : 0x7b795u);
+    /* Encoded traces check the queue order, not merely eventual completion. */
+    const uint64_t mixed = (12u << 15) | (19u << 10) | (9u << 5) | 17u;
+    const uint64_t cooperative = (11u << 20) | (19u << 15) | (11u << 10) |
+                                 ((mode == PAIR_FAULT ? 18u : 17u) << 5) | 9u;
+    success = trace == (mode == PAIR_MIXED ? mixed : cooperative);
 done:
     for (unsigned i = 0; i < 2; ++i)
         if (!release_task_image(&image[i], pool)) success = false;
@@ -397,20 +438,13 @@ done:
 
 bool door_scheduler_selftest(PagePool *pool) {
     return enable_nx() && legacy_fx_ready() &&
-           test_task_pair(pool, false) && test_task_pair(pool, true);
+           test_task_pair(pool, PAIR_COOPERATIVE) && test_task_pair(pool, PAIR_FAULT);
 }
 
-extern const unsigned char door_preempt_blob[], door_preempt_blob_end[];
-extern const unsigned char door_preempt_spin[], door_preempt_spin_end[];
-
 bool door_preemption_selftest(PagePool *pool) {
-    enum { USER_IF = 1 << 9 };
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
     const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
-    const uintptr_t entry_ip = (uintptr_t)door_preempt_blob;
-    const uintptr_t spin_begin = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin - entry_ip);
-    const uintptr_t spin_end = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin_end - entry_ip);
     bool success = false;
     if (!enable_nx() || !legacy_fx_ready()) return false;
     for (unsigned i = 0; i < 2; ++i) {
@@ -420,38 +454,18 @@ bool door_preemption_selftest(PagePool *pool) {
         init_user_context(&scheduled_context[i], UINT64_C(0x54494d4552000000) | i);
         scheduled_context[i].rflags |= USER_IF;
     }
-
-    /* Each image spins without voluntarily yielding. Only a timer interrupt
-       can return both to the scheduler while they are in their loops. */
-    for (unsigned i = 0; i < 2; ++i) {
-        door_active_context = &scheduled_context[i];
-        const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
-        const bool armed = door_timer_begin_slice();
-        const unsigned result = armed ? door_enter_scheduled_user(&scheduled_context[i])
-                                      : DOOR_PROBE_FAILED;
-        door_timer_end_slice();
-        deactivate_task_image(kernel_cr3, cr4);
-        door_active_context = 0;
-        const uintptr_t stopped_at = scheduled_context[i].rip;
-        if (result != DOOR_PROBE_PREEMPTED || stopped_at < spin_begin || stopped_at >= spin_end)
+    for (unsigned i = 0; i < 2; ++i)
+        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, true) !=
+                DOOR_PROBE_PREEMPTED || !in_preempt_loop(&scheduled_context[i]))
             goto done;
-    }
-
-    /* Resume from each captured instruction with that task's own stack and
-       registers. Mark its private loop flag so the test task can now exit. */
     for (unsigned i = 0; i < 2; ++i) {
-        image[i].frames[STACK][TABLE_ENTRIES - 2] = 1;
-        scheduled_context[i].rflags &= ~(uint64_t)USER_IF;
-        door_active_context = &scheduled_context[i];
-        const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
-        const unsigned result = door_enter_scheduled_user(&scheduled_context[i]);
-        deactivate_task_image(kernel_cr3, cr4);
-        door_active_context = 0;
-        if (result != DOOR_PROBE_OK) goto done;
+        let_preempted_task_finish(&image[i], &scheduled_context[i]);
+        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, false) != DOOR_PROBE_OK)
+            goto done;
     }
     success = true;
 done:
     for (unsigned i = 0; i < 2; ++i)
         if (!release_task_image(&image[i], pool)) success = false;
-    return success && pool->used == used_before;
+    return success && pool->used == used_before && test_task_pair(pool, PAIR_MIXED);
 }
