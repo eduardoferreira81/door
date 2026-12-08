@@ -66,7 +66,12 @@ def exercise(client, transcript, fat):
     if fat:
         listing = command(b"diskls\r")
         assert b"LEIA.TXT\r\n" in listing and b"GRANDE.TXT\r\n" in listing
-        assert b"PASTA\r\n" not in listing
+        assert b"PASTA/\r\n" in listing
+        subdir = command(b"diskls pasta\r")
+        assert b"INTERNA/\r\n" in subdir
+        assert b"NESTED.TXT\r\n" in command(b"diskls pasta/interna\r")
+        assert b"FIM DO ARQUIVO\r\n" in command(b"diskcat pasta/interna/nested.txt\r")
+        assert b"Caminho FAT16 nao e uma pasta." in command(b"diskls LEIA.TXT\r")
         content = command(b"diskcat leia.txt\r")
         assert content.count(b"DOOR FAT16 read-only probe\r\n") == 40
         assert b"FIM DO ARQUIVO\r\n" in content
@@ -145,7 +150,9 @@ def main():
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
         text.write_bytes(b"x" * 4097)
         subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
-        subprocess.run(["mmd", "-i", disk, "::PASTA"], check=True)
+        subprocess.run(["mmd", "-i", disk, "::PASTA", "::PASTA/INTERNA"], check=True)
+        text.write_bytes(b"FIM DO ARQUIVO\n")
+        subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
         before = hashlib.sha256(disk.read_bytes()).digest()
         run_guest(out, directory, disk, fat=True)
         assert hashlib.sha256(disk.read_bytes()).digest() == before

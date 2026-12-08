@@ -3,7 +3,7 @@
 #include <string.h>
 
 enum { ROOT = 17, DATA = 18, SECTORS = 4112 };
-static unsigned char bpb[512], fat[512], root[512], first[512], last[512], output[4096];
+static unsigned char bpb[512], fat[512], root[512], first[512], last[512], subdir[512], output[4096];
 static uint32_t unreadable = UINT32_MAX;
 
 static void put16(unsigned char *p, uint16_t x) {
@@ -21,15 +21,24 @@ static bool read_sector(void *ctx, uint32_t lba, unsigned char *out) {
     case ROOT: in = root; break;
     case DATA: in = first; break;
     case DATA + 3: in = last; break;
+    case DATA + 4: in = subdir; break;
     }
     if (in) memcpy(out, in, 512);
     else memset(out, 0, 512);
     return true;
 }
 
-static void list(void *ctx, const char *name) {
+static void list(void *ctx, const char *name, bool directory) {
     unsigned *count = ctx;
-    assert(!strcmp(name, *count ? "EMPTY.TXT" : "HELLO.TXT"));
+    static const char *const names[] = {"HELLO.TXT", "EMPTY.TXT", "FOLDER"};
+    assert(*count < 3 && directory == (*count == 2));
+    assert(!strcmp(name, names[*count]));
+    ++*count;
+}
+
+static void list_subdir(void *ctx, const char *name, bool directory) {
+    unsigned *count = ctx;
+    assert(!directory && !strcmp(name, "NESTED.TXT"));
     ++*count;
 }
 
@@ -49,6 +58,13 @@ int main(void) {
     memcpy(root + 64, "IGNORED TXT", 11); root[64 + 11] = 0x0f;
     memcpy(root + 96, "EMPTY   TXT", 11);
     memcpy(root + 128, "FOLDER     ", 11); root[128 + 11] = 0x10;
+    put16(root + 128 + 26, 6);
+    memcpy(subdir, ".          ", 11); subdir[11] = 0x10;
+    memcpy(subdir + 32, "..         ", 11); subdir[32 + 11] = 0x10;
+    memcpy(subdir + 64, "NESTED  TXT", 11);
+    put16(subdir + 64 + 26, 5);
+    put16(subdir + 64 + 28, 3);
+    put16(fat + 12, 0xffff);
     put16(fat + 4, 5);
     put16(fat + 10, 0xffff);
     memset(first, 'A', sizeof first);
@@ -57,13 +73,24 @@ int main(void) {
     size_t size = 123;
     unsigned count = 0;
     assert(door_fat_mount(&fs, read_sector, NULL) == DOOR_FAT_OK);
-    assert(door_fat_list(&fs, list, &count) == DOOR_FAT_OK && count == 2);
+    assert(door_fat_list(&fs, NULL, list, &count) == DOOR_FAT_OK && count == 3);
     assert(door_fat_read(&fs, "hello.txt", output, sizeof output, &size) == DOOR_FAT_OK);
     assert(size == 515 && !memcmp(output, first, 512) && !memcmp(output + 512, "B!\n", 3));
     assert(door_fat_read(&fs, "EMPTY.TXT", output, sizeof output, &size) == DOOR_FAT_OK && !size);
     assert(door_fat_read(&fs, "MISSING.TXT", output, sizeof output, &size) == DOOR_FAT_MISSING);
     assert(door_fat_read(&fs, "../HELLO.TXT", output, sizeof output, &size) == DOOR_FAT_NAME);
     assert(door_fat_read(&fs, "HELLO.TXT", output, 514, &size) == DOOR_FAT_TOO_BIG);
+    count = 0;
+    assert(door_fat_list(&fs, "folder", list_subdir, &count) == DOOR_FAT_OK && count == 1);
+    assert(door_fat_read(&fs, "folder/nested.txt", output, sizeof output, &size) == DOOR_FAT_OK);
+    assert(size == 3 && !memcmp(output, "B!\n", 3));
+    assert(door_fat_read(&fs, "FOLDER", output, sizeof output, &size) == DOOR_FAT_IS_DIR);
+    assert(door_fat_read(&fs, "FOLDER/../HELLO.TXT", output, sizeof output, &size) == DOOR_FAT_NAME);
+    assert(door_fat_list(&fs, "HELLO.TXT", list_subdir, &count) == DOOR_FAT_NOT_DIR);
+    assert(door_fat_read(&fs, "HELLO.TXT/NO.TXT", output, sizeof output, &size) == DOOR_FAT_NOT_DIR);
+    memset(subdir, 0xe5, sizeof subdir);
+    put16(fat + 12, 6);
+    assert(door_fat_list(&fs, "FOLDER", list_subdir, &count) == DOOR_FAT_FORMAT);
     const uint16_t invalid[] = {2, 0, 0xfff0, 0xfff7, 0xffff, 6000};
     for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         put16(fat + 4, invalid[i]);

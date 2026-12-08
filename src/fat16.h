@@ -9,10 +9,10 @@
 #define DOOR_FAT_TEXT_LIMIT 4096u
 
 typedef bool (*DoorFatRead)(void *context, uint32_t lba, unsigned char *sector);
-typedef void (*DoorFatList)(void *context, const char *name);
+typedef void (*DoorFatList)(void *context, const char *name, bool directory);
 typedef enum {
     DOOR_FAT_OK, DOOR_FAT_IO, DOOR_FAT_FORMAT, DOOR_FAT_MISSING,
-    DOOR_FAT_TOO_BIG, DOOR_FAT_NAME
+    DOOR_FAT_TOO_BIG, DOOR_FAT_NAME, DOOR_FAT_NOT_DIR, DOOR_FAT_IS_DIR
 } DoorFatStatus;
 
 typedef struct {
@@ -23,9 +23,9 @@ typedef struct {
     uint8_t per_cluster;
 } DoorFat16;
 
-/* Read-only FAT16 at sector zero, 512-byte sectors, root and short names only. */
+/* Read-only FAT16 at sector zero, 512-byte sectors, up to four short-name path components. */
 DoorFatStatus door_fat_mount(DoorFat16 *, DoorFatRead, void *);
-DoorFatStatus door_fat_list(const DoorFat16 *, DoorFatList, void *);
+DoorFatStatus door_fat_list(const DoorFat16 *, const char *, DoorFatList, void *);
 DoorFatStatus door_fat_read(const DoorFat16 *, const char *, unsigned char *,
                             size_t capacity, size_t *size);
 #endif
