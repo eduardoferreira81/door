@@ -92,21 +92,32 @@ door_vector_\vec:
 
 door_fatal_exception:
     cld
-    cmpq $14, (%rsp)
+    movq (%rsp), %rax
+    testq %rax, %rax          /* #DE */
+    jz door_check_user_fault
+    cmpq $6, %rax             /* #UD */
+    je door_check_user_fault
+    cmpq $14, %rax            /* #PF */
     jne door_fatal_kernel_frame
+door_check_user_fault:
     cmpq $DOOR_USER_CODE, 24(%rsp)
     jne door_fatal_kernel_frame
     movq door_user_resume_stack(%rip), %r11
     testq %r11, %r11
     jz door_fatal_kernel_frame
     /* Abandon the faulted user image. No kernel-mode exception resumes here. */
+    movq %rax, door_user_fault(%rip)
     movq 8(%rsp), %rax
-    movq %rax, door_user_page_fault(%rip)
+    movq %rax, door_user_fault+8(%rip)
     movq 16(%rsp), %rax
-    movq %rax, door_user_page_fault+8(%rip)
+    movq %rax, door_user_fault+16(%rip)
+    xorl %eax, %eax
+    cmpq $14, (%rsp)
+    jne 7f
     movq %cr2, %rax
-    movq %rax, door_user_page_fault+16(%rip)
-    movl $DOOR_PROBE_PAGE_FAULT, %r9d
+7:
+    movq %rax, door_user_fault+24(%rip)
+    movl $DOOR_PROBE_FAULT, %r9d
     jmp door_resume_user_probe
 
 door_fatal_kernel_frame:
@@ -401,6 +412,12 @@ door_user_fault_blob:
     /* Test-only instruction fetch from the user stack. */
     leaq -8(%rsp), %rax
     jmp *%rax
+#elif defined(DOOR_USER_TEST) && DOOR_USER_TEST == 4
+    xorl %edx, %edx
+    movl $1, %eax
+    xorl %ecx, %ecx
+    divl %ecx
 #endif
+    /* The explicit invalid-instruction test (mode 3) starts here. */
     ud2
 door_user_fault_blob_end:

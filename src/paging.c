@@ -171,10 +171,11 @@ bool door_writable_identity_range(uintptr_t first, unsigned pages) {
 }
 
 uintptr_t door_user_resume_stack;
-volatile DoorUserPageFault door_user_page_fault;
-_Static_assert(offsetof(DoorUserPageFault, error) == 0 &&
-               offsetof(DoorUserPageFault, rip) == 8 &&
-               offsetof(DoorUserPageFault, address) == 16, "assembly page-fault report");
+volatile DoorUserFault door_user_fault;
+_Static_assert(offsetof(DoorUserFault, vector) == 0 &&
+               offsetof(DoorUserFault, error) == 8 &&
+               offsetof(DoorUserFault, rip) == 16 &&
+               offsetof(DoorUserFault, address) == 24, "assembly user-fault report");
 volatile uint32_t door_user_syscall_count;
 _Alignas(16) unsigned char door_kernel_fx[512];
 _Alignas(16) const unsigned char door_clean_fx[512] = {
@@ -224,7 +225,7 @@ static bool enable_nx(void) {
 }
 
 unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
-                                       DoorUserPageFault *fault) {
+                                       DoorUserFault *fault) {
     enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
     volatile uint64_t *frames[FRAME_COUNT];
     unsigned allocated = 0;
@@ -267,10 +268,11 @@ unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
     result = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
     if (result == DOOR_PROBE_OK && door_user_syscall_count != 3)
         result = DOOR_PROBE_FAILED;
-    if (result == DOOR_PROBE_PAGE_FAULT) {
-        fault->error = door_user_page_fault.error;
-        fault->rip = door_user_page_fault.rip;
-        fault->address = door_user_page_fault.address;
+    if (result == DOOR_PROBE_FAULT) {
+        fault->vector = door_user_fault.vector;
+        fault->error = door_user_fault.error;
+        fault->rip = door_user_fault.rip;
+        fault->address = door_user_fault.address;
     }
     write_cr3(kernel_cr3);
     door_user_gate_arm(false);

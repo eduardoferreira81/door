@@ -16,6 +16,10 @@ case "$variant" in
       fault_suffix=' cr2=ffff800000000000'; recover_user=true ;;
   user_nx) out=out/user_nx; vector=000000000000000e; error=0000000000000015
       fault_suffix=' cr2=00007f8000001ff8'; recover_user=true ;;
+  user_ud) out=out/user_ud; vector=0000000000000006; error=0000000000000000
+      recover_user=true ;;
+  user_de) out=out/user_de; vector=0000000000000000; error=0000000000000000
+      recover_user=true ;;
   *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 iso="${1:-$out/door.iso}"

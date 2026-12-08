@@ -54,13 +54,13 @@ jobs:
             DOOR_CASE="$variant" bash scripts/build.sh
             DOOR_CASE="$variant" bash scripts/smoke.sh
           done
-      - name: Verify ring-3 memory protection in QEMU
+      - name: Verify ring-3 faults and recovery in QEMU
         timeout-minutes: 3
         id: user_memory
         run: |
-          for variant in user_read user_nx; do
+          for variant in user_read user_nx user_ud user_de; do
             DOOR_CASE="$variant" bash scripts/build.sh
-            DOOR_CASE="$variant" bash scripts/smoke.sh
+            DOOR_BOOT_TIMEOUT=25 DOOR_CASE="$variant" bash scripts/smoke.sh
           done
       - name: Write boot summary
         if: always()
@@ -102,6 +102,10 @@ jobs:
             out/user_read/qemu.log
             out/user_nx/serial.log
             out/user_nx/qemu.log
+            out/user_ud/serial.log
+            out/user_ud/qemu.log
+            out/user_de/serial.log
+            out/user_de/qemu.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload ISO when run manually

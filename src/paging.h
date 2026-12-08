@@ -10,8 +10,8 @@ bool door_install_paging_and_test(uintptr_t table_arena, size_t *used_frames);
 /* Inspect the live four-level hierarchy before touching newly claimed RAM. */
 bool door_writable_identity_range(uintptr_t first, unsigned pages);
 typedef struct {
-    uint64_t error, rip, address;
-} DoorUserPageFault;
+    uint64_t vector, error, rip, address;
+} DoorUserFault;
 unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
-                                       DoorUserPageFault *fault);
+                                       DoorUserFault *fault);
 #endif

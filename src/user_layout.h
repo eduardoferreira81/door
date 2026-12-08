@@ -12,5 +12,5 @@
 #define DOOR_USER_COOKIE 0x444f4f52
 #define DOOR_PROBE_FAILED 0
 #define DOOR_PROBE_OK 1
-#define DOOR_PROBE_PAGE_FAULT 2
+#define DOOR_PROBE_FAULT 2
 #endif

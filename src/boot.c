@@ -205,20 +205,24 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
     serial_write("DOOR_USER_START ring3 probe\r\n");
-    DoorUserPageFault user_fault;
+    DoorUserFault user_fault;
     const uint64_t before_probes = conventional_pool.used;
 #ifdef DOOR_USER_TEST
-    if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_PAGE_FAULT ||
+    if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_FAULT ||
         conventional_pool.used != before_probes) {
         serial_write("DOOR_BOOT_FAILED user fault cleanup\r\n");
         halt();
     }
-    serial_write("DOOR_USER_FAULT vector=000000000000000e error=");
+    serial_write("DOOR_USER_FAULT vector=");
+    serial_hex(user_fault.vector);
+    serial_write(" error=");
     serial_hex(user_fault.error);
     serial_write(" rip=");
     serial_hex(user_fault.rip);
-    serial_write(" cr2=");
-    serial_hex(user_fault.address);
+    if (user_fault.vector == 14) {
+        serial_write(" cr2=");
+        serial_hex(user_fault.address);
+    }
     serial_write("\r\n");
 #endif
     if (door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
