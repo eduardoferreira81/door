@@ -1,0 +1,31 @@
+#ifndef DOOR_FAT16_H
+#define DOOR_FAT16_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define DOOR_FAT_SECTOR 512u
+#define DOOR_FAT_TEXT_LIMIT 4096u
+
+typedef bool (*DoorFatRead)(void *context, uint32_t lba, unsigned char *sector);
+typedef void (*DoorFatList)(void *context, const char *name);
+typedef enum {
+    DOOR_FAT_OK, DOOR_FAT_IO, DOOR_FAT_FORMAT, DOOR_FAT_MISSING,
+    DOOR_FAT_TOO_BIG, DOOR_FAT_NAME
+} DoorFatStatus;
+
+typedef struct {
+    DoorFatRead read;
+    void *context;
+    uint32_t fat, root, data, clusters;
+    uint16_t root_entries;
+    uint8_t per_cluster;
+} DoorFat16;
+
+/* Read-only FAT16 at sector zero, 512-byte sectors, root and short names only. */
+DoorFatStatus door_fat_mount(DoorFat16 *, DoorFatRead, void *);
+DoorFatStatus door_fat_list(const DoorFat16 *, DoorFatList, void *);
+DoorFatStatus door_fat_read(const DoorFat16 *, const char *, unsigned char *,
+                            size_t capacity, size_t *size);
+#endif

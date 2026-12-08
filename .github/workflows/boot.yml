@@ -31,6 +31,10 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/initramfs.c tests/initramfs_test.c -o out/initramfs_test
           ./out/initramfs_test
+      - name: Test FAT16 reader on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/fat16.c tests/fat16_test.c -o out/fat16_test
+          ./out/fat16_test
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot

@@ -1,5 +1,6 @@
 #include "console.h"
 #include "pci.h"
+#include "fat16.h"
 #include "virtio_blk.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -90,11 +91,55 @@ static void sector(const DoorConsoleInfo *info, void (*write)(const char *),
     }
 }
 
+static bool fat_sector(void *context, uint32_t lba, unsigned char *data) {
+    return door_block_read(context, lba, data) == DOOR_BLOCK_OK;
+}
+
+static void fat_list_entry(void *context, const char *name) {
+    void (*write)(const char *) = ((const PciOutput *)context)->write;
+    write(name);
+    write("\r\n");
+}
+
+static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *),
+                        const char *name) {
+    static unsigned char bytes[DOOR_FAT_TEXT_LIMIT];  /* Single serial console. */
+    DoorFat16 fs;
+    DoorFatStatus status = door_fat_mount(&fs, fat_sector, info->pool);
+    if (status == DOOR_FAT_OK) {
+        if (name) {
+            size_t size;
+            status = door_fat_read(&fs, name, bytes, sizeof bytes, &size);
+            if (status == DOOR_FAT_OK) {
+                for (size_t i = 0; i < size; ++i) {
+                    if (bytes[i] == '\n') write("\r\n");
+                    if (bytes[i] == '\t' || (bytes[i] >= 32 && bytes[i] <= 126)) {
+                        const char text[] = {(char)bytes[i], 0};
+                        write(text);
+                    }
+                }
+                if (!size || bytes[size - 1] != '\n') write("\r\n");
+            }
+        } else {
+            PciOutput output = {write};
+            status = door_fat_list(&fs, fat_list_entry, &output);
+        }
+    }
+    switch (status) {
+    case DOOR_FAT_OK: break;
+    case DOOR_FAT_IO: write("Falha de leitura no disco FAT16.\r\n"); break;
+    case DOOR_FAT_FORMAT: write("Volume FAT16 ou cadeia invalida.\r\n"); break;
+    case DOOR_FAT_MISSING: write("Arquivo FAT16 nao encontrado.\r\n"); break;
+    case DOOR_FAT_TOO_BIG: write("Arquivo FAT16 excede 4096 bytes.\r\n"); break;
+    default: write("Use um nome curto, por exemplo LEIA.TXT.\r\n"); break;
+    }
+}
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci sector <N>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls diskcat <arquivo>\r\n");
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {
@@ -113,6 +158,13 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     } else if (equal(line, "pci")) {
         PciOutput output = {write};
         door_pci_scan(list_pci, &output);
+    } else if (equal(line, "diskls")) {
+        fat_command(info, write, NULL);
+    } else if (equal(line, "diskcat")) {
+        write("Uso: diskcat <arquivo>\r\n");
+    } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
+               line[4] == 'c' && line[5] == 'a' && line[6] == 't' && line[7] == ' ') {
+        fat_command(info, write, line + 8);
     } else if (equal(line, "ls")) {
         DoorBootFile file;
         for (unsigned i = 0; door_archive_at(info->archive, i, &file); ++i) {

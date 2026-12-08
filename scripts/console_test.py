@@ -1,4 +1,5 @@
 """Exercise the interactive COM1 console in a disposable QEMU guest."""
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -30,7 +31,7 @@ def connect(path, qemu):
     raise TimeoutError("serial socket was not ready")
 
 
-def exercise(client, transcript):
+def exercise(client, transcript, fat):
     seen = bytearray()
 
     def until(marker, timeout=5):
@@ -62,6 +63,16 @@ def exercise(client, transcript):
     client.settimeout(5)
     until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
     until(PROMPT)
+    if fat:
+        listing = command(b"diskls\r")
+        assert b"LEIA.TXT\r\n" in listing and b"GRANDE.TXT\r\n" in listing
+        assert b"PASTA\r\n" not in listing
+        content = command(b"diskcat leia.txt\r")
+        assert content.count(b"DOOR FAT16 read-only probe\r\n") == 40
+        assert b"FIM DO ARQUIVO\r\n" in content
+        assert b"Arquivo FAT16 nao encontrado." in command(b"diskcat AUSENTE.TXT\r")
+        assert b"Arquivo FAT16 excede 4096 bytes." in command(b"diskcat GRANDE.TXT\r")
+        return
     assert b"Comandos: help info mem" in command(b"helpx\x08\r\n")
     assert b"Door x86-64 | kernel proprio | boot UEFI" in command(b"info\n")
     memory = command(b"mem\r")
@@ -71,6 +82,7 @@ def exercise(client, transcript):
     assert re.search(rb"(?m)^00:00\.0 8086:[0-9a-f]{4} classe 0600\r?$", pci)
     assert b"Setor 0 (primeiros 16 bytes): 444f4f522d424c4f434b2d50524f4245" in command(b"sector 0\r")
     assert b"Setor 1 (primeiros 16 bytes): 000102030405060708090a0b0c0d0e0f" in command(b"sector 1\r")
+    assert b"Volume FAT16 ou cadeia invalida." in command(b"diskls\r")
     assert b"Setor fora da capacidade." in command(b"sector 8\r")
     assert b"Uso: sector" in command(b"sector 18446744073709551616\r")
     listing = command(b"ls\r")
@@ -81,43 +93,63 @@ def exercise(client, transcript):
     assert b"Linha longa demais." in command(b"x" * 80 + b"\r")
 
 
+def run_guest(out, directory, disk, fat):
+    endpoint = f"{directory}/console"
+    vars_file = f"{directory}/vars.fd"
+    shutil.copyfile(OVMF_VARS, vars_file)
+    with (out / "console-serial.log").open("ab") as transcript, \
+         (out / "console-qemu.log").open("ab") as errors:
+        args = [
+            "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+            "-drive", f"if=pflash,format=raw,file={vars_file}",
+            "-cdrom", str(out / "door.iso"), "-boot", "order=d",
+            "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
+            "-serial", f"unix:{endpoint},server=on,wait=on",
+            "-drive", f"if=none,id=doordisk,file={disk},format=raw,readonly=on",
+            "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off",
+        ]
+        qemu = subprocess.Popen(args, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=errors)
+        try:
+            with connect(endpoint, qemu) as client:
+                exercise(client, transcript, fat)
+        finally:
+            qemu.terminate()
+            try:
+                qemu.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                qemu.kill()
+                qemu.wait()
+        Path(endpoint).unlink(missing_ok=True)
+
+
 def main():
     out = ROOT / "out"
+    for name in ("console-serial.log", "console-qemu.log"):
+        (out / name).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-serial-") as directory:
-        endpoint = f"{directory}/console"
-        vars_file = f"{directory}/vars.fd"
-        shutil.copyfile(OVMF_VARS, vars_file)
         disk = Path(directory) / "probe.raw"
         fixture = bytearray(8 * 512)
         fixture[:16] = b"DOOR-BLOCK-PROBE"
         fixture[512:528] = bytes(range(16))
         disk.write_bytes(fixture)
-        with (out / "console-serial.log").open("wb") as transcript, \
-             (out / "console-qemu.log").open("wb") as errors:
-            args = [
-                "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
-                "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
-                "-drive", f"if=pflash,format=raw,file={vars_file}",
-                "-cdrom", str(out / "door.iso"), "-boot", "order=d",
-                "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
-                "-serial", f"unix:{endpoint},server=on,wait=on",
-                "-drive", f"if=none,id=doordisk,file={disk},format=raw,readonly=on",
-                "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off",
-            ]
-            qemu = subprocess.Popen(args, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=errors)
-            try:
-                with connect(endpoint, qemu) as client:
-                    exercise(client, transcript)
-            finally:
-                qemu.terminate()
-                try:
-                    qemu.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    qemu.kill()
-                    qemu.wait()
+        run_guest(out, directory, disk, fat=False)
         assert disk.read_bytes() == fixture
-    print("Console and two read-only virtio sector probes passed.")
+
+        with disk.open("wb") as image:
+            image.truncate(16 * 1024 * 1024)
+        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", "-n", "DOOR_TEST", disk], check=True)
+        text = Path(directory) / "fixture.txt"
+        text.write_bytes(b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n")
+        subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
+        text.write_bytes(b"x" * 4097)
+        subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
+        subprocess.run(["mmd", "-i", disk, "::PASTA"], check=True)
+        before = hashlib.sha256(disk.read_bytes()).digest()
+        run_guest(out, directory, disk, fat=True)
+        assert hashlib.sha256(disk.read_bytes()).digest() == before
+    print("Console, read-only virtio sectors and FAT16 files passed.")
 
 
 if __name__ == "__main__":
