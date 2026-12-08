@@ -1,0 +1,4 @@
+#ifndef DOOR_BOOT_LAYOUT_H
+#define DOOR_BOOT_LAYOUT_H
+#define DOOR_STACK_SIZE 32768
+#endif

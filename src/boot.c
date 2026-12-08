@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "page_pool.h"
+#include "boot_layout.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -115,11 +116,22 @@ static bool kernel_pool_selftest(uintptr_t arena) {
     return pool_alloc(&pool) == arena && pool_alloc(&pool) == 0;
 }
 
-static __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
+_Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
+__attribute__((noreturn)) void door_enter_kernel(Uintn, Uintn, uint32_t, uint64_t);
+
+__attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                                        uint32_t version,
                                                        uint64_t arena) {
     __asm__ volatile("cli" ::: "memory");
     serial_init();
+    volatile uint64_t stack_probe = 0;
+    uintptr_t probe = (uintptr_t)&stack_probe;
+    uintptr_t low = (uintptr_t)door_stack;
+    if (probe < low || probe - low > DOOR_STACK_SIZE - sizeof stack_probe) {
+        serial_write("DOOR_BOOT_FAILED kernel stack\r\n");
+        halt();
+    }
+    serial_write("DOOR_KERNEL_STACK_OK 32KiB\r\n");
     if (!map_contains_pool(size, stride, version, arena) ||
         !kernel_pool_selftest((uintptr_t)arena)) {
         serial_write("DOOR_BOOT_FAILED page pool\r\n");
@@ -148,7 +160,7 @@ Status efi_main(Handle image, SystemTable *system) {
             break;
         }
         status = boot->exit_boot_services(image, key);
-        if (status == 0) door_kernel_main(size, descriptor_size, descriptor_version, arena);
+        if (status == 0) door_enter_kernel(size, descriptor_size, descriptor_version, arena);
         if (status != INVALID_PARAMETER) break;
     }
     /* Firmware can have partially shut down after a failed exit. */
