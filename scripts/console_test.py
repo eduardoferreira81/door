@@ -69,6 +69,10 @@ def exercise(client, transcript):
     assert b"Paginas no alocador de RAM: 64\r\n" in memory
     pci = command(b"pci\r")
     assert re.search(rb"(?m)^00:00\.0 8086:[0-9a-f]{4} classe 0600\r?$", pci)
+    assert b"Setor 0 (primeiros 16 bytes): 444f4f522d424c4f434b2d50524f4245" in command(b"sector 0\r")
+    assert b"Setor 1 (primeiros 16 bytes): 000102030405060708090a0b0c0d0e0f" in command(b"sector 1\r")
+    assert b"Setor fora da capacidade." in command(b"sector 8\r")
+    assert b"Uso: sector" in command(b"sector 18446744073709551616\r")
     listing = command(b"ls\r")
     assert b"README.txt\r\n" in listing and b"estado.txt\r\n" in listing
     assert b"somente leitura." in command(b"cat README.txt\r")
@@ -83,6 +87,11 @@ def main():
         endpoint = f"{directory}/console"
         vars_file = f"{directory}/vars.fd"
         shutil.copyfile(OVMF_VARS, vars_file)
+        disk = Path(directory) / "probe.raw"
+        fixture = bytearray(8 * 512)
+        fixture[:16] = b"DOOR-BLOCK-PROBE"
+        fixture[512:528] = bytes(range(16))
+        disk.write_bytes(fixture)
         with (out / "console-serial.log").open("wb") as transcript, \
              (out / "console-qemu.log").open("wb") as errors:
             args = [
@@ -92,6 +101,8 @@ def main():
                 "-cdrom", str(out / "door.iso"), "-boot", "order=d",
                 "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
                 "-serial", f"unix:{endpoint},server=on,wait=on",
+                "-drive", f"if=none,id=doordisk,file={disk},format=raw,readonly=on",
+                "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off",
             ]
             qemu = subprocess.Popen(args, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=errors)
@@ -105,7 +116,8 @@ def main():
                 except subprocess.TimeoutExpired:
                     qemu.kill()
                     qemu.wait()
-    print("Console: help, info, mem, pci, ls, cat, backspace, unknown and overlong input passed.")
+        assert disk.read_bytes() == fixture
+    print("Console and two read-only virtio sector probes passed.")
 
 
 if __name__ == "__main__":

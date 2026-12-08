@@ -1,5 +1,6 @@
 #include "console.h"
 #include "pci.h"
+#include "virtio_blk.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -48,11 +49,52 @@ static bool list_pci(const DoorPciDevice *dev, void *data) {
     return true;
 }
 
+static bool parse_sector(const char *text, uint64_t *number) {
+    uint64_t value = 0;
+    if (!*text) return false;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9') return false;
+        const unsigned digit = (unsigned)(*text - '0');
+        if (value > (UINT64_MAX - digit) / 10) return false;
+        value = value * 10 + digit;
+    }
+    *number = value;
+    return true;
+}
+
+static void sector(const DoorConsoleInfo *info, void (*write)(const char *),
+                   const char *number) {
+    uint64_t lba;
+    unsigned char data[DOOR_SECTOR_BYTES];
+    if (!parse_sector(number, &lba)) {
+        write("Uso: sector <numero decimal>\r\n");
+        return;
+    }
+    switch (door_block_read(info->pool, lba, data)) {
+    case DOOR_BLOCK_OK:
+        write("Setor ");
+        decimal(write, lba);
+        write(" (primeiros 16 bytes): ");
+        for (unsigned i = 0; i < 16; ++i) hex_field(write, data[i], 2);
+        write("\r\n");
+        break;
+    case DOOR_BLOCK_UNAVAILABLE:
+        write("Disco virtio somente leitura indisponivel.\r\n");
+        break;
+    case DOOR_BLOCK_RANGE:
+        write("Setor fora da capacidade.\r\n");
+        break;
+    default:
+        write("Falha de leitura no disco virtio.\r\n");
+        break;
+    }
+}
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N>\r\n");
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {
@@ -63,6 +105,11 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
         write("\r\nQuadros usados na paginacao: ");
         decimal(write, info->paging_frames);
         write("\r\n");
+    } else if (equal(line, "sector")) {
+        write("Uso: sector <numero decimal>\r\n");
+    } else if (line[0] == 's' && line[1] == 'e' && line[2] == 'c' &&
+               line[3] == 't' && line[4] == 'o' && line[5] == 'r' && line[6] == ' ') {
+        sector(info, write, line + 7);
     } else if (equal(line, "pci")) {
         PciOutput output = {write};
         door_pci_scan(list_pci, &output);

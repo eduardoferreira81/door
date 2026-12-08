@@ -268,7 +268,8 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
 #ifndef DOOR_USER_TEST
     const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
-                                  conventional_pool.pages, door_boot_archive};
+                                  conventional_pool.pages, door_boot_archive,
+                                  &conventional_pool};
     door_console_run(&info, serial_read, serial_write);
 #endif
 #endif

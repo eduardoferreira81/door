@@ -11,6 +11,7 @@ typedef struct {
 } DoorPciDevice;
 
 uint32_t door_pci_read32(DoorPciAddress address, uint8_t offset);
+void door_pci_write_command(DoorPciAddress address, uint16_t command);
 /* Walk bus 0 and reachable PCI-to-PCI bridges. Return early when visit is false. */
 void door_pci_scan(bool (*visit)(const DoorPciDevice *, void *), void *context);
 #endif

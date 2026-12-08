@@ -25,6 +25,6 @@ A CI também inicia três imagens exclusivas de teste para verificar exceções 
 
 ## Abrir o console do Door
 
-Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Com `ls` e `cat README.txt`, você acessa os arquivos incorporados à ISO e mantidos em memória. O arquivo de boot é somente leitura, ainda sem acesso a disco. O comando `pci` lista os dispositivos PCI encontrados pelo kernel e não modifica configurações. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
+Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Com `ls` e `cat README.txt`, você acessa os arquivos incorporados à ISO e mantidos em memória. O arquivo de boot é somente leitura. Em QEMU, `sector <N>` lê um setor de 512 bytes de um disco virtio legado que anuncie somente leitura e mostra seus primeiros 16 bytes. A CI usa um disco sintético descartável. Não há driver de disco físico nem suporte a gravar setores. O comando `pci` lista os dispositivos PCI encontrados pelo kernel e não modifica configurações. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
 
 [Roadmap](ROADMAP.md)

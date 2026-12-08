@@ -13,6 +13,11 @@ uint32_t door_pci_read32(DoorPciAddress a, uint8_t offset) {
     return door_in32(0xcfc);
 }
 
+void door_pci_write_command(DoorPciAddress a, uint16_t command) {
+    door_out32(0xcf8, config_address(a, 4));
+    door_out16(0xcfc, command); /* Never write the adjacent PCI status word. */
+}
+
 void door_pci_scan(bool (*visit)(const DoorPciDevice *, void *), void *context) {
     uint8_t buses[256];
     uint32_t seen[8] = {1};
