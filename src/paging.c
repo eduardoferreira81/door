@@ -1,10 +1,10 @@
-/* Transitional paging for four-level x86-64 on the OVMF target.
-   Door owns the root and the test mapping; other branches stay inherited. */
+/* Copy the current OVMF translations into Door-owned paging structures. */
 #include "page_pool.h"
+#include "paging.h"
 
 enum {
-    PAGE_PRESENT = 1, PAGE_WRITE = 2, TABLE_ENTRIES = 512,
-    ALIAS_SLOT = 256, CR4_LA57 = 1 << 12, CR4_PCIDE = 1 << 17,
+    PAGE_PRESENT = 1, PAGE_WRITE = 2, PAGE_LARGE = 1 << 7, TABLE_ENTRIES = 512,
+    ALIAS_SLOT = 256, CR4_PGE = 1 << 7, CR4_LA57 = 1 << 12, CR4_PCIDE = 1 << 17,
     EFER_MSR = 0xc0000080u, EFER_NXE = 1 << 11,
     CR3_CACHE_BITS = (1 << 3) | (1 << 4)
 };
@@ -26,16 +26,74 @@ static void write_cr3(uint64_t value) {
     __asm__ volatile("mov %0, %%cr3" : : "r"(value) : "memory");
 }
 
-static volatile uint64_t *alloc_frame(PagePool *pool) {
-    const uintptr_t frame = pool_alloc(pool);
-    return (volatile uint64_t *)frame;
+typedef struct {
+    uintptr_t base;
+    size_t used;
+} TableArena;
+
+static volatile uint64_t *alloc_frame(TableArena *pool) {
+    if (pool->used == DOOR_TABLE_PAGES) return 0;
+    const uintptr_t frame = pool->base + pool->used++ * DOOR_PAGE_SIZE;
+    volatile uint64_t *page = (volatile uint64_t *)frame;
+    for (unsigned i = 0; i < TABLE_ENTRIES; ++i) page[i] = 0;
+    return page;
+}
+
+static bool is_leaf(uint64_t item, unsigned level) {
+    return level == 1 || (level < 4 && (item & PAGE_LARGE));
+}
+
+static volatile uint64_t *copy_table(TableArena *pool, uintptr_t from,
+                                     unsigned level, uintptr_t parents[4]) {
+    /* The bounded OVMF target provides identity access to the old tables. */
+    if (!from || from >= (UINT64_C(1) << 47) ||
+        (from >= pool->base && from - pool->base < DOOR_TABLE_PAGES * DOOR_PAGE_SIZE))
+        return 0;
+    for (unsigned i = level; i < 4; ++i)
+        if (parents[i] == from) return 0;
+    parents[level - 1] = from;
+    const volatile uint64_t *old = (const volatile uint64_t *)from;
+    volatile uint64_t *page = alloc_frame(pool);
+    if (!page) return 0;
+    for (unsigned i = 0; i < TABLE_ENTRIES; ++i) {
+        const uint64_t item = old[i];
+        if (!(item & PAGE_PRESENT)) continue;
+        if (level == 4 && (item & PAGE_LARGE)) return 0;
+        if (is_leaf(item, level)) {
+            /* Keep permissions, physical targets and cache attributes. */
+            page[i] = item;
+            continue;
+        }
+        volatile uint64_t *child = copy_table(pool, item & PHYSICAL_FRAME_MASK,
+                                              level - 1, parents);
+        if (!child) return 0;
+        page[i] = (item & ~PHYSICAL_FRAME_MASK) | (uintptr_t)child;
+    }
+    return page;
+}
+
+static bool owned_tree(const TableArena *pool, uintptr_t frame, unsigned level) {
+    if (frame < pool->base || frame - pool->base >= pool->used * DOOR_PAGE_SIZE)
+        return false;
+    const volatile uint64_t *page = (const volatile uint64_t *)frame;
+    if (level == 1) return true;
+    for (unsigned i = 0; i < TABLE_ENTRIES; ++i) {
+        const uint64_t item = page[i];
+        if ((item & PAGE_PRESENT) && !is_leaf(item, level) &&
+            !owned_tree(pool, item & PHYSICAL_FRAME_MASK, level - 1))
+            return false;
+    }
+    return true;
 }
 
 static uint64_t entry(volatile uint64_t *frame) {
     return (uintptr_t)frame | PAGE_PRESENT | PAGE_WRITE;
 }
 
-bool door_install_paging_and_test(uintptr_t arena) {
+bool door_install_paging_and_test(uintptr_t arena, size_t *used_frames) {
+    if (!arena || (arena & (DOOR_PAGE_SIZE - 1)) ||
+        arena > (UINT64_C(1) << 47) - DOOR_TABLE_PAGES * DOOR_PAGE_SIZE ||
+        !used_frames) return false;
     uint64_t cr4;
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
     if (cr4 & (CR4_LA57 | CR4_PCIDE)) return false;
@@ -43,26 +101,16 @@ bool door_install_paging_and_test(uintptr_t arena) {
     const uintptr_t old_base = (uintptr_t)(original & PHYSICAL_FRAME_MASK);
     if (!old_base || (original & ~(PHYSICAL_FRAME_MASK | CR3_CACHE_BITS)))
         return false;
-    /* OVMF's CR3 and loader-owned frames remain reachable by identity here. */
-    const volatile uint64_t *old_root = (const volatile uint64_t *)old_base;
-    if (old_root[ALIAS_SLOT] & PAGE_PRESENT) return false;
-
-    PagePool pool;
-    if (!pool_init(&pool, arena)) return false;
-    volatile uint64_t *root = alloc_frame(&pool);
+    TableArena pool = {arena, 0};
+    uintptr_t parents[4];
+    volatile uint64_t *root = copy_table(&pool, old_base, 4, parents);
+    if (!root || (root[ALIAS_SLOT] & PAGE_PRESENT)) return false;
     volatile uint64_t *pdpt = alloc_frame(&pool);
     volatile uint64_t *directory = alloc_frame(&pool);
     volatile uint64_t *table = alloc_frame(&pool);
     volatile uint64_t *backing = alloc_frame(&pool);
-    if (!root || !pdpt || !directory || !table || !backing) return false;
+    if (!pdpt || !directory || !table || !backing) return false;
 
-    for (unsigned i = 0; i < TABLE_ENTRIES; ++i) {
-        root[i] = old_root[i];
-        pdpt[i] = 0;
-        directory[i] = 0;
-        table[i] = 0;
-        backing[i] = 0;
-    }
     uint32_t efer_low, efer_high;
     __asm__ volatile("rdmsr" : "=a"(efer_low), "=d"(efer_high) : "c"(EFER_MSR));
     root[ALIAS_SLOT] = entry(pdpt);
@@ -71,11 +119,22 @@ bool door_install_paging_and_test(uintptr_t arena) {
     table[0] = entry(backing) | ((efer_low & EFER_NXE) ? PAGE_NX : 0);
     const uint64_t next = (uintptr_t)root | (original & CR3_CACHE_BITS);
 
+    if (!owned_tree(&pool, (uintptr_t)root, 4)) return false;
+    /* Revalidate inherited translations through the new tables, even when
+       OVMF marked its translations global. */
+    if (cr4 & CR4_PGE) {
+        const uint64_t no_global = cr4 & ~(uint64_t)CR4_PGE;
+        __asm__ volatile("mov %0, %%cr4" : : "r"(no_global) : "memory");
+    }
     write_cr3(next);
+    if (cr4 & CR4_PGE)
+        __asm__ volatile("mov %0, %%cr4" : : "r"(cr4) : "memory");
     if ((read_cr3() & PHYSICAL_FRAME_MASK) != (uintptr_t)root) return false;
     volatile uint64_t *alias = (volatile uint64_t *)(uintptr_t)TEST_ALIAS;
     backing[0] = TEST_FIRST;
     if (alias[0] != TEST_FIRST) return false;
     alias[TABLE_ENTRIES - 1] = TEST_SECOND;
-    return backing[TABLE_ENTRIES - 1] == TEST_SECOND;
+    if (backing[TABLE_ENTRIES - 1] != TEST_SECOND) return false;
+    *used_frames = pool.used;
+    return true;
 }

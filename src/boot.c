@@ -4,6 +4,7 @@
 #include "page_pool.h"
 #include "boot_layout.h"
 #include "memory_map.h"
+#include "paging.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -30,7 +31,10 @@ _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout")
 _Static_assert(offsetof(SystemTable, boot) == 96, "UEFI layout");
 
 #define INVALID_PARAMETER UINT64_C(0x8000000000000002)
-enum { EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2 };
+enum {
+    EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2,
+    DOOR_ARENA_PAGES = DOOR_POOL_PAGES + DOOR_TABLE_PAGES
+};
 
 static _Alignas(16) unsigned char memory_map[256 * 1024];
 
@@ -126,7 +130,6 @@ _Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
 __attribute__((noreturn)) void door_enter_kernel(Uintn, Uintn, uint32_t, uint64_t);
 bool door_idt_init_and_test(void);
 bool door_timer_selftest(void);
-bool door_install_paging_and_test(uintptr_t arena);
 
 __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                                        uint32_t version,
@@ -144,7 +147,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     DoorMemorySummary memory;
     if (size > sizeof memory_map ||
         !door_memory_map_summary(memory_map, size, stride, version, arena,
-                                 DOOR_POOL_PAGES, &memory) ||
+                                 DOOR_ARENA_PAGES, &memory) ||
         !memory.conventional_pages) {
         serial_write("DOOR_BOOT_FAILED UEFI memory map\r\n");
         halt();
@@ -162,11 +165,16 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
-    if (!door_install_paging_and_test((uintptr_t)arena)) {
+    size_t table_frames;
+    const uintptr_t table_arena = (uintptr_t)arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE;
+    if (!door_install_paging_and_test(table_arena, &table_frames)) {
         serial_write("DOOR_BOOT_FAILED paging root or alias\r\n");
         halt();
     }
     serial_write("DOOR_PAGING_OK new CR3 and 4KiB alias\r\n");
+    serial_write("DOOR_PAGING_OWNED frames=");
+    serial_hex(table_frames);
+    serial_write("\r\n");
     if (!door_timer_selftest()) {
         serial_write("DOOR_BOOT_FAILED APIC timer\r\n");
         halt();
@@ -186,7 +194,7 @@ Status efi_main(Handle image, SystemTable *system) {
     uint64_t arena = 0;
     Status reserve_status = boot->allocate_pages(EFI_ALLOCATE_ANY_PAGES,
                                                  EFI_LOADER_DATA,
-                                                 DOOR_POOL_PAGES, &arena);
+                                                 DOOR_ARENA_PAGES, &arena);
     if (reserve_status) return reserve_status;
     for (unsigned attempt = 0; attempt != 2; ++attempt) {
         Uintn size = sizeof memory_map, key, descriptor_size;

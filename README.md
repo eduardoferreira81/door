@@ -15,7 +15,7 @@ A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, c
 
 O kernel registra quantas páginas convencionais o firmware descreveu. Esse inventário não torna a RAM disponível ao alocador, que continua restrito à região de 16 páginas.
 
-A paginação já usa uma raiz criada pelo Door e valida leitura e escrita pela primeira página virtual de 4 KiB. Os demais mapeamentos ainda são herdados do OVMF; não há isolamento de processos neste marco.
+O Door copia as estruturas de paginação do OVMF para uma reserva própria de 256 páginas e ativa a nova raiz. As traduções de boot e seus atributos são preservados, mas nenhuma tabela do firmware permanece ativa. O teste valida leitura e escrita pela primeira página virtual de 4 KiB. Ainda não há isolamento de processos.
 
 A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. A pilha de emergência para falha dupla ainda não foi implementada.
 
