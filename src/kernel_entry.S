@@ -11,3 +11,19 @@ door_enter_kernel:
     subq $32, %rsp
     callq door_kernel_main
     ud2
+
+    .globl door_breakpoint_entry
+    .def door_breakpoint_entry; .scl 2; .type 32; .endef
+door_breakpoint_entry:
+    /* No general-purpose registers touched; IRET restores flags. */
+    incl door_breakpoint_count(%rip)
+    iretq
+
+    .globl door_unexpected_vector
+    .def door_unexpected_vector; .scl 2; .type 32; .endef
+door_unexpected_vector:
+    /* Fail closed: unknown vectors, including ones with error codes, do
+       not return through an unclassified exception frame. */
+    cli
+1:  hlt
+    jmp 1b

@@ -11,6 +11,6 @@ bash scripts/build.sh
 bash scripts/smoke.sh
 ```
 
-A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, com firmware OVMF. Sucesso exige o marcador `DOOR_KERNEL_READY after ExitBootServices` na serial. O teste confirma que o kernel trocou para a própria pilha de 32 KiB e também exige que o alocador inicial de 16 páginas passe por alocação, reutilização e esgotamento. Ele opera só na região reservada pelo carregador; ainda não gerencia toda a RAM. Esta imagem não serve como instalador.
+A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, com firmware OVMF. Sucesso exige o marcador `DOOR_KERNEL_READY after ExitBootServices` na serial. O teste confirma que o kernel trocou para a própria pilha de 32 KiB e também exige que o alocador inicial de 16 páginas passe por alocação, reutilização e esgotamento. Ele opera só na região reservada pelo carregador; ainda não gerencia toda a RAM. A tabela inicial de exceções do Door trata dois breakpoints da CPU e retorna ao kernel; IRQs de hardware continuam desativadas. Esta imagem não serve como instalador.
 
 [Roadmap](ROADMAP.md)

@@ -118,6 +118,7 @@ static bool kernel_pool_selftest(uintptr_t arena) {
 
 _Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
 __attribute__((noreturn)) void door_enter_kernel(Uintn, Uintn, uint32_t, uint64_t);
+bool door_idt_init_and_test(void);
 
 __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                                        uint32_t version,
@@ -138,6 +139,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_PAGE_POOL_OK 16x4KiB\r\n");
+    if (!door_idt_init_and_test()) {
+        serial_write("DOOR_BOOT_FAILED exception handler\r\n");
+        halt();
+    }
+    serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
     halt();
 }

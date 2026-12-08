@@ -1,0 +1,57 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Early IDT for the inherited 64-bit code segment. Hardware IRQs remain off. */
+typedef struct __attribute__((packed)) {
+    uint16_t offset_low;
+    uint16_t selector;
+    uint8_t ist;
+    uint8_t attributes;
+    uint16_t offset_middle;
+    uint32_t offset_high;
+    uint32_t reserved;
+} IdtGate;
+
+typedef struct __attribute__((packed)) {
+    uint16_t limit;
+    uint64_t base;
+} IdtPointer;
+
+_Static_assert(sizeof(IdtGate) == 16, "x86-64 IDT gate size");
+_Static_assert(sizeof(IdtPointer) == 10, "x86-64 IDTR operand size");
+static _Alignas(16) IdtGate idt[256];
+volatile uint32_t door_breakpoint_count;
+extern void door_breakpoint_entry(void);
+extern void door_unexpected_vector(void);
+
+static void set_gate(IdtGate *gate, void (*entry)(void), uint16_t selector) {
+    uintptr_t offset = (uintptr_t)entry;
+    gate->offset_low = (uint16_t)offset;
+    gate->selector = selector;
+    gate->ist = 0;
+    gate->attributes = 0x8e; /* Present, ring 0, interrupt gate. */
+    gate->offset_middle = (uint16_t)(offset >> 16);
+    gate->offset_high = (uint32_t)(offset >> 32);
+    gate->reserved = 0;
+}
+
+bool door_idt_init_and_test(void) {
+    uint16_t selector;
+    __asm__ volatile("mov %%cs, %0" : "=r"(selector));
+    for (unsigned i = 0; i < 256; ++i)
+        set_gate(&idt[i], door_unexpected_vector, selector);
+    set_gate(&idt[3], door_breakpoint_entry, selector);
+
+    const IdtPointer requested = { (uint16_t)(sizeof idt - 1), (uintptr_t)idt };
+    IdtPointer observed;
+    __asm__ volatile("lidt %0" : : "m"(requested) : "memory");
+    __asm__ volatile("sidt %0" : "=m"(observed));
+    if (observed.limit != requested.limit || observed.base != requested.base)
+        return false;
+
+    door_breakpoint_count = 0;
+    __asm__ volatile("int3" ::: "memory");
+    if (door_breakpoint_count != 1) return false;
+    __asm__ volatile("int3" ::: "memory");
+    return door_breakpoint_count == 2;
+}
