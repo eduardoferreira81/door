@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out/staging
+# Keep the intermediate ESP outside the ISO tree.
+rm -f out/esp.img out/door.iso
+clang --target=x86_64-pc-windows-msvc -std=c11 -O2 -ffreestanding \
+  -fno-builtin -fno-stack-protector -mno-red-zone -Wall -Wextra -Werror \
+  -c src/boot.c -o out/boot.obj
+lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
+  /machine:x64 /out:out/BOOTX64.EFI out/boot.obj
+truncate -s 16M out/esp.img
+mkfs.vfat -n DOOR_EFI out/esp.img >/dev/null
+mmd -i out/esp.img ::/EFI ::/EFI/BOOT
+mcopy -i out/esp.img out/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
+cp out/esp.img out/staging/esp.img
+xorriso -as mkisofs -V DOOR_M0 -e esp.img -no-emul-boot \
+  -o out/door.iso out/staging
+sha256sum out/door.iso | tee out/door.iso.sha256

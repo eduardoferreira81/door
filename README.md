@@ -1,3 +1,16 @@
 # Door
 
-Sistema operacional experimental com kernel próprio, sem kernel Linux.
+Sistema operacional experimental com kernel próprio, sem kernel Linux. A primeira entrega é uma ISO de teste que inicia via UEFI e executa código do Door depois que o firmware encerra os serviços de boot.
+
+## Testar em Ubuntu 24.04 (máquina de compilação)
+
+```sh
+sudo apt-get update
+sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf
+bash scripts/build.sh
+bash scripts/smoke.sh
+```
+
+A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, com firmware OVMF. Sucesso exige o marcador `DOOR_KERNEL_READY after ExitBootServices` na serial. Esta imagem não serve como instalador.
+
+[Roadmap](ROADMAP.md)

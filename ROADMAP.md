@@ -1,0 +1,14 @@
+# Door: roadmap inicial
+
+**Decisão:** sistema próprio com kernel x86-64, sem kernel Linux. O sistema de compilação e o runner podem usar Linux; o código que inicializa na ISO não depende dele.
+
+| Marco | Entrega | Critério de aceite |
+| --- | --- | --- |
+| M0 | ISO live mínima e boot automatizado | QEMU/OVMF chega a código do Door após `ExitBootServices`. CI registra tempo, SHA-256 e log. |
+| M1 | Núcleo inicial | Pilha e tabelas próprias, mapa e alocação de memória, exceções e timer validados em VM. |
+| M2 | Sistema mínimo | Modo usuário, chamadas de sistema, armazenamento e interface básica, testados em imagem descartável. |
+| M3 | Compatibilidade Windows | Escolher três aplicações reais, classificar dependências e provar uma execução em ambiente isolado antes de ampliar escopo. Suporte Win32, gráficos, drivers e anti-cheat não vêm com o kernel. |
+| M4 | Transparência e defesa | Listar processos e conexões; regras e quarentena exclusivamente manuais, com auditoria local. |
+| M5 | Hardware de referência | Validar em pendrive antes de instalar; testar vídeo, áudio, rede e recuperação do sistema. |
+
+M0 não é uma distribuição nem um sistema de uso diário. Ele não tem drivers, interface, apps Windows, Secure Boot ou instalador. Uma VM comprova o boot, não a compatibilidade com hardware real.
