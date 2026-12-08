@@ -233,6 +233,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
     serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
     serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");
+    if (!door_scheduler_selftest(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED cooperative scheduler\r\n");
+        halt();
+    }
+    serial_write("DOOR_SCHEDULER_OK two tasks four yields\r\n");
 #ifdef DOOR_USER_TEST
     serial_write("DOOR_USER_RECOVERED second task exited\r\n");
 #endif

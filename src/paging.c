@@ -2,6 +2,7 @@
 #include "page_pool.h"
 #include "paging.h"
 #include "user_layout.h"
+#include "segments.h"
 
 enum {
     PAGE_PRESENT = 1, PAGE_WRITE = 2, PAGE_USER = 4, PAGE_LARGE = 1 << 7, TABLE_ENTRIES = 512,
@@ -224,65 +225,153 @@ static bool enable_nx(void) {
     return true;
 }
 
-unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
-                                       DoorUserFault *fault) {
-    enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
+
+enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
+typedef struct {
     volatile uint64_t *frames[FRAME_COUNT];
-    unsigned allocated = 0;
-    unsigned result = DOOR_PROBE_FAILED;
-    const unsigned char *code = fault_image ? door_user_fault_blob : door_user_blob;
-    const uintptr_t blob = (uintptr_t)code;
-    const uintptr_t end = (uintptr_t)(fault_image ? door_user_fault_blob_end : door_user_blob_end);
-    const uint64_t kernel_cr3 = read_cr3();
+    unsigned allocated;
+} TaskImage;
+
+static bool prepare_task_image(TaskImage *image, PagePool *pool, uint64_t kernel_cr3,
+                               const unsigned char *code, const unsigned char *end) {
+    const uintptr_t start = (uintptr_t)code, stop = (uintptr_t)end;
     const volatile uint64_t *kernel_root =
         (const volatile uint64_t *)(uintptr_t)(kernel_cr3 & PHYSICAL_FRAME_MASK);
-    if (!fault || !kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
-        end <= blob || end - blob > DOOR_PAGE_SIZE || !enable_nx() || !legacy_fx_ready())
-        return DOOR_PROBE_FAILED;
-    while (allocated < FRAME_COUNT) {
-        uintptr_t frame = pool_alloc(pool);
-        if (!frame) goto cleanup;
-        frames[allocated++] = (volatile uint64_t *)frame;
-        for (unsigned i = 0; i < TABLE_ENTRIES; ++i)
-            ((volatile uint64_t *)frame)[i] = 0;
+    if (!kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
+        stop <= start || stop - start > DOOR_PAGE_SIZE)
+        return false;
+    volatile uint64_t **frames = image->frames;
+    while (image->allocated < FRAME_COUNT) {
+        const uintptr_t frame = pool_alloc(pool);
+        if (!frame) return false;
+        frames[image->allocated++] = (volatile uint64_t *)frame;
+        for (unsigned j = 0; j < TABLE_ENTRIES; ++j)
+            ((volatile uint64_t *)frame)[j] = 0;
     }
-    for (unsigned i = 0; i < TABLE_ENTRIES; ++i)
-        frames[ROOT][i] = kernel_root[i] & ~(uint64_t)PAGE_USER;
+    for (unsigned j = 0; j < TABLE_ENTRIES; ++j)
+        frames[ROOT][j] = kernel_root[j] & ~(uint64_t)PAGE_USER;
     frames[ROOT][DOOR_USER_SLOT] = entry(frames[PDPT]) | PAGE_USER;
     frames[PDPT][0] = entry(frames[DIRECTORY]) | PAGE_USER;
     frames[DIRECTORY][0] = entry(frames[TABLE]) | PAGE_USER;
     frames[TABLE][0] = (uintptr_t)frames[TEXT] | PAGE_PRESENT | PAGE_USER;
     frames[TABLE][1] = entry(frames[STACK]) | PAGE_USER | PAGE_NX;
-    for (uintptr_t i = 0; i < end - blob; ++i)
-        ((volatile unsigned char *)frames[TEXT])[i] = code[i];
+    for (uintptr_t j = 0; j < stop - start; ++j)
+        ((volatile unsigned char *)frames[TEXT])[j] = code[j];
+    return true;
+}
 
+static bool release_task_image(TaskImage *image, PagePool *pool) {
+    bool success = true;
+    while (image->allocated) {
+        volatile uint64_t *frame = image->frames[--image->allocated];
+        for (unsigned j = 0; j < TABLE_ENTRIES; ++j) frame[j] = 0;
+        if (!pool_free(pool, (uintptr_t)frame)) success = false;
+    }
+    return success;
+}
+
+static uint64_t activate_task_image(const TaskImage *image, uint64_t kernel_cr3) {
     uint64_t cr4;
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
     if (cr4 & CR4_PGE) {
         const uint64_t no_global = cr4 & ~(uint64_t)CR4_PGE;
         __asm__ volatile("mov %0, %%cr4" : : "r"(no_global) : "memory");
     }
-    door_user_syscall_count = 0;
     door_user_gate_arm(true);
-    write_cr3((uintptr_t)frames[ROOT] | (kernel_cr3 & CR3_CACHE_BITS));
-    result = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
-    if (result == DOOR_PROBE_OK && door_user_syscall_count != 3)
-        result = DOOR_PROBE_FAILED;
-    if (result == DOOR_PROBE_FAULT) {
-        fault->vector = door_user_fault.vector;
-        fault->error = door_user_fault.error;
-        fault->rip = door_user_fault.rip;
-        fault->address = door_user_fault.address;
-    }
+    write_cr3((uintptr_t)image->frames[ROOT] | (kernel_cr3 & CR3_CACHE_BITS));
+    return cr4;
+}
+
+static void deactivate_task_image(uint64_t kernel_cr3, uint64_t cr4) {
     write_cr3(kernel_cr3);
     door_user_gate_arm(false);
     if (cr4 & CR4_PGE)
         __asm__ volatile("mov %0, %%cr4" : : "r"(cr4) : "memory");
-cleanup:
-    while (allocated) {
-        volatile uint64_t *frame = frames[--allocated];
-        for (unsigned i = 0; i < TABLE_ENTRIES; ++i) frame[i] = 0;
-        if (!pool_free(pool, (uintptr_t)frame)) result = DOOR_PROBE_FAILED;
+}
+
+unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
+                                       DoorUserFault *fault) {
+    TaskImage image;
+    image.allocated = 0;
+    unsigned result = DOOR_PROBE_FAILED;
+    if (!fault || !enable_nx() || !legacy_fx_ready()) return result;
+    const uint64_t kernel_cr3 = read_cr3();
+    if (prepare_task_image(&image, pool, kernel_cr3,
+                           fault_image ? door_user_fault_blob : door_user_blob,
+                           fault_image ? door_user_fault_blob_end : door_user_blob_end)) {
+        door_user_syscall_count = 0;
+        const uint64_t cr4 = activate_task_image(&image, kernel_cr3);
+        result = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
+        deactivate_task_image(kernel_cr3, cr4);
+        if (result == DOOR_PROBE_OK && door_user_syscall_count != 3)
+            result = DOOR_PROBE_FAILED;
+        if (result == DOOR_PROBE_FAULT) {
+            fault->vector = door_user_fault.vector;
+            fault->error = door_user_fault.error;
+            fault->rip = door_user_fault.rip;
+            fault->address = door_user_fault.address;
+        }
     }
-    return result;
+    return release_task_image(&image, pool) ? result : DOOR_PROBE_FAILED;
+}
+
+/* GPR order matches the assembly stack after the interrupt prologue. */
+typedef struct {
+    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64_t rdi, rsi, rbp, rbx, rdx, rcx, rax;
+    uint64_t rip, cs, rflags, rsp, ss;
+    unsigned char fx[512];
+} UserContext;
+
+_Static_assert(offsetof(UserContext, fx) == DOOR_CONTEXT_FX_OFFSET &&
+               DOOR_CONTEXT_QWORDS * sizeof(uint64_t) == DOOR_CONTEXT_FX_OFFSET &&
+               offsetof(UserContext, rdi) == 64 && offsetof(UserContext, rip) == 120 &&
+               sizeof(UserContext) % 16 == 0, "assembly user context");
+_Alignas(16) static UserContext scheduled_context[2];
+UserContext *volatile door_active_context;
+extern const unsigned char door_sched_blob[], door_sched_blob_end[];
+extern unsigned door_enter_scheduled_user(UserContext *context);
+
+static void init_user_context(UserContext *context, uint64_t seed) {
+    volatile unsigned char *bytes = (volatile unsigned char *)context;
+    for (size_t i = 0; i < sizeof *context; ++i) bytes[i] = 0;
+    context->rdi = seed;
+    context->rip = DOOR_USER_TEXT;
+    context->cs = DOOR_USER_CODE;
+    context->rflags = 2; /* No active IRQs; this test is cooperative. */
+    context->rsp = DOOR_USER_STACK_TOP;
+    context->ss = DOOR_USER_DATA;
+    for (unsigned i = 0; i < sizeof context->fx; ++i)
+        context->fx[i] = door_clean_fx[i];
+}
+
+bool door_scheduler_selftest(PagePool *pool) {
+    if (!enable_nx() || !legacy_fx_ready()) return false;
+    TaskImage image[2];
+    image[0].allocated = image[1].allocated = 0;
+    const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
+    bool success = false;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!prepare_task_image(&image[i], pool, kernel_cr3,
+                                door_sched_blob, door_sched_blob_end))
+            goto done;
+        init_user_context(&scheduled_context[i], UINT64_C(0x444f4f5200000000) | i);
+    }
+    /* Run A, B, A, B, then A and B exit. Unexpected exits fail immediately. */
+    for (unsigned round = 0; round < 3; ++round) {
+        const unsigned expected = round < 2 ? DOOR_PROBE_YIELDED : DOOR_PROBE_OK;
+        for (unsigned i = 0; i < 2; ++i) {
+            door_active_context = &scheduled_context[i];
+            const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
+            const unsigned result = door_enter_scheduled_user(&scheduled_context[i]);
+            deactivate_task_image(kernel_cr3, cr4);
+            door_active_context = 0;
+            if (result != expected) goto done;
+        }
+    }
+    success = true;
+done:
+    for (unsigned i = 0; i < 2; ++i)
+        if (!release_task_image(&image[i], pool)) success = false;
+    return success && pool->used == used_before;
 }

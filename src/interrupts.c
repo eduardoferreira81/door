@@ -33,6 +33,7 @@ extern void door_timer_entry(void);
 extern void door_spurious_entry(void);
 extern void door_user_exit_entry(void);
 extern void door_user_syscall_entry(void);
+extern void door_user_yield_entry(void);
 
 static void set_gate(IdtGate *gate, uintptr_t offset, uint16_t selector) {
     gate->offset_low = (uint16_t)offset;
@@ -62,6 +63,7 @@ bool door_idt_init_and_test(void) {
     set_gate(&idt[DOOR_SPURIOUS_VECTOR], (uintptr_t)door_spurious_entry, selector);
     set_gate(&idt[DOOR_USER_EXIT_VECTOR], (uintptr_t)door_user_exit_entry, selector);
     set_gate(&idt[DOOR_USER_SYSCALL_VECTOR], (uintptr_t)door_user_syscall_entry, selector);
+    set_gate(&idt[DOOR_USER_YIELD_VECTOR], (uintptr_t)door_user_yield_entry, selector);
 
 #if defined(DOOR_FAULT_VECTOR) && DOOR_FAULT_VECTOR == 11
     idt[0x41].attributes &= 0x7f;
@@ -91,4 +93,5 @@ void door_user_gate_arm(bool armed) {
     /* Interrupts remain disabled; only the one-shot probe can enter this gate. */
     idt[DOOR_USER_EXIT_VECTOR].attributes = armed ? 0xee : 0x8e;
     idt[DOOR_USER_SYSCALL_VECTOR].attributes = armed ? 0xee : 0x8e;
+    idt[DOOR_USER_YIELD_VECTOR].attributes = armed ? 0xee : 0x8e;
 }

@@ -421,3 +421,107 @@ door_user_fault_blob:
     /* The explicit invalid-instruction test (mode 3) starts here. */
     ud2
 door_user_fault_blob_end:
+
+    .globl door_enter_scheduled_user
+    .def door_enter_scheduled_user; .scl 2; .type 32; .endef
+door_enter_scheduled_user:
+    /* Save the host ABI context used by the shared resume path. */
+    pushq %rbx
+    pushq %rbp
+    pushq %rsi
+    pushq %rdi
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %rsp, door_user_resume_stack(%rip)
+    fxsave64 door_kernel_fx(%rip)
+    fxrstor64 DOOR_CONTEXT_FX_OFFSET(%rcx)
+    subq $DOOR_CONTEXT_FX_OFFSET, %rsp
+    movq %rcx, %rsi
+    movq %rsp, %rdi
+    movl $DOOR_CONTEXT_QWORDS, %ecx
+    cld
+    rep movsq
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %r11
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdi
+    popq %rsi
+    popq %rbp
+    popq %rbx
+    popq %rdx
+    popq %rcx
+    popq %rax
+    iretq
+
+    .globl door_user_yield_entry
+    .def door_user_yield_entry; .scl 2; .type 32; .endef
+door_user_yield_entry:
+    cmpq $DOOR_USER_CODE, 8(%rsp)
+    jne door_unexpected_vector
+    cmpq $0, door_active_context(%rip)
+    je door_unexpected_vector
+    cmpq $0, door_user_resume_stack(%rip)
+    je door_unexpected_vector
+    pushq %rax
+    pushq %rcx
+    pushq %rdx
+    pushq %rbx
+    pushq %rbp
+    pushq %rsi
+    pushq %rdi
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq door_active_context(%rip), %rdi
+    movq %rsp, %rsi
+    movl $DOOR_CONTEXT_QWORDS, %ecx
+    cld
+    rep movsq
+    fxsave64 (%rdi)
+    movq door_user_resume_stack(%rip), %r11
+    movl $DOOR_PROBE_YIELDED, %r9d
+    jmp door_resume_user_probe
+
+    .globl door_sched_blob
+    .globl door_sched_blob_end
+door_sched_blob:
+    movq %rdi, %rbx
+    movq %rdi, %xmm6
+    pushq %rdi
+    stc
+    int $DOOR_USER_YIELD_VECTOR
+    jnc 8f
+    cmpq %rbx, %rdi
+    jne 8f
+    cmpq %rdi, (%rsp)
+    jne 8f
+    movq %xmm6, %rax
+    cmpq %rdi, %rax
+    jne 8f
+    clc
+    int $DOOR_USER_YIELD_VECTOR
+    jc 8f
+    popq %rax
+    cmpq %rdi, %rax
+    jne 8f
+    movq %xmm6, %rax
+    cmpq %rdi, %rax
+    jne 8f
+    pushq $DOOR_USER_COOKIE
+    popq %rax
+    int $DOOR_USER_EXIT_VECTOR
+8:
+    ud2
+door_sched_blob_end:
