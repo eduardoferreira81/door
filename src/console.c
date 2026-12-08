@@ -173,7 +173,9 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
             }
         }
         if (output.count && output.text[output.count - 1] != '\n') write("\r\n");
-        write("DOOR_APP_EXIT programa concluiu.\r\n");
+        write("DOOR_APP_EXIT programa concluiu.\r\nCodigo de saida: ");
+        decimal(write, output.exit_status);
+        write("\r\n");
         break;
     case DOOR_PROBE_FAULT: write("DOOR_APP_FAULT programa encerrado.\r\n"); break;
     case DOOR_PROBE_PREEMPTED: write("DOOR_APP_TIMEOUT programa encerrado.\r\n"); break;

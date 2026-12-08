@@ -78,6 +78,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"DOOR DATA OK\r\nDOOR_APP_EXIT programa concluiu." in data
             assert b"\x1b" not in data
         assert b"DOOR_APP_EXIT programa concluiu." in command(b"run APPS/OK.APP\r")
+        for _ in range(2):
+            c_program = command(b"run APPS/HELLOC.APP\r")
+            assert b"OLA DOOR, DE UM PROGRAMA EM C\r\n" in c_program
+            assert b"Codigo de saida: 42\r\n" in c_program
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
         return
     if fat:
@@ -176,7 +180,7 @@ def main():
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
         if user_file:
             subprocess.run(["mmd", "-i", disk, "::APPS"], check=True)
-            for name in ("OK", "SPIN", "FAULT", "DATA"):
+            for name in ("OK", "SPIN", "FAULT", "DATA", "HELLOC"):
                 subprocess.run(["mcopy", "-i", disk, out / "apps" / f"{name}.APP",
                                 f"::APPS/{name}.APP"], check=True)
             text.write_bytes(b"DOORAPP1")
@@ -185,7 +189,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: ring 3, BSS, bounded output, fault and timeout cleanup.")
+        print("External FAT16 programs passed: C app returned 42, ring 3, bounded output and cleanup.")
     else:
         print("Console, read-only virtio sectors and FAT16 files passed.")
 

@@ -390,11 +390,13 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */
 volatile uint8_t door_app_output_active;
 volatile uint32_t door_app_output_count;
+volatile uint32_t door_app_exit_status;
 volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
 
 unsigned door_run_user_file(PagePool *pool, const DoorApp *app, DoorAppOutput *output) {
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
+    output->exit_status = 0;
     if (!app || !app->code || app->size > DOOR_PAGE_SIZE || app->entry >= app->size ||
         !enable_nx() || !legacy_fx_ready()) return DOOR_PROBE_FAILED;
     TaskImage image;
@@ -408,6 +410,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, DoorAppOutput *o
         context.rip += app->entry;
         context.rflags |= USER_IF;
         door_app_output_count = 0;
+        door_app_exit_status = 0;
         door_app_output_active = 1;
         result = dispatch_task(&image, &context, root, true);
         door_app_output_active = 0;
@@ -418,9 +421,11 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, DoorAppOutput *o
     if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) {
         for (size_t i = 0; i < count; ++i) output->text[i] = door_app_output[i];
         output->count = count;
+        output->exit_status = door_app_exit_status;
     }
     for (size_t i = 0; i < DOOR_APP_OUTPUT_MAX; ++i) door_app_output[i] = 0;
     door_app_output_count = 0;
+    door_app_exit_status = 0;
     return result;
 }
 #endif

@@ -44,7 +44,8 @@
     jne 2f
     incq %rsi
     jmp 1b
-4:  movl $DOOR_USER_COOKIE, %eax
+4:  xorl %edi, %edi
+    movl $DOOR_USER_COOKIE, %eax
     int $DOOR_USER_EXIT_VECTOR
 2:  ud2
 3:  .asciz "DOOR DATA OK\n"
@@ -58,6 +59,7 @@
     int $DOOR_USER_SYSCALL_VECTOR
     cmpq %rdi, %rax
     jne 2f
+    xorl %edi, %edi
     movl $DOOR_USER_COOKIE, %eax
     int $DOOR_USER_EXIT_VECTOR
 2:  ud2

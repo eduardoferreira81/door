@@ -95,6 +95,7 @@ jobs:
         run: |
           DOOR_CASE=vm_user_file bash scripts/build.sh
           bash scripts/build_test_apps.sh
+          bash scripts/build_c_app.sh
           if ! python3 scripts/console_test.py --user-file; then
             tail -n 60 out/vm_user_file/console-serial.log out/vm_user_file/console-qemu.log
             exit 1

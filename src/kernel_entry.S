@@ -305,6 +305,12 @@ door_user_exit_entry:
     addq $4096, %r10
     cmpq %r10, (%rsp)
     jae 3f
+#ifdef DOOR_VM_USER_FILE
+    cmpb $1, door_app_output_active(%rip)
+    jne .Ldoor_no_exit_status
+    movl %edi, door_app_exit_status(%rip)
+.Ldoor_no_exit_status:
+#endif
     movl $DOOR_PROBE_OK, %r9d
 3:
 door_resume_user_probe:
