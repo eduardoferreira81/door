@@ -237,7 +237,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         serial_write("DOOR_BOOT_FAILED cooperative scheduler\r\n");
         halt();
     }
-    serial_write("DOOR_SCHEDULER_OK two tasks four yields\r\n");
+    serial_write("DOOR_SCHEDULER_OK round robin and fault cleanup\r\n");
 #ifdef DOOR_USER_TEST
     serial_write("DOOR_USER_RECOVERED second task exited\r\n");
 #endif

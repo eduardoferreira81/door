@@ -330,6 +330,7 @@ _Static_assert(offsetof(UserContext, fx) == DOOR_CONTEXT_FX_OFFSET &&
 _Alignas(16) static UserContext scheduled_context[2];
 UserContext *volatile door_active_context;
 extern const unsigned char door_sched_blob[], door_sched_blob_end[];
+extern const unsigned char door_sched_fault_blob[], door_sched_fault_blob_end[];
 extern unsigned door_enter_scheduled_user(UserContext *context);
 
 static void init_user_context(UserContext *context, uint64_t seed) {
@@ -345,33 +346,54 @@ static void init_user_context(UserContext *context, uint64_t seed) {
         context->fx[i] = door_clean_fx[i];
 }
 
-bool door_scheduler_selftest(PagePool *pool) {
-    if (!enable_nx() || !legacy_fx_ready()) return false;
+
+static bool test_task_pair(PagePool *pool, bool second_faults) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
     const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
+    uint32_t trace = 0;
+    unsigned ready = 3, budget = 8;
     bool success = false;
     for (unsigned i = 0; i < 2; ++i) {
+        const bool fault_image = second_faults && i == 1;
         if (!prepare_task_image(&image[i], pool, kernel_cr3,
-                                door_sched_blob, door_sched_blob_end))
+                                fault_image ? door_sched_fault_blob : door_sched_blob,
+                                fault_image ? door_sched_fault_blob_end : door_sched_blob_end))
             goto done;
         init_user_context(&scheduled_context[i], UINT64_C(0x444f4f5200000000) | i);
     }
-    /* Run A, B, A, B, then A and B exit. Unexpected exits fail immediately. */
-    for (unsigned round = 0; round < 3; ++round) {
-        const unsigned expected = round < 2 ? DOOR_PROBE_YIELDED : DOOR_PROBE_OK;
+    /* Run ready tasks in round-robin order. Reclaim completed images now,
+       without stopping unrelated tasks. An exhausted budget fails the test. */
+    while (ready) {
         for (unsigned i = 0; i < 2; ++i) {
+            const unsigned bit = 1u << i;
+            if (!(ready & bit)) continue;
+            if (!budget--) goto done;
             door_active_context = &scheduled_context[i];
             const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
             const unsigned result = door_enter_scheduled_user(&scheduled_context[i]);
             deactivate_task_image(kernel_cr3, cr4);
             door_active_context = 0;
-            if (result != expected) goto done;
+            if (result < DOOR_PROBE_OK || result > DOOR_PROBE_YIELDED) goto done;
+            trace = (trace << 4) | ((i + 1) << 2) | result;
+            if (result != DOOR_PROBE_YIELDED) {
+                if (result == DOOR_PROBE_FAULT &&
+                    (!second_faults || i != 1 || door_user_fault.vector != 6))
+                    goto done;
+                if (!release_task_image(&image[i], pool)) goto done;
+                ready &= ~bit;
+            }
         }
     }
-    success = true;
+    /* A yields twice, B once. B exits/faults before A finishes. */
+    success = trace == (second_faults ? 0x7b7a5u : 0x7b795u);
 done:
     for (unsigned i = 0; i < 2; ++i)
         if (!release_task_image(&image[i], pool)) success = false;
     return success && pool->used == used_before;
+}
+
+bool door_scheduler_selftest(PagePool *pool) {
+    return enable_nx() && legacy_fx_ready() &&
+           test_task_pair(pool, false) && test_task_pair(pool, true);
 }

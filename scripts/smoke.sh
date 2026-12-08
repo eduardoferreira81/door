@@ -67,7 +67,7 @@ while (( SECONDS < budget )); do
      has_line 'DOOR_USER_OK ring3 returned through TSS stack' &&
      has_line 'DOOR_USER_REGS_OK clean GPR x87 SSE' &&
      has_line 'DOOR_SYSCALL_OK version echo unknown' &&
-     has_line 'DOOR_SCHEDULER_OK two tasks four yields' &&
+     has_line 'DOOR_SCHEDULER_OK round robin and fault cleanup' &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$recover_user" == true ]]; then

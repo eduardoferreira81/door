@@ -510,9 +510,13 @@ door_sched_blob:
     movq %xmm6, %rax
     cmpq %rdi, %rax
     jne 8f
+    /* Odd task IDs finish after one yield; even ones yield again. */
+    testl $1, %edi
+    jnz 9f
     clc
     int $DOOR_USER_YIELD_VECTOR
     jc 8f
+9:
     popq %rax
     cmpq %rdi, %rax
     jne 8f
@@ -525,3 +529,10 @@ door_sched_blob:
 8:
     ud2
 door_sched_blob_end:
+
+    .globl door_sched_fault_blob
+    .globl door_sched_fault_blob_end
+door_sched_fault_blob:
+    int $DOOR_USER_YIELD_VECTOR
+    ud2
+door_sched_fault_blob_end:
