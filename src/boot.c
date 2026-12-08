@@ -258,10 +258,17 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     door_fault_probe();
     serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");
 #else
+#ifndef DOOR_USER_TEST
+    if (!door_archive_valid(door_boot_archive)) {
+        serial_write("DOOR_BOOT_FAILED initramfs\r\n");
+        halt();
+    }
+    serial_write("DOOR_INITRAMFS_OK validated boot archive\r\n");
+#endif
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
 #ifndef DOOR_USER_TEST
     const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
-                                  conventional_pool.pages};
+                                  conventional_pool.pages, door_boot_archive};
     door_console_run(&info, serial_read, serial_write);
 #endif
 #endif

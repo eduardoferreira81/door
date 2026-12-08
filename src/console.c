@@ -22,7 +22,7 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem\r\n");
+        write("Comandos: help info mem ls cat <arquivo>\r\n");
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {
@@ -33,6 +33,29 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
         write("\r\nQuadros usados na paginacao: ");
         decimal(write, info->paging_frames);
         write("\r\n");
+    } else if (equal(line, "ls")) {
+        DoorBootFile file;
+        for (unsigned i = 0; door_archive_at(info->archive, i, &file); ++i) {
+            write(file.name);
+            write("\r\n");
+        }
+    } else if (equal(line, "cat")) {
+        write("Uso: cat <arquivo>\r\n");
+    } else if (line[0] == 'c' && line[1] == 'a' && line[2] == 't' && line[3] == ' ') {
+        DoorBootFile file;
+        if (!door_archive_find(info->archive, line + 4, &file)) {
+            write("Arquivo nao encontrado.\r\n");
+            return;
+        }
+        for (size_t i = 0; i < file.size; ++i) {
+            const unsigned char value = file.data[i];
+            if (value == '\n') write("\r\n");
+            if (value == '\t' || (value >= 32 && value <= 126)) {
+                char bytes[] = {(char)value, 0};
+                write(bytes);
+            }
+        }
+        if (!file.size || file.data[file.size - 1] != '\n') write("\r\n");
     } else {
         write("Comando desconhecido. Digite help.\r\n");
     }

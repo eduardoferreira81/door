@@ -6,7 +6,7 @@ Sistema operacional experimental com kernel próprio, sem kernel Linux. A primei
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf
+sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3
 bash scripts/build.sh
 bash scripts/smoke.sh
 ```
@@ -25,6 +25,6 @@ A CI também inicia três imagens exclusivas de teste para verificar exceções 
 
 ## Abrir o console do Door
 
-Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
+Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Com `ls` e `cat README.txt`, você acessa os arquivos incorporados à ISO e mantidos em memória. O arquivo de boot é somente leitura, ainda sem acesso a disco. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
 
 [Roadmap](ROADMAP.md)

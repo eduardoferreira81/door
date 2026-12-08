@@ -67,6 +67,10 @@ def exercise(client, transcript):
     memory = command(b"mem\r")
     assert re.search(rb"Paginas convencionais \(4 KiB\): [1-9][0-9]*", memory)
     assert b"Paginas no alocador de RAM: 64\r\n" in memory
+    listing = command(b"ls\r")
+    assert b"README.txt\r\n" in listing and b"estado.txt\r\n" in listing
+    assert b"somente leitura." in command(b"cat README.txt\r")
+    assert b"Arquivo nao encontrado." in command(b"cat ausente.txt\r")
     assert b"Comando desconhecido." in command(b"nope\r")
     assert b"Linha longa demais." in command(b"x" * 80 + b"\r")
 
@@ -99,7 +103,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     qemu.kill()
                     qemu.wait()
-    print("Console: help, info, mem, backspace, unknown and overlong input passed.")
+    print("Console: help, info, mem, ls, cat, backspace, unknown and overlong input passed.")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,10 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/memory_map.c tests/memory_map_test.c -o out/memory_map_test
           ./out/memory_map_test
+      - name: Test read-only boot archive on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/initramfs.c tests/initramfs_test.c -o out/initramfs_test
+          ./out/initramfs_test
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot

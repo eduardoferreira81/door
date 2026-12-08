@@ -1,0 +1,2 @@
+Boot UEFI, tarefas isoladas e console serial.
+O proximo passo e ler um dispositivo virtual de armazenamento.
