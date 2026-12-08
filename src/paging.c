@@ -104,11 +104,13 @@ bool door_install_paging_and_test(uintptr_t arena, size_t *used_frames) {
     TableArena pool = {arena, 0};
     uintptr_t parents[4];
     volatile uint64_t *root = copy_table(&pool, old_base, 4, parents);
+    *used_frames = pool.used;
     if (!root || (root[ALIAS_SLOT] & PAGE_PRESENT)) return false;
     volatile uint64_t *pdpt = alloc_frame(&pool);
     volatile uint64_t *directory = alloc_frame(&pool);
     volatile uint64_t *table = alloc_frame(&pool);
     volatile uint64_t *backing = alloc_frame(&pool);
+    *used_frames = pool.used;
     if (!pdpt || !directory || !table || !backing) return false;
 
     uint32_t efer_low, efer_high;

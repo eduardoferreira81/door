@@ -165,10 +165,12 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
-    size_t table_frames;
+    size_t table_frames = 0;
     const uintptr_t table_arena = (uintptr_t)arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE;
     if (!door_install_paging_and_test(table_arena, &table_frames)) {
-        serial_write("DOOR_BOOT_FAILED paging root or alias\r\n");
+        serial_write("DOOR_BOOT_FAILED paging root or alias frames=");
+        serial_hex(table_frames);
+        serial_write("\r\n");
         halt();
     }
     serial_write("DOOR_PAGING_OK new CR3 and 4KiB alias\r\n");
