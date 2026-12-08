@@ -50,4 +50,8 @@ Em um disco virtual virtio legado somente leitura com FAT16 diretamente no setor
 
 A variante de teste `DOOR_CASE=vm_keyboard` recebe pelo teclado PS/2 virtual comandos digitados no QEMU; a primeira tecla abre o console gráfico simples. As respostas aparecem na tela e na serial. A CI envia e edita `info` pelo dispositivo virtual e confirma os caracteres em uma captura da tela e testa que a serial continua respondendo. A ISO padrão não sonda esse controlador e não há suporte a teclados físicos.
 
+## Programa externo de teste
+
+A variante de VM `DOOR_CASE=vm_user_file` inclui `run APPS/OK.APP`. O arquivo vem de um disco FAT16 virtual somente leitura e é compilado à parte com `bash scripts/build_test_apps.sh`; nenhum dos programas de teste é embutido no kernel. O formato interno DOORAPP1 aceita até 4 KiB no arquivo inteiro: oito bytes de assinatura, tamanho de código, deslocamento de entrada e flags zero (três campos de 32 bits em little-endian), seguidos de código x86-64 independente de posição. O kernel copia o código para uma página somente leitura/executável e inicia a tarefa em ring 3, com pilha separada não executável e uma única fatia do temporizador. A CI verifica um programa válido, um arquivo malformado, uma falha da tarefa, um prazo excedido e uma nova execução após esses casos. Não há carregador de executáveis Windows. Use esta imagem de laboratório apenas com os arquivos de teste. A ISO e a imagem USB padrão não incluem o comando de teste.
+
 [Roadmap](ROADMAP.md)

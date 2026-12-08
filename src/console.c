@@ -1,6 +1,11 @@
 #include "console.h"
 #include "pci.h"
 #include "fat16.h"
+#ifdef DOOR_VM_USER_FILE
+#include "user_file.h"
+#include "user_layout.h"
+#include "paging.h"
+#endif
 #include "virtio_blk.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -141,11 +146,44 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
     }
 }
 
+#ifdef DOOR_VM_USER_FILE
+static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
+                    const char *path) {
+    static unsigned char bytes[DOOR_APP_MAX_FILE];
+    DoorFat16 fs;
+    DoorApp app;
+    size_t size;
+    const DoorFatStatus mounted = door_fat_mount(&fs, fat_sector, info->pool);
+    const DoorFatStatus loaded = mounted == DOOR_FAT_OK ?
+        door_fat_read(&fs, path, bytes, sizeof bytes, &size) : mounted;
+    if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
+    if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
+    if (!door_app_parse(bytes, size, &app)) {
+        write("Formato DOORAPP1 invalido.\r\n");
+        return;
+    }
+    switch (door_run_user_file(info->pool, app.code, app.size, app.entry)) {
+    case DOOR_PROBE_OK: write("DOOR_APP_EXIT programa concluiu.\r\n"); break;
+    case DOOR_PROBE_FAULT: write("DOOR_APP_FAULT programa encerrado.\r\n"); break;
+    case DOOR_PROBE_PREEMPTED: write("DOOR_APP_TIMEOUT programa encerrado.\r\n"); break;
+    case DOOR_PROBE_YIELDED: write("DOOR_APP_YIELD programa encerrado.\r\n"); break;
+    default: write("Falha ao iniciar ou concluir o programa.\r\n"); break;
+    }
+}
+#endif
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
         write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho>\r\n");
+#ifdef DOOR_VM_USER_FILE
+        write("Teste VM: run <caminho FAT16>\r\n");
+    } else if (equal(line, "run")) {
+        write("Uso: run <caminho FAT16>\r\n");
+    } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == ' ') {
+        run_app(info, write, line + 4);
+#endif
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {

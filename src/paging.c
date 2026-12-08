@@ -367,6 +367,28 @@ static unsigned dispatch_task(TaskImage *image, UserContext *context,
     return result;
 }
 
+#ifdef DOOR_VM_USER_FILE
+unsigned door_run_user_file(PagePool *pool, const unsigned char *code,
+                            size_t size, size_t entry_offset) {
+    if (!code || size > DOOR_PAGE_SIZE || entry_offset >= size ||
+        !enable_nx() || !legacy_fx_ready()) return DOOR_PROBE_FAILED;
+    TaskImage image;
+    image.allocated = 0;
+    _Alignas(16) UserContext context;
+    unsigned result = DOOR_PROBE_FAILED;
+    const uint64_t root = read_cr3(), before = pool->used;
+    if (prepare_task_image(&image, pool, root, code, code + size)) {
+        init_user_context(&context, 0);
+        context.rip += entry_offset;
+        context.rflags |= USER_IF;
+        result = dispatch_task(&image, &context, root, true);
+    }
+    if (!release_task_image(&image, pool) || pool->used != before)
+        return DOOR_PROBE_FAILED;
+    return result;
+}
+#endif
+
 static bool in_preempt_loop(const UserContext *context) {
     const uintptr_t entry_ip = (uintptr_t)door_preempt_blob;
     const uintptr_t first = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin - entry_ip);

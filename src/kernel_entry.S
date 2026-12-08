@@ -109,6 +109,16 @@ door_fatal_exception:
     jz door_check_user_fault
     cmpq $6, %rax             /* #UD */
     je door_check_user_fault
+#ifdef DOOR_VM_USER_FILE
+    cmpq $13, %rax            /* #GP from a user instruction. */
+    je door_check_user_fault
+    cmpq $12, %rax            /* #SS */
+    je door_check_user_fault
+    cmpq $11, %rax            /* #NP */
+    je door_check_user_fault
+    cmpq $17, %rax            /* #AC */
+    je door_check_user_fault
+#endif
     cmpq $14, %rax            /* #PF */
     jne door_fatal_kernel_frame
 door_check_user_fault:

@@ -23,7 +23,7 @@ jobs:
           fi
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld xorriso dosfstools mtools gdisk qemu-system-x86 ovmf python3-pil
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld binutils xorriso dosfstools mtools gdisk qemu-system-x86 ovmf python3-pil
       - name: Test page allocator on host
         run: |
           mkdir -p out
@@ -45,6 +45,10 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/keyboard.c tests/keyboard_test.c -o out/keyboard_test
           ./out/keyboard_test
+      - name: Test external Door program header on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/user_file.c tests/user_file_test.c -o out/user_file_test
+          ./out/user_file_test
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot
@@ -86,6 +90,15 @@ jobs:
           path: out/vm_keyboard/door-console.png
           if-no-files-found: error
           retention-days: 30
+      - name: Load an external program in QEMU
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_user_file bash scripts/build.sh
+          bash scripts/build_test_apps.sh
+          if ! python3 scripts/console_test.py --user-file; then
+            tail -n 60 out/vm_user_file/console-serial.log out/vm_user_file/console-qemu.log
+            exit 1
+          fi
       - name: Build and validate the UEFI USB image
         id: usb
         timeout-minutes: 2
@@ -172,6 +185,8 @@ jobs:
             out/ram768/qemu.log
             out/console-serial.log
             out/console-qemu.log
+            out/vm_user_file/console-serial.log
+            out/vm_user_file/console-qemu.log
             out/usb/serial.log
             out/usb/qemu.log
             out/door-usb.img.sha256

@@ -1,4 +1,5 @@
 """Exercise the interactive COM1 console in a disposable QEMU guest."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def connect(path, qemu):
     raise TimeoutError("serial socket was not ready")
 
 
-def exercise(client, transcript, fat):
+def exercise(client, transcript, fat, user_file):
     seen = bytearray()
 
     def until(marker, timeout=5):
@@ -63,6 +64,16 @@ def exercise(client, transcript, fat):
     client.settimeout(5)
     until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
     until(PROMPT)
+    if user_file:
+        assert b"Teste VM: run" in command(b"help\r")
+        assert b"Formato DOORAPP1 invalido." in command(b"run APPS/BAD.APP\r")
+        assert b"Programa nao encontrado." in command(b"run APPS/MISSING.APP\r")
+        assert b"DOOR_APP_EXIT programa concluiu." in command(b"run apps/ok.app\r")
+        assert b"DOOR_APP_FAULT programa encerrado." in command(b"run APPS/FAULT.APP\r")
+        assert b"DOOR_APP_TIMEOUT programa encerrado." in command(b"run APPS/SPIN.APP\r")
+        assert b"DOOR_APP_EXIT programa concluiu." in command(b"run APPS/OK.APP\r")
+        assert b"Door x86-64 | kernel proprio" in command(b"info\r")
+        return
     if fat:
         listing = command(b"diskls\r")
         assert b"LEIA.TXT\r\n" in listing and b"GRANDE.TXT\r\n" in listing
@@ -98,7 +109,7 @@ def exercise(client, transcript, fat):
     assert b"Linha longa demais." in command(b"x" * 80 + b"\r")
 
 
-def run_guest(out, directory, disk, fat):
+def run_guest(out, directory, disk, fat, user_file=False):
     endpoint = f"{directory}/console"
     vars_file = f"{directory}/vars.fd"
     shutil.copyfile(OVMF_VARS, vars_file)
@@ -118,7 +129,7 @@ def run_guest(out, directory, disk, fat):
                                 stdout=subprocess.DEVNULL, stderr=errors)
         try:
             with connect(endpoint, qemu) as client:
-                exercise(client, transcript, fat)
+                exercise(client, transcript, fat, user_file)
         finally:
             qemu.terminate()
             try:
@@ -130,17 +141,21 @@ def run_guest(out, directory, disk, fat):
 
 
 def main():
-    out = ROOT / "out"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--user-file", action="store_true")
+    user_file = parser.parse_args().user_file
+    out = ROOT / "out" / ("vm_user_file" if user_file else "")
     for name in ("console-serial.log", "console-qemu.log"):
         (out / name).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-serial-") as directory:
         disk = Path(directory) / "probe.raw"
-        fixture = bytearray(8 * 512)
-        fixture[:16] = b"DOOR-BLOCK-PROBE"
-        fixture[512:528] = bytes(range(16))
-        disk.write_bytes(fixture)
-        run_guest(out, directory, disk, fat=False)
-        assert disk.read_bytes() == fixture
+        if not user_file:
+            fixture = bytearray(8 * 512)
+            fixture[:16] = b"DOOR-BLOCK-PROBE"
+            fixture[512:528] = bytes(range(16))
+            disk.write_bytes(fixture)
+            run_guest(out, directory, disk, fat=False)
+            assert disk.read_bytes() == fixture
 
         with disk.open("wb") as image:
             image.truncate(16 * 1024 * 1024)
@@ -153,10 +168,20 @@ def main():
         subprocess.run(["mmd", "-i", disk, "::PASTA", "::PASTA/INTERNA"], check=True)
         text.write_bytes(b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
+        if user_file:
+            subprocess.run(["mmd", "-i", disk, "::APPS"], check=True)
+            for name in ("OK", "SPIN", "FAULT"):
+                subprocess.run(["mcopy", "-i", disk, out / "apps" / f"{name}.APP",
+                                f"::APPS/{name}.APP"], check=True)
+            text.write_bytes(b"DOORAPP1")
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BAD.APP"], check=True)
         before = hashlib.sha256(disk.read_bytes()).digest()
-        run_guest(out, directory, disk, fat=True)
+        run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
-    print("Console, read-only virtio sectors and FAT16 files passed.")
+    if user_file:
+        print("External FAT16 programs passed: ring 3, malformed input, fault, deadline, recovery.")
+    else:
+        print("Console, read-only virtio sectors and FAT16 files passed.")
 
 
 if __name__ == "__main__":
