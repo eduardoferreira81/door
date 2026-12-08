@@ -41,6 +41,10 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/fat16.c tests/fat16_test.c -o out/fat16_test
           ./out/fat16_test
+      - name: Test PS/2 scan code decoder on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/keyboard.c tests/keyboard_test.c -o out/keyboard_test
+          ./out/keyboard_test
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot
@@ -67,6 +71,14 @@ jobs:
           path: out/door-first-frame.png
           if-no-files-found: error
           retention-days: 30
+      - name: Type a command on the QEMU keyboard
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_keyboard bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --keyboard; then
+            tail -n 40 out/vm_keyboard/graphics-serial.log out/vm_keyboard/graphics-qemu.log
+            exit 1
+          fi
       - name: Verify memory inventory at two VM sizes
         timeout-minutes: 2
         run: |
@@ -133,6 +145,8 @@ jobs:
             out/console-qemu.log
             out/graphics-serial.log
             out/graphics-qemu.log
+            out/vm_keyboard/graphics-serial.log
+            out/vm_keyboard/graphics-qemu.log
             out/door.iso.sha256
             out/ud/serial.log
             out/ud/qemu.log

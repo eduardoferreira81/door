@@ -9,6 +9,9 @@
 #include "user_layout.h"
 #include "console.h"
 #include "framebuffer.h"
+#ifdef DOOR_VM_KEYBOARD
+#include "keyboard.h"
+#endif
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -108,8 +111,13 @@ static void serial_init(void) {
 }
 
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
-static int serial_read(void) {
-    return (inb(COM1 + 5) & 1) ? inb(COM1) : -1;
+static int console_read(void) {
+    if (inb(COM1 + 5) & 1) return inb(COM1);
+#ifdef DOOR_VM_KEYBOARD
+    return door_keyboard_vm_poll();
+#else
+    return -1;
+#endif
 }
 #endif
 
@@ -329,7 +337,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
                                   conventional_pool.pages, door_boot_archive,
                                   &conventional_pool};
-    door_console_run(&info, serial_read, serial_write);
+#ifdef DOOR_VM_KEYBOARD
+    if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
+    else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
+#endif
+    door_console_run(&info, console_read, serial_write);
 #endif
 #endif
     halt();

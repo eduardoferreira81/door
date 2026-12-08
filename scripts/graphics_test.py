@@ -1,4 +1,5 @@
 """Capture pixels drawn by the Door kernel, not the UEFI console."""
+import argparse
 import json
 import select
 import shutil
@@ -12,17 +13,16 @@ from PIL import Image
 from console_test import OVMF_CODE, OVMF_VARS, ROOT, connect
 
 
-def await_graphics(client, transcript):
-    marker = b"DOOR_GFX_READY kernel framebuffer\r\n"
-    deadline = time.monotonic() + 45
+def await_serial(client, transcript, marker, timeout):
+    deadline = time.monotonic() + timeout
     seen = bytearray()
     while marker not in seen:
         left = deadline - time.monotonic()
         if left <= 0 or not select.select([client], [], [], left)[0]:
-            raise TimeoutError("kernel framebuffer not ready")
+            raise TimeoutError(f"serial did not produce {marker!r}")
         block = client.recv(4096)
         if not block:
-            raise EOFError("QEMU serial closed before framebuffer marker")
+            raise EOFError(f"QEMU serial closed before {marker!r}")
         transcript.write(block)
         transcript.flush()
         seen.extend(block)
@@ -30,6 +30,7 @@ def await_graphics(client, transcript):
             raise RuntimeError("serial output exceeded 64 KiB")
         if b"DOOR_GFX_SKIPPED" in seen:
             raise RuntimeError("guest rejected the virtual framebuffer")
+    return bytes(seen)
 
 
 def execute(channel, command, arguments=None):
@@ -80,8 +81,34 @@ def check_pixels(path):
         print(f"Door kernel frame validated: {w}x{h}, {len(probes)} pixel probes.")
 
 
+def check_keyboard(channel, serial, transcript):
+    keys = [("i", b"i"), ("n", b"n"), ("f", b"f"), ("x", b"x"),
+            ("backspace", b"\b \b"), ("o", b"o")]
+    for key, echo in keys:
+        send_key(channel, key)
+        assert await_serial(serial, transcript, echo, 5) == echo
+    send_key(channel, "ret")
+    response = await_serial(serial, transcript, b"door> ", 5)
+    assert b"Door x86-64 | kernel proprio | boot UEFI\r\n" in response, response
+    # The normal serial channel still works in the keyboard-enabled image.
+    serial.sendall(b"mem\r")
+    response = await_serial(serial, transcript, b"door> ", 5)
+    assert b"Paginas no alocador de RAM: 64\r\n" in response, response
+    print("PS/2 keyboard edited and submitted a command; serial console still passed.")
+
+
+def send_key(channel, key):
+    execute(channel, "input-send-event", {"events": [
+        {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+        for down in (True, False)
+    ]})
+
+
 def main():
-    out = ROOT / "out"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--keyboard", action="store_true")
+    keyboard = parser.parse_args().keyboard
+    out = ROOT / "out" / ("vm_keyboard" if keyboard else "")
     capture = out / "door-first-frame.png"
     capture.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
@@ -105,12 +132,19 @@ def main():
                               stdout=subprocess.DEVNULL, stderr=errors) as qemu:
             try:
                 with connect(str(serial_path), qemu) as serial:
-                    await_graphics(serial, transcript)
+                    if keyboard:
+                        boot = await_serial(serial, transcript, b"door> ", 45)
+                        assert b"DOOR_GFX_READY kernel framebuffer\r\n" in boot
+                        assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
+                    else:
+                        await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
                     with connect(str(qmp_path), qemu) as qmp:
                         qmp.settimeout(5)
                         with qmp.makefile("rwb", buffering=0) as channel:
                             assert "QMP" in json.loads(channel.readline())
                             execute(channel, "qmp_capabilities")
+                            if keyboard:
+                                check_keyboard(channel, serial, transcript)
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
