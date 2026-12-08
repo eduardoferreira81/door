@@ -17,6 +17,6 @@ O kernel registra quantas páginas convencionais o firmware descreveu. Esse inve
 
 A paginação já usa uma raiz criada pelo Door e valida leitura e escrita pela primeira página virtual de 4 KiB. Os demais mapeamentos ainda são herdados do OVMF; não há isolamento de processos neste marco.
 
-A CI também inicia duas imagens exclusivas de teste para verificar o diagnóstico de exceções reais da CPU (#UD e #NP). O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. A pilha de emergência para falha dupla ainda não foi implementada.
+A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. A pilha de emergência para falha dupla ainda não foi implementada.
 
 [Roadmap](ROADMAP.md)

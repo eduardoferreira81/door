@@ -144,6 +144,11 @@ door_fault_probe:
     /* A not-present IDT gate must raise #NP with a nonzero error code. */
     int $0x41
     retq
+#elif DOOR_FAULT_VECTOR == 14
+    /* Ring-0 read of the unmapped page immediately after the test alias. */
+    movabsq $0xffff800000001000, %rax
+    movq (%rax), %rax
+    retq
 #else
 #error Unsupported fault test vector
 #endif

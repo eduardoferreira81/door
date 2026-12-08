@@ -30,12 +30,14 @@ jobs:
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot
+        timeout-minutes: 2
         id: smoke
         run: bash scripts/smoke.sh
       - name: Confirm fatal CPU diagnostics in QEMU
+        timeout-minutes: 4
         id: faults
         run: |
-          for variant in ud np; do
+          for variant in ud np pf; do
             DOOR_CASE="$variant" bash scripts/build.sh
             DOOR_CASE="$variant" bash scripts/smoke.sh
           done
@@ -69,6 +71,8 @@ jobs:
             out/ud/qemu.log
             out/np/serial.log
             out/np/qemu.log
+            out/pf/serial.log
+            out/pf/qemu.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload ISO when run manually

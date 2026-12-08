@@ -6,6 +6,7 @@ case "$variant" in
     boot) out=out; fault=() ;;
     ud) out=out/ud; fault=(-DDOOR_FAULT_VECTOR=6) ;;
     np) out=out/np; fault=(-DDOOR_FAULT_VECTOR=11) ;;
+    pf) out=out/pf; fault=(-DDOOR_FAULT_VECTOR=14) ;;
     *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 mkdir -p "$out/staging"
