@@ -39,6 +39,7 @@ while (( SECONDS < budget )); do
   if has_line 'DOOR_PAGE_POOL_OK 16x4KiB' &&
      has_line 'DOOR_KERNEL_STACK_OK 32KiB' &&
      has_line 'DOOR_IDT_OK breakpoint returned twice' &&
+     has_line 'DOOR_PAGING_OK new CR3 and 4KiB alias' &&
      has_line 'DOOR_TIMER_OK periodic APIC interrupts' &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then

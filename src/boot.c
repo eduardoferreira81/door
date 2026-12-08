@@ -126,6 +126,7 @@ _Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
 __attribute__((noreturn)) void door_enter_kernel(Uintn, Uintn, uint32_t, uint64_t);
 bool door_idt_init_and_test(void);
 bool door_timer_selftest(void);
+bool door_install_paging_and_test(uintptr_t arena);
 
 __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                                        uint32_t version,
@@ -161,6 +162,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
+    if (!door_install_paging_and_test((uintptr_t)arena)) {
+        serial_write("DOOR_BOOT_FAILED paging root or alias\r\n");
+        halt();
+    }
+    serial_write("DOOR_PAGING_OK new CR3 and 4KiB alias\r\n");
     if (!door_timer_selftest()) {
         serial_write("DOOR_BOOT_FAILED APIC timer\r\n");
         halt();
