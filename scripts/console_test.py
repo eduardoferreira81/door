@@ -66,11 +66,13 @@ def exercise(client, transcript, fat, user_file):
     until(PROMPT)
     if user_file:
         assert b"Teste VM: run" in command(b"help\r")
-        assert b"Formato DOORAPP1 invalido." in command(b"run APPS/BAD.APP\r")
+        assert b"Formato DOORAPP invalido." in command(b"run APPS/BAD.APP\r")
         assert b"Programa nao encontrado." in command(b"run APPS/MISSING.APP\r")
         assert b"DOOR_APP_EXIT programa concluiu." in command(b"run apps/ok.app\r")
         assert b"DOOR_APP_FAULT programa encerrado." in command(b"run APPS/FAULT.APP\r")
         assert b"DOOR_APP_TIMEOUT programa encerrado." in command(b"run APPS/SPIN.APP\r")
+        for _ in range(2):
+            assert b"DOOR_APP_EXIT programa concluiu." in command(b"run APPS/DATA.APP\r")
         assert b"DOOR_APP_EXIT programa concluiu." in command(b"run APPS/OK.APP\r")
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
         return
@@ -170,7 +172,7 @@ def main():
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
         if user_file:
             subprocess.run(["mmd", "-i", disk, "::APPS"], check=True)
-            for name in ("OK", "SPIN", "FAULT"):
+            for name in ("OK", "SPIN", "FAULT", "DATA"):
                 subprocess.run(["mcopy", "-i", disk, out / "apps" / f"{name}.APP",
                                 f"::APPS/{name}.APP"], check=True)
             text.write_bytes(b"DOORAPP1")
@@ -179,7 +181,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: ring 3, malformed input, fault, deadline, recovery.")
+        print("External FAT16 programs passed: ring 3, data and zeroed BSS, malformed input, fault, deadline, recovery.")
     else:
         print("Console, read-only virtio sectors and FAT16 files passed.")
 

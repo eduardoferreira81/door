@@ -159,10 +159,10 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
     if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
     if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
     if (!door_app_parse(bytes, size, &app)) {
-        write("Formato DOORAPP1 invalido.\r\n");
+        write("Formato DOORAPP invalido.\r\n");
         return;
     }
-    switch (door_run_user_file(info->pool, app.code, app.size, app.entry)) {
+    switch (door_run_user_file(info->pool, &app)) {
     case DOOR_PROBE_OK: write("DOOR_APP_EXIT programa concluiu.\r\n"); break;
     case DOOR_PROBE_FAULT: write("DOOR_APP_FAULT programa encerrado.\r\n"); break;
     case DOOR_PROBE_PREEMPTED: write("DOOR_APP_TIMEOUT programa encerrado.\r\n"); break;

@@ -227,9 +227,10 @@ static bool enable_nx(void) {
 }
 
 
-enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
+enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
+       DATA_FRAME = FRAME_COUNT, FRAME_CAPACITY };
 typedef struct {
-    volatile uint64_t *frames[FRAME_COUNT];
+    volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
 } TaskImage;
 
@@ -368,18 +369,36 @@ static unsigned dispatch_task(TaskImage *image, UserContext *context,
 }
 
 #ifdef DOOR_VM_USER_FILE
-unsigned door_run_user_file(PagePool *pool, const unsigned char *code,
-                            size_t size, size_t entry_offset) {
-    if (!code || size > DOOR_PAGE_SIZE || entry_offset >= size ||
+/* Entry 2 remains absent: a guard page separates the stack from RW/NX data. */
+_Static_assert(DOOR_USER_DATA_ADDR == DOOR_USER_TEXT + 3 * DOOR_PAGE_SIZE, "data slot");
+
+static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
+    if (!(app->data_size || app->bss_size)) return true;
+    if (app->data_size > DOOR_PAGE_SIZE ||
+        app->bss_size > DOOR_PAGE_SIZE - app->data_size) return false;
+    const uintptr_t phys = pool_alloc(pool);
+    if (!phys) return false;
+    image->frames[DATA_FRAME] = (volatile uint64_t *)phys;
+    ++image->allocated;
+    volatile unsigned char *bytes = (volatile unsigned char *)phys;
+    for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
+        bytes[i] = i < app->data_size ? app->data[i] : 0;
+    image->frames[TABLE][3] = entry(image->frames[DATA_FRAME]) | PAGE_USER | PAGE_NX;
+    return true;
+}
+
+unsigned door_run_user_file(PagePool *pool, const DoorApp *app) {
+    if (!app || !app->code || app->size > DOOR_PAGE_SIZE || app->entry >= app->size ||
         !enable_nx() || !legacy_fx_ready()) return DOOR_PROBE_FAILED;
     TaskImage image;
     image.allocated = 0;
     _Alignas(16) UserContext context;
     unsigned result = DOOR_PROBE_FAILED;
     const uint64_t root = read_cr3(), before = pool->used;
-    if (prepare_task_image(&image, pool, root, code, code + size)) {
+    if (prepare_task_image(&image, pool, root, app->code, app->code + app->size) &&
+        map_app_data(&image, pool, app)) {
         init_user_context(&context, 0);
-        context.rip += entry_offset;
+        context.rip += app->entry;
         context.rflags |= USER_IF;
         result = dispatch_task(&image, &context, root, true);
     }

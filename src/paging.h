@@ -17,6 +17,7 @@ unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
 bool door_scheduler_selftest(PagePool *pool);
 bool door_preemption_selftest(PagePool *pool);
 #ifdef DOOR_VM_USER_FILE
-unsigned door_run_user_file(PagePool *, const unsigned char *, size_t, size_t);
+#include "user_file.h"
+unsigned door_run_user_file(PagePool *, const DoorApp *);
 #endif
 #endif
