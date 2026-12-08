@@ -1,0 +1,4 @@
+#ifndef DOOR_TIMER_H
+#define DOOR_TIMER_H
+enum { DOOR_TIMER_VECTOR = 0x40, DOOR_SPURIOUS_VECTOR = 0xff };
+#endif

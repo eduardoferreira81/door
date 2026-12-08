@@ -27,3 +27,19 @@ door_unexpected_vector:
     cli
 1:  hlt
     jmp 1b
+
+    .globl door_timer_entry
+    .def door_timer_entry; .scl 2; .type 32; .endef
+door_timer_entry:
+    pushq %rax
+    incl door_timer_ticks(%rip)
+    movq door_apic_mmio(%rip), %rax
+    movl $0, 0xb0(%rax)
+    popq %rax
+    iretq
+
+    .globl door_spurious_entry
+    .def door_spurious_entry; .scl 2; .type 32; .endef
+door_spurious_entry:
+    /* Spurious local APIC deliveries have no in-service bit to clear. */
+    iretq

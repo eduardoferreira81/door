@@ -28,7 +28,8 @@ while (( SECONDS < budget )); do
   if tr -d '\r' < "$serial" | grep -Fx 'DOOR_KERNEL_READY after ExitBootServices' >/dev/null &&
      tr -d '\r' < "$serial" | grep -Fx 'DOOR_PAGE_POOL_OK 16x4KiB' >/dev/null &&
      tr -d '\r' < "$serial" | grep -Fx 'DOOR_KERNEL_STACK_OK 32KiB' >/dev/null &&
-     tr -d '\r' < "$serial" | grep -Fx 'DOOR_IDT_OK breakpoint returned twice' >/dev/null; then
+     tr -d '\r' < "$serial" | grep -Fx 'DOOR_IDT_OK breakpoint returned twice' >/dev/null &&
+     tr -d '\r' < "$serial" | grep -Fx 'DOOR_TIMER_OK periodic APIC interrupts' >/dev/null; then
     printf '%s\n' "$SECONDS" > out/boot-seconds.txt
     printf 'Door iniciou em %s s após assumir o controle do UEFI.\n' "$SECONDS"
     exit 0

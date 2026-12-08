@@ -10,8 +10,9 @@ clang "${flags[@]}" -c src/boot.c -o out/boot.obj
 clang "${flags[@]}" -c src/page_pool.c -o out/page_pool.obj
 clang --target=x86_64-pc-windows-msvc -c src/kernel_entry.S -o out/kernel_entry.obj
 clang "${flags[@]}" -c src/interrupts.c -o out/interrupts.obj
+clang "${flags[@]}" -c src/timer.c -o out/timer.obj
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:out/BOOTX64.EFI out/boot.obj out/page_pool.obj out/kernel_entry.obj out/interrupts.obj
+  /machine:x64 /out:out/BOOTX64.EFI out/boot.obj out/page_pool.obj out/kernel_entry.obj out/interrupts.obj out/timer.obj
 truncate -s 16M out/esp.img
 mkfs.vfat -n DOOR_EFI out/esp.img >/dev/null
 mmd -i out/esp.img ::/EFI ::/EFI/BOOT

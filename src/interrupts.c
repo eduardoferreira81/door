@@ -1,7 +1,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Early IDT for the inherited 64-bit code segment. Hardware IRQs remain off. */
+#include "timer.h"
+
+/* Early IDT for the inherited 64-bit code segment. */
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
     uint16_t selector;
@@ -23,6 +25,8 @@ static _Alignas(16) IdtGate idt[256];
 volatile uint32_t door_breakpoint_count;
 extern void door_breakpoint_entry(void);
 extern void door_unexpected_vector(void);
+extern void door_timer_entry(void);
+extern void door_spurious_entry(void);
 
 static void set_gate(IdtGate *gate, void (*entry)(void), uint16_t selector) {
     uintptr_t offset = (uintptr_t)entry;
@@ -41,6 +45,8 @@ bool door_idt_init_and_test(void) {
     for (unsigned i = 0; i < 256; ++i)
         set_gate(&idt[i], door_unexpected_vector, selector);
     set_gate(&idt[3], door_breakpoint_entry, selector);
+    set_gate(&idt[DOOR_TIMER_VECTOR], door_timer_entry, selector);
+    set_gate(&idt[DOOR_SPURIOUS_VECTOR], door_spurious_entry, selector);
 
     const IdtPointer requested = { (uint16_t)(sizeof idt - 1), (uintptr_t)idt };
     IdtPointer observed;
