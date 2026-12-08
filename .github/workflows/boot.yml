@@ -16,8 +16,14 @@ jobs:
           persist-credentials: false
       - name: Install build and VM tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3-pil
+          # The runner's regional EC2 mirror repeatedly timed out. Keep the
+          # signed Ubuntu sources, but prioritize the upstream HTTPS archive.
+          if test -f /etc/apt/apt-mirrors.txt; then
+            printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+          fi
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3-pil
       - name: Test page allocator on host
         run: |
           mkdir -p out
