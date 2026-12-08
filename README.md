@@ -23,4 +23,8 @@ O escalonador cooperativo de teste alterna duas tarefas com espaços de endereç
 
 A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. O Door carrega GDT e TSS próprias. A pilha de emergência de 16 KiB está configurada para falha dupla; a CI confirma a troca de pilha com uma interrupção de teste, sem provocar uma falha dupla.
 
+## Abrir o console do Door
+
+Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
+
 [Roadmap](ROADMAP.md)

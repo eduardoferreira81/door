@@ -33,6 +33,9 @@ jobs:
         timeout-minutes: 2
         id: smoke
         run: bash scripts/smoke.sh
+      - name: Exercise the interactive serial console
+        timeout-minutes: 2
+        run: python3 scripts/console_test.py
       - name: Verify memory inventory at two VM sizes
         timeout-minutes: 2
         run: |
@@ -91,6 +94,8 @@ jobs:
             out/qemu.log
             out/ram768/serial.log
             out/ram768/qemu.log
+            out/console-serial.log
+            out/console-qemu.log
             out/door.iso.sha256
             out/ud/serial.log
             out/ud/qemu.log

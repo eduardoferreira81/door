@@ -26,8 +26,9 @@ clang "${flags[@]}" "${fault[@]}" -c src/interrupts.c -o "$out/interrupts.obj"
 clang "${flags[@]}" -c src/timer.c -o "$out/timer.obj"
 clang "${flags[@]}" -c src/paging.c -o "$out/paging.obj"
 clang "${flags[@]}" -c src/segments.c -o "$out/segments.obj"
+clang "${flags[@]}" -c src/console.c -o "$out/console.obj"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj"
+  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj" "$out/console.obj"
 truncate -s 16M "$out/esp.img"
 mkfs.vfat -n DOOR_EFI "$out/esp.img" >/dev/null
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT

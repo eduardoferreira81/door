@@ -1,0 +1,86 @@
+#include "console.h"
+#include <stdbool.h>
+#include <stddef.h>
+
+static bool equal(const char *a, const char *b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+static void decimal(void (*write)(const char *), uint64_t value) {
+    char string[21];
+    unsigned pos = sizeof string - 1;
+    string[pos] = 0;
+    do {
+        string[--pos] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    write(&string[pos]);
+}
+
+static void command(const DoorConsoleInfo *info, void (*write)(const char *),
+                    const char *line) {
+    if (!*line) return;
+    if (equal(line, "help")) {
+        write("Comandos: help info mem\r\n");
+    } else if (equal(line, "info")) {
+        write("Door x86-64 | kernel proprio | boot UEFI\r\n");
+    } else if (equal(line, "mem")) {
+        write("Paginas convencionais (4 KiB): ");
+        decimal(write, info->conventional_pages);
+        write("\r\nPaginas no alocador de RAM: ");
+        decimal(write, info->pool_pages);
+        write("\r\nQuadros usados na paginacao: ");
+        decimal(write, info->paging_frames);
+        write("\r\n");
+    } else {
+        write("Comando desconhecido. Digite help.\r\n");
+    }
+}
+
+_Noreturn void door_console_run(const DoorConsoleInfo *info,
+                                int (*read_byte)(void), void (*write)(const char *)) {
+    char line[64];
+    size_t used = 0;
+    bool drop_line = false, after_cr = false;
+    write("Door: console de diagnostico. Digite help.\r\ndoor> ");
+    for (;;) {
+        const int ch = read_byte();
+        if (ch < 0) {
+            __asm__ volatile("pause");
+            continue;
+        }
+        if (ch == '\n' && after_cr) {
+            after_cr = false;
+            continue;
+        }
+        after_cr = ch == '\r';
+        if (ch == '\r' || ch == '\n') {
+            write("\r\n");
+            if (drop_line) {
+                write("Linha longa demais.\r\n");
+            } else {
+                line[used] = 0;
+                command(info, write, line);
+            }
+            used = 0;
+            drop_line = false;
+            write("door> ");
+            continue;
+        }
+        if (drop_line) continue;
+        if ((ch == 8 || ch == 127) && used) {
+            --used;
+            write("\b \b");
+            continue;
+        }
+        if (ch < 32 || ch > 126) continue;
+        if (used == sizeof line - 1) {
+            drop_line = true;
+            continue;
+        }
+        line[used++] = (char)ch;
+        char echo[] = {(char)ch, 0};
+        write(echo);
+    }
+}

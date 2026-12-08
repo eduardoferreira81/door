@@ -7,6 +7,7 @@
 #include "paging.h"
 #include "segments.h"
 #include "user_layout.h"
+#include "console.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -61,6 +62,12 @@ static void serial_init(void) {
     outb(COM1 + 2, 0xc7);
     outb(COM1 + 4, 0x03);
 }
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static int serial_read(void) {
+    return (inb(COM1 + 5) & 1) ? inb(COM1) : -1;
+}
+#endif
 
 static void serial_write(const char *s) {
     while (*s) {
@@ -252,6 +259,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");
 #else
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
+#ifndef DOOR_USER_TEST
+    const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
+                                  conventional_pool.pages};
+    door_console_run(&info, serial_read, serial_write);
+#endif
 #endif
     halt();
 }
