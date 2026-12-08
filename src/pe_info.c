@@ -1,4 +1,5 @@
 #include "pe_info.h"
+#include "user_layout.h"
 #include <stdbool.h>
 
 static uint16_t le16(const unsigned char *p) {
@@ -196,4 +197,40 @@ DoorPeStatus door_pe_imports(const unsigned char *b, size_t n, uint32_t file,
         st = walk_imports(b, (uint32_t)n, &image, visit, ctx, &total);
     if (st == DOOR_PE_OK) *count = total;
     return st;
+}
+
+DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
+    if (!lab || n > DOOR_PE_PREFIX) return DOOR_PE_FORMAT;
+    DoorPeInfo info;
+    const DoorPeStatus st = door_pe_info(b, n, (uint32_t)n, &info);
+    if (st != DOOR_PE_OK) return st;
+
+    enum { LAB_RVA = 65536u };
+    const unsigned char *coff = b + le32(b + 60);
+    const unsigned char *opt = coff + 24, *sec = b + info.section_table;
+    if (info.sections != 1 || info.subsystem != 3 ||
+        info.image_base != DOOR_USER_TEXT - LAB_RVA ||
+        info.image_size != 2 * LAB_RVA ||
+        le32(opt + 32) != LAB_RVA || (le16(coff + 22) & 0x2000))
+        return DOOR_PE_FORMAT;
+
+    /* No imports, TLS, relocations, or any other loader-managed facilities. */
+    const uint32_t directories = le32(opt + 108);
+    for (uint32_t i = 0; i < directories; ++i)
+        if (le32(opt + 112 + i*8) || le32(opt + 116 + i*8))
+            return DOOR_PE_FORMAT;
+
+    static const unsigned char text_name[8] = {'.','t','e','x','t',0,0,0};
+    for (unsigned i = 0; i < sizeof text_name; ++i)
+        if (sec[i] != text_name[i]) return DOOR_PE_FORMAT;
+    const uint32_t bytes = le32(sec + 8), raw = le32(sec + 16), off = le32(sec + 20);
+    const uint32_t characteristics = le32(sec + 36);
+    if (le32(sec + 12) != LAB_RVA || (characteristics & UINT32_C(0xe0000000)) != UINT32_C(0x60000000) ||
+        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < LAB_RVA ||
+        info.entry_rva - LAB_RVA >= bytes || !fits(off, bytes, (uint32_t)n))
+        return DOOR_PE_FORMAT;
+    lab->code = b + off;
+    lab->size = bytes;
+    lab->entry = info.entry_rva - LAB_RVA;
+    return DOOR_PE_OK;
 }

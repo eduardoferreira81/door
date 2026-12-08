@@ -82,6 +82,15 @@ def exercise(client, transcript, fat, user_file):
             c_program = command(b"run APPS/HELLOC.APP\r")
             assert b"OLA DOOR, DE UM PROGRAMA EM C\r\n" in c_program
             assert b"Codigo de saida: 42\r\n" in c_program
+        assert b"PE fora do subconjunto de laboratorio." in command(b"runpe APPS/BADBASE.EXE\r")
+        assert b"PE fora do subconjunto de laboratorio." in command(b"runpe APPS/BADWX.EXE\r")
+        assert b"PE fora do subconjunto de laboratorio." in command(b"runpe APPS/HELLOC.APP\r")
+        inspected = command(b"peinfo APPS/DOORPE.EXE\r")
+        assert b"PE32+ x86-64\r\n" in inspected and b"Entrada RVA: 0x00010002\r\n" in inspected
+        for _ in range(2):
+            pe_app = command(b"runpe APPS/DOORPE.EXE\r")
+            assert b"PE DE TESTE NO DOOR\r\n" in pe_app, pe_app
+            assert b"Codigo de saida: 73\r\n" in pe_app, pe_app
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
         return
     if fat:
@@ -130,6 +139,7 @@ def exercise(client, transcript, fat, user_file):
     assert b"somente leitura." in command(b"cat README.txt\r")
     assert b"Arquivo nao encontrado." in command(b"cat ausente.txt\r")
     assert b"Comando desconhecido." in command(b"nope\r")
+    assert b"Comando desconhecido." in command(b"runpe APPS/DOORPE.EXE\r")
     assert b"Linha longa demais." in command(b"x" * 80 + b"\r")
 
 
@@ -221,13 +231,22 @@ def main():
             for name in ("OK", "SPIN", "FAULT", "DATA", "HELLOC"):
                 subprocess.run(["mcopy", "-i", disk, out / "apps" / f"{name}.APP",
                                 f"::APPS/{name}.APP"], check=True)
+            for name in ("DOORPE.EXE", "BADBASE.EXE"):
+                subprocess.run(["mcopy", "-i", disk, out / "apps" / name,
+                                f"::APPS/{name}"], check=True)
+            writable_pe = bytearray((out / "apps" / "DOORPE.EXE").read_bytes())
+            pe = int.from_bytes(writable_pe[60:64], "little")
+            opt_size = int.from_bytes(writable_pe[pe + 20:pe + 22], "little")
+            writable_pe[pe + 24 + opt_size + 39] |= 0x80  # Mark .text writable.
+            text.write_bytes(writable_pe)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADWX.EXE"], check=True)
             text.write_bytes(b"DOORAPP1")
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BAD.APP"], check=True)
         before = hashlib.sha256(disk.read_bytes()).digest()
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: C app returned 42, ring 3, bounded output and cleanup.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73.")
     else:
         print("Console, read-only FAT16 and PE32+ named and ordinal imports passed.")
 

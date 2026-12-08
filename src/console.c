@@ -149,7 +149,7 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
 
 #ifdef DOOR_VM_USER_FILE
 static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
-                    const char *path) {
+                    const char *path, bool pe_format) {
     static unsigned char bytes[DOOR_APP_MAX_FILE];
     DoorFat16 fs;
     DoorApp app;
@@ -159,7 +159,18 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         door_fat_read(&fs, path, bytes, sizeof bytes, &size) : mounted;
     if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
     if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
-    if (!door_app_parse(bytes, size, &app)) {
+    if (pe_format) {
+        DoorPeLab program;
+        if (door_pe_lab(bytes, size, &program) != DOOR_PE_OK) {
+            write("PE fora do subconjunto de laboratorio.\r\n");
+            return;
+        }
+        app.code = program.code;
+        app.size = program.size;
+        app.entry = program.entry;
+        app.data = NULL;
+        app.data_size = app.bss_size = 0;
+    } else if (!door_app_parse(bytes, size, &app)) {
         write("Formato DOORAPP invalido.\r\n");
         return;
     }
@@ -264,11 +275,16 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     if (equal(line, "help")) {
         write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo> peimports <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
-        write("Teste VM: run <caminho FAT16>\r\n");
+        write("Teste VM: run <caminho FAT16> ou runpe <PE de laboratorio>\r\n");
     } else if (equal(line, "run")) {
         write("Uso: run <caminho FAT16>\r\n");
     } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == ' ') {
-        run_app(info, write, line + 4);
+        run_app(info, write, line + 4, false);
+    } else if (equal(line, "runpe")) {
+        write("Uso: runpe <PE de laboratorio no FAT16>\r\n");
+    } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == 'p' &&
+               line[4] == 'e' && line[5] == ' ') {
+        run_app(info, write, line + 6, true);
 #endif
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");

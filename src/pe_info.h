@@ -22,4 +22,10 @@ typedef void (*DoorPeImportVisit)(void *, const char *dll, const char *name,
 /* No callback is called for an incomplete/malformed table. Names are printable ASCII. */
 DoorPeStatus door_pe_imports(const unsigned char *, size_t prefix_size, uint32_t file_size,
                               DoorPeImportVisit, void *, unsigned *count);
+typedef struct {
+    const unsigned char *code;
+    size_t size, entry;
+} DoorPeLab;
+/* Fixed-address, one RX section, no directories: deliberate VM fixture subset. */
+DoorPeStatus door_pe_lab(const unsigned char *, size_t, DoorPeLab *);
 #endif
