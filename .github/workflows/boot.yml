@@ -49,6 +49,10 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/user_file.c tests/user_file_test.c -o out/user_file_test
           ./out/user_file_test
+      - name: Test PE32+ metadata reader on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/pe_info.c tests/pe_info_test.c -o out/pe_info_test
+          ./out/pe_info_test
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot

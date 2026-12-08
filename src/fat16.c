@@ -206,33 +206,54 @@ DoorFatStatus door_fat_list(const DoorFat16 *fs, const char *path,
     return scan_directory(fs, cluster, &search);
 }
 
-DoorFatStatus door_fat_read(const DoorFat16 *fs, const char *name, unsigned char *out,
-                           size_t capacity, size_t *size) {
+static DoorFatStatus read_file(const DoorFat16 *fs, const char *name, unsigned char *out,
+                               size_t capacity, size_t *size, uint32_t *file_size,
+                               bool prefix) {
     *size = 0;
     FatEntry file;
     DoorFatStatus status = lookup(fs, name, &file);
     if (status != DOOR_FAT_OK) return status;
     if (file.directory) return DOOR_FAT_IS_DIR;
-    if (file.size > capacity || file.size > DOOR_FAT_TEXT_LIMIT) return DOOR_FAT_TOO_BIG;
-    if (!file.size) return file.first ? DOOR_FAT_FORMAT : DOOR_FAT_OK;
+    if (capacity > DOOR_FAT_TEXT_LIMIT) capacity = DOOR_FAT_TEXT_LIMIT;
+    if (!prefix && file.size > capacity) return DOOR_FAT_TOO_BIG;
+    if (!file.size && file.first) return DOOR_FAT_FORMAT;
+    const size_t length = file.size < capacity ? file.size : capacity;
 
     uint16_t cluster = file.first;
     unsigned char b[DOOR_FAT_SECTOR];
-    size_t used = 0;
-    /* The byte limit bounds reads; requiring exact end-of-chain rejects cycles. */
-    while (used < file.size) {
-        if (!valid_cluster(fs, cluster)) return DOOR_FAT_FORMAT;
+    size_t used = 0, count_seen = 0;
+    uint16_t seen[DOOR_FAT_TEXT_LIMIT / DOOR_FAT_SECTOR];
+    while (used < length) {
+        if (!valid_cluster(fs, cluster) || count_seen == sizeof seen / sizeof seen[0])
+            return DOOR_FAT_FORMAT;
+        for (size_t i = 0; i < count_seen; ++i)
+            if (seen[i] == cluster) return DOOR_FAT_FORMAT;
+        seen[count_seen++] = cluster;
         const uint32_t start = cluster_start(fs, cluster);
-        for (unsigned s = 0; s < fs->per_cluster && used < file.size; ++s) {
+        for (unsigned s = 0; s < fs->per_cluster && used < length; ++s) {
             if (!fs->read(fs->context, start + s, b)) return DOOR_FAT_IO;
-            const size_t remaining = file.size - used;
+            const size_t remaining = length - used;
             const size_t count = remaining < sizeof b ? remaining : sizeof b;
             for (size_t i = 0; i < count; ++i) out[used + i] = b[i];
             used += count;
         }
+        /* Do not look beyond the prefix, but validate EOC for complete reads. */
+        if (used == length && length < file.size) break;
         if (!next_cluster(fs, cluster, &cluster, b)) return DOOR_FAT_IO;
     }
-    if (cluster < 0xfff8) return DOOR_FAT_FORMAT;
+    if (length && length == file.size && cluster < 0xfff8) return DOOR_FAT_FORMAT;
+    if (file_size) *file_size = file.size;
     *size = used;
     return DOOR_FAT_OK;
+}
+
+DoorFatStatus door_fat_read(const DoorFat16 *fs, const char *name, unsigned char *out,
+                           size_t capacity, size_t *size) {
+    return read_file(fs, name, out, capacity, size, NULL, false);
+}
+
+DoorFatStatus door_fat_prefix(const DoorFat16 *fs, const char *name, unsigned char *out,
+                              size_t capacity, size_t *copied, uint32_t *file_size) {
+    *file_size = 0;
+    return read_file(fs, name, out, capacity, copied, file_size, true);
 }

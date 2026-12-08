@@ -1,6 +1,7 @@
 #include "console.h"
 #include "pci.h"
 #include "fat16.h"
+#include "pe_info.h"
 #ifdef DOOR_VM_USER_FILE
 #include "user_file.h"
 #include "user_layout.h"
@@ -185,11 +186,49 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
 }
 #endif
 
+static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
+                       const char *path) {
+    static unsigned char prefix[DOOR_PE_PREFIX];
+    DoorFat16 volume;
+    DoorPeInfo image;
+    size_t copied;
+    uint32_t bytes;
+    const DoorFatStatus mounted = door_fat_mount(&volume, fat_sector, info->pool);
+    const DoorFatStatus read = mounted == DOOR_FAT_OK ?
+        door_fat_prefix(&volume, path, prefix, sizeof prefix, &copied, &bytes) : mounted;
+    if (read == DOOR_FAT_MISSING) { write("Arquivo PE nao encontrado.\r\n"); return; }
+    if (read != DOOR_FAT_OK) { write("Falha na leitura do arquivo PE.\r\n"); return; }
+    switch (door_pe_info(prefix, copied, bytes, &image)) {
+    case DOOR_PE_OK:
+        write("PE32+ x86-64\r\nSecoes: ");
+        decimal(write, image.sections);
+        write("\r\nSubsistema: ");
+        decimal(write, image.subsystem);
+        write("\r\nEntrada RVA: 0x");
+        hex_field(write, image.entry_rva >> 16, 4);
+        hex_field(write, image.entry_rva & 0xffffu, 4);
+        write("\r\nBytes do arquivo: ");
+        decimal(write, bytes);
+        write("\r\nBytes de diretorio de importacoes: ");
+        decimal(write, image.import_size);
+        write("\r\nBytes de diretorio de relocacoes: ");
+        decimal(write, image.relocation_size);
+        write("\r\n");
+        break;
+    case DOOR_PE_PREFIX_SHORT:
+        write("Cabecalhos PE excedem o prefixo de 4096 bytes.\r\n");
+        break;
+    default:
+        write("Cabecalho PE32+ x86-64 invalido ou nao suportado.\r\n");
+        break;
+    }
+}
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16>\r\n");
     } else if (equal(line, "run")) {
@@ -215,6 +254,11 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     } else if (equal(line, "pci")) {
         PciOutput output = {write};
         door_pci_scan(list_pci, &output);
+    } else if (equal(line, "peinfo")) {
+        write("Uso: peinfo <arquivo PE no FAT16>\r\n");
+    } else if (line[0] == 'p' && line[1] == 'e' && line[2] == 'i' && line[3] == 'n' &&
+               line[4] == 'f' && line[5] == 'o' && line[6] == ' ') {
+        pe_command(info, write, line + 7);
     } else if (equal(line, "diskls")) {
         fat_command(info, write, NULL, false);
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&

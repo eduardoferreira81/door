@@ -91,6 +91,14 @@ int main(void) {
     memset(subdir, 0xe5, sizeof subdir);
     put16(fat + 12, 6);
     assert(door_fat_list(&fs, "FOLDER", list_subdir, &count) == DOOR_FAT_FORMAT);
+    uint32_t file_size;
+    assert(door_fat_prefix(&fs, "HELLO.TXT", output, 513, &size, &file_size) == DOOR_FAT_OK);
+    assert(size == 513 && file_size == 515 && output[512] == 'B');
+    put16(root + 28, 8192);
+    assert(door_fat_prefix(&fs, "HELLO.TXT", output, 512, &size, &file_size) == DOOR_FAT_OK);
+    assert(size == 512 && file_size == 8192 && !memcmp(output, first, 512));
+    assert(door_fat_read(&fs, "HELLO.TXT", output, sizeof output, &size) == DOOR_FAT_TOO_BIG);
+    put16(root + 28, 515);
     const uint16_t invalid[] = {2, 0, 0xfff0, 0xfff7, 0xffff, 6000};
     for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         put16(fat + 4, invalid[i]);

@@ -98,6 +98,14 @@ def exercise(client, transcript, fat, user_file):
         assert b"FIM DO ARQUIVO\r\n" in content
         assert b"Arquivo FAT16 nao encontrado." in command(b"diskcat AUSENTE.TXT\r")
         assert b"Arquivo FAT16 excede 4096 bytes." in command(b"diskcat GRANDE.TXT\r")
+        metadata = command(b"peinfo PASTA/PROBE.EXE\r")
+        assert b"PE32+ x86-64\r\n" in metadata and b"Subsistema: 3\r\n" in metadata
+        assert b"Entrada RVA: 0x00001000\r\n" in metadata
+        assert b"Bytes de diretorio de importacoes: 0\r\n" in metadata
+        size = re.search(rb"Bytes do arquivo: ([0-9]+)\r\n", metadata)
+        assert size and int(size[1]) > 4096
+        assert b"Cabecalho PE32+ x86-64 invalido" in command(b"peinfo PASTA/BAD.EXE\r")
+        assert b"Arquivo PE nao encontrado." in command(b"peinfo AUSENTE.EXE\r")
         return
     assert b"Comandos: help info mem" in command(b"helpx\x08\r\n")
     assert b"Door x86-64 | kernel proprio | boot UEFI" in command(b"info\n")
@@ -178,6 +186,16 @@ def main():
         subprocess.run(["mmd", "-i", disk, "::PASTA", "::PASTA/INTERNA"], check=True)
         text.write_bytes(b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
+        if not user_file:
+            obj, exe = Path(directory) / "probe.obj", Path(directory) / "probe.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c",
+                            ROOT / "apps/pe_fixture.S", "-o", obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console",
+                            "/entry:pe_probe", "/nodefaultlib", f"/out:{exe}", obj], check=True)
+            assert exe.stat().st_size > 4096
+            subprocess.run(["mcopy", "-i", disk, exe, "::PASTA/PROBE.EXE"], check=True)
+            text.write_bytes(exe.read_bytes()[:96])
+            subprocess.run(["mcopy", "-i", disk, text, "::PASTA/BAD.EXE"], check=True)
         if user_file:
             subprocess.run(["mmd", "-i", disk, "::APPS"], check=True)
             for name in ("OK", "SPIN", "FAULT", "DATA", "HELLOC"):
@@ -191,7 +209,7 @@ def main():
     if user_file:
         print("External FAT16 programs passed: C app returned 42, ring 3, bounded output and cleanup.")
     else:
-        print("Console, read-only virtio sectors and FAT16 files passed.")
+        print("Console, read-only FAT16 and PE32+ inspection passed.")
 
 
 if __name__ == "__main__":
