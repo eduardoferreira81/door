@@ -21,13 +21,13 @@ _Static_assert(sizeof(Tss64) == 104 && offsetof(Tss64, ist) == 36 &&
 _Static_assert(sizeof(GdtPointer) == 10, "x86-64 GDTR size");
 static _Alignas(16) Tss64 tss;
 static _Alignas(16) uint64_t gdt[7];
-static _Alignas(16) unsigned char privilege_stack[DOOR_EMERGENCY_STACK_SIZE];
+_Alignas(16) unsigned char door_privilege_stack[DOOR_EMERGENCY_STACK_SIZE];
 _Alignas(16) unsigned char door_emergency_stack[DOOR_EMERGENCY_STACK_SIZE];
 
 extern void door_load_segments(const GdtPointer *pointer);
 
 bool door_segments_init(void) {
-    tss.rsp[0] = (uintptr_t)(privilege_stack + sizeof privilege_stack);
+    tss.rsp[0] = (uintptr_t)(door_privilege_stack + sizeof door_privilege_stack);
     tss.ist[0] = (uintptr_t)(door_emergency_stack + sizeof door_emergency_stack);
     /* The I/O permission map is outside the TSS, thus grants no user I/O. */
     tss.io_base = sizeof tss;

@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "timer.h"
+#include "user_layout.h"
 
 /* Exception gates use the Door kernel code segment. */
 typedef struct __attribute__((packed)) {
@@ -30,6 +31,7 @@ extern const int32_t door_exception_offsets[32];
 extern void door_unexpected_vector(void);
 extern void door_timer_entry(void);
 extern void door_spurious_entry(void);
+extern void door_user_exit_entry(void);
 
 static void set_gate(IdtGate *gate, uintptr_t offset, uint16_t selector) {
     gate->offset_low = (uint16_t)offset;
@@ -57,6 +59,7 @@ bool door_idt_init_and_test(void) {
     idt[0x42].ist = 1;
     set_gate(&idt[DOOR_TIMER_VECTOR], (uintptr_t)door_timer_entry, selector);
     set_gate(&idt[DOOR_SPURIOUS_VECTOR], (uintptr_t)door_spurious_entry, selector);
+    set_gate(&idt[DOOR_USER_EXIT_VECTOR], (uintptr_t)door_user_exit_entry, selector);
 
 #if defined(DOOR_FAULT_VECTOR) && DOOR_FAULT_VECTOR == 11
     idt[0x41].attributes &= 0x7f;
@@ -80,4 +83,9 @@ bool door_idt_init_and_test(void) {
     /* The probe vector is not used after boot. */
     set_gate(&idt[0x42], (uintptr_t)door_unexpected_vector, selector);
     return door_emergency_probe_ok == 1;
+}
+
+void door_user_gate_arm(bool armed) {
+    /* Interrupts remain disabled; only the one-shot probe can enter this gate. */
+    idt[DOOR_USER_EXIT_VECTOR].attributes = armed ? 0xee : 0x8e;
 }

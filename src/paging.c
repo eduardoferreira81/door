@@ -1,9 +1,10 @@
 /* Copy the current OVMF translations into Door-owned paging structures. */
 #include "page_pool.h"
 #include "paging.h"
+#include "user_layout.h"
 
 enum {
-    PAGE_PRESENT = 1, PAGE_WRITE = 2, PAGE_LARGE = 1 << 7, TABLE_ENTRIES = 512,
+    PAGE_PRESENT = 1, PAGE_WRITE = 2, PAGE_USER = 4, PAGE_LARGE = 1 << 7, TABLE_ENTRIES = 512,
     ALIAS_SLOT = 256, CR4_PGE = 1 << 7, CR4_LA57 = 1 << 12, CR4_PCIDE = 1 << 17,
     EFER_MSR = 0xc0000080u, EFER_NXE = 1 << 11,
     CR3_CACHE_BITS = (1 << 3) | (1 << 4)
@@ -167,4 +168,78 @@ bool door_writable_identity_range(uintptr_t first, unsigned pages) {
         }
     }
     return true;
+}
+
+uintptr_t door_user_resume_stack;
+extern const unsigned char door_user_blob[], door_user_blob_end[];
+extern bool door_enter_user_probe(uintptr_t instruction, uintptr_t stack);
+extern void door_user_gate_arm(bool armed);
+
+_Static_assert((DOOR_USER_TEXT >> 39) == DOOR_USER_SLOT, "user root index");
+_Static_assert(DOOR_USER_STACK_TOP - DOOR_USER_TEXT == 2 * DOOR_PAGE_SIZE, "user image");
+
+static bool enable_nx(void) {
+    uint32_t a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+                              : "0"(UINT32_C(0x80000000)), "2"(0u));
+    if (a < UINT32_C(0x80000001)) return false;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+                              : "0"(UINT32_C(0x80000001)), "2"(0u));
+    if (!(d & (1u << 20))) return false;
+    __asm__ volatile("rdmsr" : "=a"(a), "=d"(d) : "c"(EFER_MSR));
+    if (!(a & EFER_NXE))
+        __asm__ volatile("wrmsr" : : "a"(a | EFER_NXE), "d"(d), "c"(EFER_MSR) : "memory");
+    return true;
+}
+
+bool door_run_isolated_user_probe(PagePool *pool) {
+    enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
+    volatile uint64_t *frames[FRAME_COUNT];
+    unsigned allocated = 0;
+    bool success = false;
+    const uintptr_t blob = (uintptr_t)door_user_blob;
+    const uintptr_t end = (uintptr_t)door_user_blob_end;
+    const uint64_t kernel_cr3 = read_cr3();
+    const volatile uint64_t *kernel_root =
+        (const volatile uint64_t *)(uintptr_t)(kernel_cr3 & PHYSICAL_FRAME_MASK);
+    if (!kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
+        end <= blob || end - blob > DOOR_PAGE_SIZE || !enable_nx())
+        return false;
+    while (allocated < FRAME_COUNT) {
+        uintptr_t frame = pool_alloc(pool);
+        if (!frame) goto cleanup;
+        frames[allocated++] = (volatile uint64_t *)frame;
+        for (unsigned i = 0; i < TABLE_ENTRIES; ++i)
+            ((volatile uint64_t *)frame)[i] = 0;
+    }
+    for (unsigned i = 0; i < TABLE_ENTRIES; ++i)
+        frames[ROOT][i] = kernel_root[i] & ~(uint64_t)PAGE_USER;
+    frames[ROOT][DOOR_USER_SLOT] = entry(frames[PDPT]) | PAGE_USER;
+    frames[PDPT][0] = entry(frames[DIRECTORY]) | PAGE_USER;
+    frames[DIRECTORY][0] = entry(frames[TABLE]) | PAGE_USER;
+    frames[TABLE][0] = (uintptr_t)frames[TEXT] | PAGE_PRESENT | PAGE_USER;
+    frames[TABLE][1] = entry(frames[STACK]) | PAGE_USER | PAGE_NX;
+    for (uintptr_t i = 0; i < end - blob; ++i)
+        ((volatile unsigned char *)frames[TEXT])[i] = door_user_blob[i];
+
+    uint64_t cr4;
+    __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+    if (cr4 & CR4_PGE) {
+        const uint64_t no_global = cr4 & ~(uint64_t)CR4_PGE;
+        __asm__ volatile("mov %0, %%cr4" : : "r"(no_global) : "memory");
+    }
+    door_user_gate_arm(true);
+    write_cr3((uintptr_t)frames[ROOT] | (kernel_cr3 & CR3_CACHE_BITS));
+    success = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
+    write_cr3(kernel_cr3);
+    door_user_gate_arm(false);
+    if (cr4 & CR4_PGE)
+        __asm__ volatile("mov %0, %%cr4" : : "r"(cr4) : "memory");
+cleanup:
+    while (allocated) {
+        volatile uint64_t *frame = frames[--allocated];
+        for (unsigned i = 0; i < TABLE_ENTRIES; ++i) frame[i] = 0;
+        if (!pool_free(pool, (uintptr_t)frame)) success = false;
+    }
+    return success;
 }

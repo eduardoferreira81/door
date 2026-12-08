@@ -55,6 +55,7 @@ while (( SECONDS < budget )); do
      grep -Eq '^DOOR_PAGING_OWNED frames=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_PAGING_OWNED frames=0000000000000000' &&
      has_line 'DOOR_TIMER_OK periodic APIC interrupts' &&
+     has_line 'DOOR_USER_OK ring3 returned through TSS stack' &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$variant" == boot ]]; then

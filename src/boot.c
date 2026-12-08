@@ -203,6 +203,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
+    if (!door_run_isolated_user_probe(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
+        halt();
+    }
+    serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
 #ifdef DOOR_FAULT_VECTOR
     door_fault_probe();
     serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");

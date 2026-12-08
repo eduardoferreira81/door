@@ -1,5 +1,6 @@
 #include "boot_layout.h"
 #include "segments.h"
+#include "user_layout.h"
 /* Windows x64 ABI at entry: preserve the four handoff argument registers. */
     .text
     .globl door_enter_kernel
@@ -186,3 +187,64 @@ door_emergency_probe_entry:
 2:
     popq %rax
     iretq
+
+    .globl door_enter_user_probe
+    .def door_enter_user_probe; .scl 2; .type 32; .endef
+door_enter_user_probe:
+    movq %rsp, door_user_resume_stack(%rip)
+    pushq $DOOR_USER_DATA
+    pushq %rdx
+    pushq $2                 /* IF=0, IOPL=0, DF=0. */
+    pushq $DOOR_USER_CODE
+    pushq %rcx
+    iretq
+
+    .globl door_user_exit_entry
+    .def door_user_exit_entry; .scl 2; .type 32; .endef
+door_user_exit_entry:
+    /* A ring-3 interrupt uses TSS.RSP0 and pushes the old stack and CS. */
+    cmpq $DOOR_USER_CODE, 8(%rsp)
+    jne door_unexpected_vector
+    movq door_user_resume_stack(%rip), %r11
+    testq %r11, %r11
+    jz door_unexpected_vector
+    xorl %r9d, %r9d
+    cmpl $DOOR_USER_COOKIE, %eax
+    jne 3f
+    leaq door_privilege_stack(%rip), %r10
+    cmpq %r10, %rsp
+    jb 3f
+    addq $DOOR_EMERGENCY_STACK_SIZE, %r10
+    cmpq %r10, %rsp
+    jae 3f
+    movabsq $DOOR_USER_STACK_TOP, %r10
+    cmpq %r10, 24(%rsp)
+    jne 3f
+    cmpq $DOOR_USER_DATA, 32(%rsp)
+    jne 3f
+    movabsq $DOOR_USER_TEXT, %r10
+    cmpq %r10, (%rsp)
+    jb 3f
+    addq $4096, %r10
+    cmpq %r10, (%rsp)
+    jae 3f
+    movl $1, %r9d
+3:
+    movq $0, door_user_resume_stack(%rip)
+    movw $DOOR_KERNEL_DATA, %ax
+    movw %ax, %ss
+    movw %ax, %ds
+    movw %ax, %es
+    movq %r11, %rsp
+    movl %r9d, %eax
+    retq
+
+    /* Position-independent code copied into a fresh read/execute page. */
+    .globl door_user_blob
+    .globl door_user_blob_end
+door_user_blob:
+    pushq $DOOR_USER_COOKIE
+    popq %rax
+    int $DOOR_USER_EXIT_VECTOR
+    ud2
+door_user_blob_end:
