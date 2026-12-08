@@ -3,7 +3,7 @@
 
 #include "timer.h"
 
-/* Early IDT for the inherited 64-bit code segment. */
+/* Exception gates use the Door kernel code segment. */
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
     uint16_t selector;
@@ -23,6 +23,8 @@ _Static_assert(sizeof(IdtGate) == 16, "x86-64 IDT gate size");
 _Static_assert(sizeof(IdtPointer) == 10, "x86-64 IDTR operand size");
 static _Alignas(16) IdtGate idt[256];
 volatile uint32_t door_breakpoint_count;
+volatile uint32_t door_emergency_probe_ok;
+extern void door_emergency_probe_entry(void);
 extern void door_breakpoint_entry(void);
 extern const int32_t door_exception_offsets[32];
 extern void door_unexpected_vector(void);
@@ -50,6 +52,9 @@ bool door_idt_init_and_test(void) {
         set_gate(&idt[i], entry, selector);
     }
     set_gate(&idt[3], (uintptr_t)door_breakpoint_entry, selector);
+    idt[8].ist = 1; /* Double fault can arrive with a broken regular stack. */
+    set_gate(&idt[0x42], (uintptr_t)door_emergency_probe_entry, selector);
+    idt[0x42].ist = 1;
     set_gate(&idt[DOOR_TIMER_VECTOR], (uintptr_t)door_timer_entry, selector);
     set_gate(&idt[DOOR_SPURIOUS_VECTOR], (uintptr_t)door_spurious_entry, selector);
 
@@ -68,5 +73,11 @@ bool door_idt_init_and_test(void) {
     __asm__ volatile("int3" ::: "memory");
     if (door_breakpoint_count != 1) return false;
     __asm__ volatile("int3" ::: "memory");
-    return door_breakpoint_count == 2;
+    if (door_breakpoint_count != 2) return false;
+
+    door_emergency_probe_ok = 0;
+    __asm__ volatile("int $0x42" ::: "memory");
+    /* The probe vector is not used after boot. */
+    set_gate(&idt[0x42], (uintptr_t)door_unexpected_vector, selector);
+    return door_emergency_probe_ok == 1;
 }

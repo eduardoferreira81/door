@@ -17,6 +17,6 @@ O kernel registra quantas páginas convencionais o firmware descreveu. A CI comp
 
 O Door copia as estruturas de paginação do OVMF para uma reserva própria de 2.048 páginas e ativa a nova raiz. As traduções de boot e seus atributos são preservados, mas nenhuma tabela do firmware permanece ativa. O teste valida leitura e escrita pela primeira página virtual de 4 KiB. Ainda não há isolamento de processos.
 
-A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. A pilha de emergência para falha dupla ainda não foi implementada.
+A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. O Door carrega GDT e TSS próprias. A pilha de emergência de 16 KiB está configurada para falha dupla; a CI confirma a troca de pilha com uma interrupção de teste, sem provocar uma falha dupla.
 
 [Roadmap](ROADMAP.md)

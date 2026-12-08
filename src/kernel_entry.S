@@ -1,4 +1,5 @@
 #include "boot_layout.h"
+#include "segments.h"
 /* Windows x64 ABI at entry: preserve the four handoff argument registers. */
     .text
     .globl door_enter_kernel
@@ -153,3 +154,35 @@ door_fault_probe:
 #error Unsupported fault test vector
 #endif
 #endif
+
+    .globl door_load_segments
+    .def door_load_segments; .scl 2; .type 32; .endef
+door_load_segments:
+    lgdt (%rcx)
+    pushq $DOOR_KERNEL_CODE
+    leaq 1f(%rip), %rax
+    pushq %rax
+    lretq
+1:
+    movw $DOOR_KERNEL_DATA, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movw $DOOR_TASK_SELECTOR, %ax
+    ltr %ax
+    retq
+
+    .globl door_emergency_probe_entry
+    .def door_emergency_probe_entry; .scl 2; .type 32; .endef
+door_emergency_probe_entry:
+    pushq %rax
+    leaq door_emergency_stack(%rip), %rax
+    cmpq %rax, %rsp
+    jb 2f
+    addq $DOOR_EMERGENCY_STACK_SIZE, %rax
+    cmpq %rax, %rsp
+    jae 2f
+    movl $1, door_emergency_probe_ok(%rip)
+2:
+    popq %rax
+    iretq

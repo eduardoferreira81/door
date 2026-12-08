@@ -5,6 +5,7 @@
 #include "boot_layout.h"
 #include "memory_map.h"
 #include "paging.h"
+#include "segments.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -166,11 +167,17 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_PAGE_POOL_OK 16x4KiB\r\n");
+    if (!door_segments_init()) {
+        serial_write("DOOR_BOOT_FAILED GDT or TSS\r\n");
+        halt();
+    }
+    serial_write("DOOR_SEGMENTS_OK private GDT and TSS\r\n");
     if (!door_idt_init_and_test()) {
         serial_write("DOOR_BOOT_FAILED exception handler\r\n");
         halt();
     }
     serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
+    serial_write("DOOR_IST_OK 16KiB emergency stack\r\n");
     size_t table_frames = 0;
     const uintptr_t table_arena = (uintptr_t)arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE;
     if (!door_install_paging_and_test(table_arena, &table_frames)) {

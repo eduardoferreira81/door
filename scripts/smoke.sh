@@ -49,6 +49,8 @@ while (( SECONDS < budget )); do
      has_line 'DOOR_CONVENTIONAL_POOL_OK 64x4KiB' &&
      has_line 'DOOR_KERNEL_STACK_OK 32KiB' &&
      has_line 'DOOR_IDT_OK breakpoint returned twice' &&
+     has_line 'DOOR_SEGMENTS_OK private GDT and TSS' &&
+     has_line 'DOOR_IST_OK 16KiB emergency stack' &&
      has_line 'DOOR_PAGING_OK new CR3 and 4KiB alias' &&
      grep -Eq '^DOOR_PAGING_OWNED frames=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_PAGING_OWNED frames=0000000000000000' &&
