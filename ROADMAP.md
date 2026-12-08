@@ -5,7 +5,7 @@
 | Marco | Entrega | Critério de aceite |
 | --- | --- | --- |
 | M0 | ISO live mínima e boot automatizado | QEMU/OVMF chega a código do Door após `ExitBootServices`. CI registra tempo, SHA-256 e log. |
-| M1 | Núcleo inicial | Pilha e tabelas próprias, mapa e alocação de memória, exceções e timer validados em VM. |
+| M1 | Núcleo inicial | Primeiro incremento: mapa UEFI validado e alocador de 16 páginas testado. Depois: pilha, tabelas, exceções e timer próprios. |
 | M2 | Sistema mínimo | Modo usuário, chamadas de sistema, armazenamento e interface básica, testados em imagem descartável. |
 | M3 | Compatibilidade Windows | Escolher três aplicações reais, classificar dependências e provar uma execução em ambiente isolado antes de ampliar escopo. Suporte Win32, gráficos, drivers e anti-cheat não vêm com o kernel. |
 | M4 | Transparência e defesa | Listar processos e conexões; regras e quarentena exclusivamente manuais, com auditoria local. |

@@ -25,7 +25,8 @@ cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm
 trap cleanup EXIT
 
 while (( SECONDS < budget )); do
-  if tr -d '\r' < "$serial" | grep -Fx 'DOOR_KERNEL_READY after ExitBootServices' >/dev/null; then
+  if tr -d '\r' < "$serial" | grep -Fx 'DOOR_KERNEL_READY after ExitBootServices' >/dev/null &&
+     tr -d '\r' < "$serial" | grep -Fx 'DOOR_PAGE_POOL_OK 16x4KiB' >/dev/null; then
     printf '%s\n' "$SECONDS" > out/boot-seconds.txt
     printf 'Door iniciou em %s s após assumir o controle do UEFI.\n' "$SECONDS"
     exit 0

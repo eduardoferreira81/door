@@ -1,15 +1,19 @@
-/* Door M0: x86-64 UEFI entry and first kernel handoff. */
+/* Door: x86-64 UEFI handoff and bounded kernel-owned page pool. */
 #include <stddef.h>
 #include <stdint.h>
+#include "page_pool.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
 typedef uint64_t Uintn;
+typedef Status (*AllocatePages)(uint32_t, uint32_t, Uintn, uint64_t *);
 typedef Status (*GetMemoryMap)(Uintn *, void *, Uintn *, Uintn *, uint32_t *);
 typedef Status (*ExitBootServices)(Handle, Uintn);
 typedef struct {
     unsigned char header[24];
-    void *raise_tpl, *restore_tpl, *allocate_pages, *free_pages;
+    void *raise_tpl, *restore_tpl;
+    AllocatePages allocate_pages;
+    void *free_pages;
     GetMemoryMap get_memory_map;
     void *other_services[21];
     ExitBootServices exit_boot_services;
@@ -18,12 +22,43 @@ typedef struct {
     unsigned char prefix[96];
     BootServices *boot;
 } SystemTable;
+_Static_assert(offsetof(BootServices, allocate_pages) == 40, "UEFI layout");
 _Static_assert(offsetof(BootServices, get_memory_map) == 56, "UEFI layout");
 _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout");
 _Static_assert(offsetof(SystemTable, boot) == 96, "UEFI layout");
 
 #define INVALID_PARAMETER UINT64_C(0x8000000000000002)
+enum { EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2, EFI_MEMORY_DESCRIPTOR_VERSION = 1 };
+typedef struct {
+    uint32_t type, padding;
+    uint64_t physical_start, virtual_start, pages, attributes;
+} MemoryDescriptor;
+_Static_assert(sizeof(MemoryDescriptor) == 40, "UEFI descriptor layout");
+
 static _Alignas(16) unsigned char memory_map[256 * 1024];
+
+static bool map_contains_pool(Uintn size, Uintn stride, uint32_t version,
+                              uint64_t address) {
+    if (version != EFI_MEMORY_DESCRIPTOR_VERSION ||
+        stride < sizeof(MemoryDescriptor) || size > sizeof memory_map ||
+        size % stride || stride % _Alignof(uint64_t))
+        return false;
+    for (Uintn offset = 0; offset < size; offset += stride) {
+        MemoryDescriptor descriptor;
+        unsigned char *bytes = (unsigned char *)&descriptor;
+        for (size_t i = 0; i < sizeof descriptor; ++i)
+            bytes[i] = memory_map[offset + i];
+        if (descriptor.type != EFI_LOADER_DATA ||
+            address < descriptor.physical_start)
+            continue;
+        uint64_t delta = address - descriptor.physical_start;
+        uint64_t first = delta / DOOR_PAGE_SIZE;
+        if (delta % DOOR_PAGE_SIZE == 0 && first <= descriptor.pages &&
+            descriptor.pages - first >= DOOR_POOL_PAGES)
+            return true;
+    }
+    return false;
+}
 enum { COM1 = 0x3f8 };
 
 static void outb(uint16_t port, uint8_t value) {
@@ -59,15 +94,49 @@ static __attribute__((noreturn)) void halt(void) {
     for (;;) __asm__ volatile("cli; hlt" ::: "memory");
 }
 
-static __attribute__((noreturn)) void door_kernel_main(void) {
+static bool kernel_pool_selftest(uintptr_t arena) {
+    PagePool pool;
+    if (!pool_init(&pool, arena)) return false;
+    for (unsigned i = 0; i < DOOR_POOL_PAGES; ++i) {
+        uintptr_t frame = pool_alloc(&pool);
+        if (frame != arena + (uintptr_t)i * DOOR_PAGE_SIZE) return false;
+        *(volatile uint64_t *)frame = UINT64_C(0x444f4f5200000000) | i;
+    }
+    if (pool_alloc(&pool) != 0) return false;
+    for (unsigned i = 0; i < DOOR_POOL_PAGES; ++i) {
+        uintptr_t frame = arena + (uintptr_t)i * DOOR_PAGE_SIZE;
+        if (*(volatile uint64_t *)frame != (UINT64_C(0x444f4f5200000000) | i))
+            return false;
+    }
+    if (pool_free(&pool, arena + 1) ||
+        pool_free(&pool, arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE) ||
+        !pool_free(&pool, arena) || pool_free(&pool, arena))
+        return false;
+    return pool_alloc(&pool) == arena && pool_alloc(&pool) == 0;
+}
+
+static __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
+                                                       uint32_t version,
+                                                       uint64_t arena) {
     __asm__ volatile("cli" ::: "memory");
     serial_init();
+    if (!map_contains_pool(size, stride, version, arena) ||
+        !kernel_pool_selftest((uintptr_t)arena)) {
+        serial_write("DOOR_BOOT_FAILED page pool\r\n");
+        halt();
+    }
+    serial_write("DOOR_PAGE_POOL_OK 16x4KiB\r\n");
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
     halt();
 }
 
 Status efi_main(Handle image, SystemTable *system) {
     BootServices *boot = system->boot;
+    uint64_t arena = 0;
+    Status reserve_status = boot->allocate_pages(EFI_ALLOCATE_ANY_PAGES,
+                                                 EFI_LOADER_DATA,
+                                                 DOOR_POOL_PAGES, &arena);
+    if (reserve_status) return reserve_status;
     for (unsigned attempt = 0; attempt != 2; ++attempt) {
         Uintn size = sizeof memory_map, key, descriptor_size;
         uint32_t descriptor_version;
@@ -79,7 +148,7 @@ Status efi_main(Handle image, SystemTable *system) {
             break;
         }
         status = boot->exit_boot_services(image, key);
-        if (status == 0) door_kernel_main();
+        if (status == 0) door_kernel_main(size, descriptor_size, descriptor_version, arena);
         if (status != INVALID_PARAMETER) break;
     }
     /* Firmware can have partially shut down after a failed exit. */
