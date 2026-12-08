@@ -38,6 +38,18 @@ door_timer_entry:
     movq door_apic_mmio(%rip), %rax
     movl $0, 0xb0(%rax)
     popq %rax
+    cmpb $0, door_timer_slice_active(%rip)
+    je door_timer_return
+    cmpq $DOOR_USER_CODE, 8(%rsp)
+    jne door_timer_return
+    cmpq $0, door_active_context(%rip)
+    je door_timer_return
+    cmpq $0, door_user_resume_stack(%rip)
+    je door_timer_return
+    movb $0, door_timer_slice_active(%rip)
+    movl $DOOR_PROBE_PREEMPTED, door_schedule_reason(%rip)
+    jmp door_save_scheduled_context
+door_timer_return:
     iretq
 
     .globl door_spurious_entry
@@ -469,6 +481,8 @@ door_user_yield_entry:
     je door_unexpected_vector
     cmpq $0, door_user_resume_stack(%rip)
     je door_unexpected_vector
+    movl $DOOR_PROBE_YIELDED, door_schedule_reason(%rip)
+door_save_scheduled_context:
     pushq %rax
     pushq %rcx
     pushq %rdx
@@ -491,7 +505,7 @@ door_user_yield_entry:
     rep movsq
     fxsave64 (%rdi)
     movq door_user_resume_stack(%rip), %r11
-    movl $DOOR_PROBE_YIELDED, %r9d
+    movl door_schedule_reason(%rip), %r9d
     jmp door_resume_user_probe
 
     .globl door_sched_blob
@@ -536,3 +550,29 @@ door_sched_fault_blob:
     int $DOOR_USER_YIELD_VECTOR
     ud2
 door_sched_fault_blob_end:
+
+    .globl door_preempt_blob
+    .globl door_preempt_blob_end
+    .globl door_preempt_spin
+    .globl door_preempt_spin_end
+door_preempt_blob:
+    movq %rdi, %rbx
+    movq %rdi, %xmm6
+    movq %rdi, -8(%rsp)
+door_preempt_spin:
+    pause
+    cmpq $0, -16(%rsp)
+    je door_preempt_spin
+door_preempt_spin_end:
+    cmpq %rbx, %rdi
+    jne 10f
+    cmpq %rdi, -8(%rsp)
+    jne 10f
+    movq %xmm6, %rax
+    cmpq %rdi, %rax
+    jne 10f
+    movl $DOOR_USER_COOKIE, %eax
+    int $DOOR_USER_EXIT_VECTOR
+10:
+    ud2
+door_preempt_blob_end:

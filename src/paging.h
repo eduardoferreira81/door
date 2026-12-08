@@ -15,4 +15,5 @@ typedef struct {
 unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
                                        DoorUserFault *fault);
 bool door_scheduler_selftest(PagePool *pool);
+bool door_preemption_selftest(PagePool *pool);
 #endif

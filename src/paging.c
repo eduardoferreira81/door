@@ -3,6 +3,7 @@
 #include "paging.h"
 #include "user_layout.h"
 #include "segments.h"
+#include "timer.h"
 
 enum {
     PAGE_PRESENT = 1, PAGE_WRITE = 2, PAGE_USER = 4, PAGE_LARGE = 1 << 7, TABLE_ENTRIES = 512,
@@ -329,6 +330,7 @@ _Static_assert(offsetof(UserContext, fx) == DOOR_CONTEXT_FX_OFFSET &&
                sizeof(UserContext) % 16 == 0, "assembly user context");
 _Alignas(16) static UserContext scheduled_context[2];
 UserContext *volatile door_active_context;
+volatile uint32_t door_schedule_reason;
 extern const unsigned char door_sched_blob[], door_sched_blob_end[];
 extern const unsigned char door_sched_fault_blob[], door_sched_fault_blob_end[];
 extern unsigned door_enter_scheduled_user(UserContext *context);
@@ -396,4 +398,60 @@ done:
 bool door_scheduler_selftest(PagePool *pool) {
     return enable_nx() && legacy_fx_ready() &&
            test_task_pair(pool, false) && test_task_pair(pool, true);
+}
+
+extern const unsigned char door_preempt_blob[], door_preempt_blob_end[];
+extern const unsigned char door_preempt_spin[], door_preempt_spin_end[];
+
+bool door_preemption_selftest(PagePool *pool) {
+    enum { USER_IF = 1 << 9 };
+    TaskImage image[2];
+    image[0].allocated = image[1].allocated = 0;
+    const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
+    const uintptr_t entry_ip = (uintptr_t)door_preempt_blob;
+    const uintptr_t spin_begin = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin - entry_ip);
+    const uintptr_t spin_end = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin_end - entry_ip);
+    bool success = false;
+    if (!enable_nx() || !legacy_fx_ready()) return false;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!prepare_task_image(&image[i], pool, kernel_cr3,
+                                door_preempt_blob, door_preempt_blob_end))
+            goto done;
+        init_user_context(&scheduled_context[i], UINT64_C(0x54494d4552000000) | i);
+        scheduled_context[i].rflags |= USER_IF;
+    }
+
+    /* Each image spins without voluntarily yielding. Only a timer interrupt
+       can return both to the scheduler while they are in their loops. */
+    for (unsigned i = 0; i < 2; ++i) {
+        door_active_context = &scheduled_context[i];
+        const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
+        const bool armed = door_timer_begin_slice();
+        const unsigned result = armed ? door_enter_scheduled_user(&scheduled_context[i])
+                                      : DOOR_PROBE_FAILED;
+        door_timer_end_slice();
+        deactivate_task_image(kernel_cr3, cr4);
+        door_active_context = 0;
+        const uintptr_t stopped_at = scheduled_context[i].rip;
+        if (result != DOOR_PROBE_PREEMPTED || stopped_at < spin_begin || stopped_at >= spin_end)
+            goto done;
+    }
+
+    /* Resume from each captured instruction with that task's own stack and
+       registers. Mark its private loop flag so the test task can now exit. */
+    for (unsigned i = 0; i < 2; ++i) {
+        image[i].frames[STACK][TABLE_ENTRIES - 2] = 1;
+        scheduled_context[i].rflags &= ~(uint64_t)USER_IF;
+        door_active_context = &scheduled_context[i];
+        const uint64_t cr4 = activate_task_image(&image[i], kernel_cr3);
+        const unsigned result = door_enter_scheduled_user(&scheduled_context[i]);
+        deactivate_task_image(kernel_cr3, cr4);
+        door_active_context = 0;
+        if (result != DOOR_PROBE_OK) goto done;
+    }
+    success = true;
+done:
+    for (unsigned i = 0; i < 2; ++i)
+        if (!release_task_image(&image[i], pool)) success = false;
+    return success && pool->used == used_before;
 }

@@ -16,6 +16,7 @@ enum {
 
 volatile uint32_t *door_apic_mmio;
 volatile uint32_t door_timer_ticks;
+volatile unsigned char door_timer_slice_active;
 
 static void apic_write(unsigned reg, uint32_t value) {
     door_apic_mmio[reg / 4] = value;
@@ -24,6 +25,21 @@ static void apic_write(unsigned reg, uint32_t value) {
 static void mask_pic(void) {
     __asm__ volatile("outb %%al, $0x21; outb %%al, $0xa1"
                       : : "a"((uint8_t)0xff) : "memory");
+}
+
+/* Ring-0 callers hold IF clear until the task's IRET frame enables it. */
+bool door_timer_begin_slice(void) {
+    if (!door_apic_mmio || door_timer_slice_active) return false;
+    door_timer_slice_active = 1;
+    apic_write(APIC_LVT_TIMER, DOOR_TIMER_VECTOR); /* One shot. */
+    apic_write(APIC_INITIAL, 1000000);
+    return true;
+}
+
+void door_timer_end_slice(void) {
+    door_timer_slice_active = 0;
+    apic_write(APIC_LVT_TIMER, APIC_LVT_MASK | DOOR_TIMER_VECTOR);
+    apic_write(APIC_INITIAL, 0);
 }
 
 bool door_timer_selftest(void) {

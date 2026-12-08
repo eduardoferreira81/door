@@ -238,6 +238,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_SCHEDULER_OK round robin and fault cleanup\r\n");
+    if (!door_preemption_selftest(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED timer preemption\r\n");
+        halt();
+    }
+    serial_write("DOOR_PREEMPTION_OK timer stopped two spinning tasks\r\n");
 #ifdef DOOR_USER_TEST
     serial_write("DOOR_USER_RECOVERED second task exited\r\n");
 #endif
