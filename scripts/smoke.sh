@@ -40,7 +40,8 @@ while (( SECONDS < budget )); do
      has_line 'DOOR_KERNEL_STACK_OK 32KiB' &&
      has_line 'DOOR_IDT_OK breakpoint returned twice' &&
      has_line 'DOOR_TIMER_OK periodic APIC interrupts' &&
-     grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}
+     grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
+     ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$variant" == boot ]]; then
       if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
       if has_line "$ready"; then
@@ -56,29 +57,6 @@ while (( SECONDS < budget )); do
         exit 0
       fi
       if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
-    fi
-  fi
-  sleep 0.25
-done
-printf 'O teste do Door não confirmou o resultado esperado (%s).\n' "$variant" >&2
-cat "$qemu_log" "$serial" >&2
-exit 1
- <<< "$log" &&
-     ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
-    if [[ "$variant" == boot ]]; then
-      if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
-      if has_line "$ready"; then
-        printf '%s\n' "$SECONDS" > "$out/boot-seconds.txt"
-        printf 'Door iniciou em %s s após assumir o controle do UEFI.\n' "$SECONDS"
-        exit 0
-      fi
-    else
-      if has_line "$ready"; then break; fi
-      if grep -Eq "^DOOR_FATAL vector=$vector error=0000000000000000 rip=[[:xdigit:]]{16}$" <<< "$log" &&
-         ! grep -q 'rip=0000000000000000$' <<< "$log"; then
-        grep '^DOOR_FATAL ' <<< "$log"
-        exit 0
-      fi
     fi
   fi
   sleep 0.25
