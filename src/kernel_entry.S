@@ -140,11 +140,9 @@ door_exception_offsets:
 door_fault_probe:
 #if DOOR_FAULT_VECTOR == 6
     ud2
-#elif DOOR_FAULT_VECTOR == 13
-    /* A set reserved bit in CR4 must cause #GP(0). */
-    movq %cr4, %rax
-    btsq $63, %rax
-    movq %rax, %cr4
+#elif DOOR_FAULT_VECTOR == 11
+    /* A not-present IDT gate must raise #NP with a nonzero error code. */
+    int $0x41
     retq
 #else
 #error Unsupported fault test vector

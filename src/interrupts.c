@@ -53,6 +53,10 @@ bool door_idt_init_and_test(void) {
     set_gate(&idt[DOOR_TIMER_VECTOR], (uintptr_t)door_timer_entry, selector);
     set_gate(&idt[DOOR_SPURIOUS_VECTOR], (uintptr_t)door_spurious_entry, selector);
 
+#if defined(DOOR_FAULT_VECTOR) && DOOR_FAULT_VECTOR == 11
+    idt[0x41].attributes &= 0x7f;
+#endif
+
     const IdtPointer requested = { (uint16_t)(sizeof idt - 1), (uintptr_t)idt };
     IdtPointer observed;
     __asm__ volatile("lidt %0" : : "m"(requested) : "memory");

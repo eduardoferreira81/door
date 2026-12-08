@@ -31,7 +31,7 @@ jobs:
       - name: Confirm fatal CPU diagnostics in QEMU
         id: faults
         run: |
-          for variant in ud gp; do
+          for variant in ud np; do
             DOOR_CASE="$variant" bash scripts/build.sh
             DOOR_CASE="$variant" bash scripts/smoke.sh
           done
@@ -63,8 +63,8 @@ jobs:
             out/door.iso.sha256
             out/ud/serial.log
             out/ud/qemu.log
-            out/gp/serial.log
-            out/gp/qemu.log
+            out/np/serial.log
+            out/np/qemu.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload ISO when run manually

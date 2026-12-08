@@ -6,8 +6,8 @@ vars_template="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 variant="${DOOR_CASE:-boot}"
 case "$variant" in
   boot) out=out; vector= ;;
-  ud) out=out/ud; vector=0000000000000006 ;;
-  gp) out=out/gp; vector=000000000000000d ;;
+  ud) out=out/ud; vector=0000000000000006; error=0000000000000000 ;;
+  np) out=out/np; vector=000000000000000b; error=000000000000020a ;;
   *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 iso="${1:-$out/door.iso}"
@@ -49,11 +49,12 @@ while (( SECONDS < budget )); do
       fi
     else
       if has_line "$ready"; then break; fi
-      if grep -Eq "^DOOR_FATAL vector=$vector error=0000000000000000 rip=[[:xdigit:]]{16}$" <<< "$log" &&
+      if grep -Eq "^DOOR_FATAL vector=$vector error=$error rip=[[:xdigit:]]{16}$" <<< "$log" &&
          ! grep -q 'rip=0000000000000000$' <<< "$log"; then
         grep '^DOOR_FATAL ' <<< "$log"
         exit 0
       fi
+      if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
     fi
   fi
   sleep 0.25
