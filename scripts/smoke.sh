@@ -5,12 +5,17 @@ firmware="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 vars_template="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 variant="${DOOR_CASE:-boot}"
 fault_suffix=
+user_marker='DOOR_USER_OK ring3 returned through TSS stack'
 case "$variant" in
   boot) out=out; vector= ;;
   ud) out=out/ud; vector=0000000000000006; error=0000000000000000 ;;
   np) out=out/np; vector=000000000000000b; error=000000000000020a ;;
   pf) out=out/pf; vector=000000000000000e; error=0000000000000000
       fault_suffix=' cr2=ffff800000001000' ;;
+  user_read) out=out/user_read; vector=000000000000000e; error=0000000000000005
+      fault_suffix=' cr2=ffff800000000000'; user_marker='DOOR_USER_START ring3 probe' ;;
+  user_nx) out=out/user_nx; vector=000000000000000e; error=0000000000000015
+      fault_suffix=' cr2=00007f8000001ff8'; user_marker='DOOR_USER_START ring3 probe' ;;
   *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 iso="${1:-$out/door.iso}"
@@ -55,7 +60,7 @@ while (( SECONDS < budget )); do
      grep -Eq '^DOOR_PAGING_OWNED frames=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_PAGING_OWNED frames=0000000000000000' &&
      has_line 'DOOR_TIMER_OK periodic APIC interrupts' &&
-     has_line 'DOOR_USER_OK ring3 returned through TSS stack' &&
+     has_line "$user_marker" &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$variant" == boot ]]; then

@@ -243,8 +243,18 @@ door_user_exit_entry:
     .globl door_user_blob
     .globl door_user_blob_end
 door_user_blob:
+#if defined(DOOR_USER_TEST) && DOOR_USER_TEST == 1
+    /* Test-only read of a known supervisor-only mapping. */
+    movabsq $0xffff800000000000, %rax
+    movq (%rax), %rax
+#elif defined(DOOR_USER_TEST) && DOOR_USER_TEST == 2
+    /* Test-only instruction fetch from the user stack. */
+    leaq -8(%rsp), %rax
+    jmp *%rax
+#else
     pushq $DOOR_USER_COOKIE
     popq %rax
     int $DOOR_USER_EXIT_VECTOR
+#endif
     ud2
 door_user_blob_end:

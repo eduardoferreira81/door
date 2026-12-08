@@ -7,6 +7,8 @@ case "$variant" in
     ud) out=out/ud; fault=(-DDOOR_FAULT_VECTOR=6) ;;
     np) out=out/np; fault=(-DDOOR_FAULT_VECTOR=11) ;;
     pf) out=out/pf; fault=(-DDOOR_FAULT_VECTOR=14) ;;
+    user_read) out=out/user_read; fault=(-DDOOR_USER_TEST=1) ;;
+    user_nx) out=out/user_nx; fault=(-DDOOR_USER_TEST=2) ;;
     *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
 mkdir -p "$out/staging"

@@ -203,6 +203,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
+    serial_write("DOOR_USER_START ring3 probe\r\n");
     if (!door_run_isolated_user_probe(&conventional_pool)) {
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
