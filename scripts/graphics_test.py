@@ -62,6 +62,18 @@ def check_pixels(path):
             ((cx + u, cy + u), (0xf4, 0xcb, 0x62)),
             ((cx, cy + 7*u), (0x42, 0xe2, 0xc3)),
         ]
+        title_scale, status_scale = u // 4, u // 6
+        title_x = (w - 23 * title_scale) // 2
+        status_x = (w - 71 * status_scale) // 2
+        title_y, status_y = cy + 9*u, cy + 12*u
+        # Verify lit and blank pixels in the actual glyphs, not only the background.
+        probes.extend([
+            ((title_x, title_y), (0xe7, 0xf6, 0xff)),
+            ((title_x + 4 * title_scale, title_y), (0x10, 0x1b, 0x2d)),
+            ((title_x + 4 * title_scale, title_y + title_scale), (0xe7, 0xf6, 0xff)),
+            ((status_x + 4 * status_scale, status_y), (0x89, 0xab, 0xc7)),
+            ((status_x + status_scale, status_y), (0x10, 0x1b, 0x2d)),
+        ])
         for point, color in probes:
             actual = image.getpixel(point)
             assert actual == color, (point, actual, color)

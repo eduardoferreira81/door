@@ -27,7 +27,7 @@ A CI também inicia três imagens exclusivas de teste para verificar exceções 
 
 ![Primeira tela real do Door, capturada no QEMU](docs/door-first-frame.png)
 
-Depois do boot, o kernel pode desenhar uma porta no framebuffer linear exposto pelo firmware UEFI. O console pela serial continua funcionando mesmo sem framebuffer compatível. A CI captura o PNG diretamente do QEMU e valida cores em sete pontos antes de publicá-lo na seção de artefatos da execução. [Execução que gerou a captura acima](https://github.com/eduardoferreira81/door/actions/runs/48089690274). É uma tela estática, sem interface interativa ou validação em hardware real.
+Depois do boot, o kernel pode desenhar uma porta no framebuffer linear exposto pelo firmware UEFI. O console pela serial continua funcionando mesmo sem framebuffer compatível. A CI captura o PNG diretamente do QEMU e valida as cores do símbolo e dos caracteres antes de publicá-lo na seção de artefatos da execução. [Execução que gerou a captura acima](https://github.com/eduardoferreira81/door/actions/runs/48089690274). A versão atual também desenha `DOOR` e `KERNEL ATIVO` na tela, usando caracteres do próprio kernel. Ainda é uma tela estática, sem interface interativa ou validação em hardware real.
 
 ## Abrir o console do Door
 

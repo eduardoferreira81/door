@@ -28,6 +28,41 @@ static void fill(const DoorFrame *f, Rect r, uint32_t rgb) {
     }
 }
 
+/* Rows are five bits wide, most significant pixel on the left. */
+static const unsigned char letters[26][7] = {
+    {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30}, {14,17,16,16,16,17,14},
+    {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16},
+    {14,17,16,23,17,17,15}, {17,17,17,31,17,17,17}, {14,4,4,4,4,4,14},
+    {7,2,2,2,18,18,12},     {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31},
+    {17,27,21,21,17,17,17}, {17,25,21,19,17,17,17}, {14,17,17,17,17,17,14},
+    {30,17,17,30,16,16,16}, {14,17,17,17,21,18,13}, {30,17,17,30,20,18,17},
+    {15,16,16,14,1,1,30},   {31,4,4,4,4,4,4},      {17,17,17,17,17,17,14},
+    {17,17,17,17,17,10,4},  {17,17,17,21,21,21,10}, {17,17,10,4,10,17,17},
+    {17,17,10,4,4,4,4},     {31,1,2,4,8,16,31},
+};
+
+static void label(const DoorFrame *f, uint32_t top, uint32_t scale,
+                  const char *text, uint32_t color) {
+    uint32_t count = 0;
+    while (count < 32 && text[count]) ++count;
+    if (!count || count == 32 || !scale || scale > 32 || top > f->height) return;
+    const uint32_t width = (count * 6 - 1) * scale;
+    if (width > f->width || 7 * scale > f->height - top) return;
+    uint32_t left = (f->width - width) / 2;
+    for (uint32_t n = 0; n < count; ++n, left += 6 * scale) {
+        const char c = text[n];
+        if (c < 'A' || c > 'Z') continue;
+        for (uint32_t y = 0; y < 7; ++y) {
+            const unsigned row = letters[(unsigned)(c - 'A')][y];
+            for (uint32_t x = 0; x < 5; ++x) {
+                if (!(row & (16u >> x))) continue;
+                const uint32_t px = left + x * scale, py = top + y * scale;
+                fill(f, (Rect){px, py, px + scale, py + scale}, color);
+            }
+        }
+    }
+}
+
 void door_frame_draw(const DoorFrame *f) {
     const uint32_t w = f->width, h = f->height;
     const uint32_t unit = h / 32;
@@ -39,4 +74,6 @@ void door_frame_draw(const DoorFrame *f) {
     fill(f, (Rect){cx - 3*u, cy - 5*u, cx + 3*u, cy + 7*u}, 0x28618a);
     fill(f, (Rect){cx + u, cy + u, cx + 2*u, cy + 2*u}, 0xf4cb62);
     fill(f, (Rect){cx - 7*u, cy + 7*u, cx + 7*u, cy + 8*u}, 0x42e2c3);
+    label(f, cy + 9*u, u / 4, "DOOR", 0xe7f6ff);
+    label(f, cy + 12*u, u / 6, "KERNEL ATIVO", 0x89abc7);
 }
