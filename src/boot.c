@@ -70,6 +70,9 @@ static _Alignas(16) unsigned char memory_map[256 * 1024];
 
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static DoorFrame boot_frame;
+#ifdef DOOR_VM_KEYBOARD
+static bool boot_frame_visible;
+#endif
 
 static void capture_frame(BootServices *boot) {
     static const EfiGuid guid = {0x9042a9de, 0x23dc, 0x4a38,
@@ -114,7 +117,9 @@ static void serial_init(void) {
 static int console_read(void) {
     if (inb(COM1 + 5) & 1) return inb(COM1);
 #ifdef DOOR_VM_KEYBOARD
-    return door_keyboard_vm_poll();
+    const int key = door_keyboard_vm_poll();
+    if (key >= 0 && boot_frame_visible) door_frame_console_start(&boot_frame);
+    return key;
 #else
     return -1;
 #endif
@@ -129,6 +134,15 @@ static void serial_write(const char *s) {
         outb(COM1, (uint8_t)*s++);
     }
 }
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static void console_write(const char *s) {
+#ifdef DOOR_VM_KEYBOARD
+    door_frame_console_write(s);
+#endif
+    serial_write(s);
+}
+#endif
 
 static __attribute__((noreturn)) void halt(void) {
     for (;;) __asm__ volatile("cli; hlt" ::: "memory");
@@ -323,6 +337,9 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         const unsigned pages = (unsigned)((coverage + DOOR_PAGE_SIZE - 1) / DOOR_PAGE_SIZE);
         if (door_writable_identity_range(first, pages)) {
             door_frame_draw(&boot_frame);
+#ifdef DOOR_VM_KEYBOARD
+            boot_frame_visible = true;
+#endif
             __asm__ volatile("sfence" ::: "memory");
             serial_write("DOOR_GFX_READY kernel framebuffer\r\n");
         } else {
@@ -341,7 +358,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
     else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
 #endif
-    door_console_run(&info, console_read, serial_write);
+    door_console_run(&info, console_read, console_write);
 #endif
 #endif
     halt();

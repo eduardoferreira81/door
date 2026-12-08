@@ -35,6 +35,6 @@ Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No
 
 Em um disco virtual virtio legado somente leitura com FAT16 diretamente no setor zero, `diskls` lista arquivos da raiz e `diskcat LEIA.TXT` lê até 4 KiB de texto. O teste automatizado cria esse disco separadamente da ISO, com um arquivo que atravessa vários clusters. O leitor ainda não suporta partições, subdiretórios, nomes longos ou outros formatos. Para detalhes do formato, consulte a [especificação FAT da Microsoft](https://www.pcjs.org/documents/papers/microsoft/MS_FAT_OVERVIEW_103-2000-12-06.pdf).
 
-A variante de teste `DOOR_CASE=vm_keyboard` recebe pelo teclado PS/2 virtual comandos digitados no QEMU; as respostas ainda aparecem no console serial. A CI envia e edita `info` pelo dispositivo virtual e depois confirma que a serial continua respondendo. A ISO padrão não sonda esse controlador e não há suporte a teclados físicos.
+A variante de teste `DOOR_CASE=vm_keyboard` recebe pelo teclado PS/2 virtual comandos digitados no QEMU; a primeira tecla abre o console gráfico simples. As respostas aparecem na tela e na serial. A CI envia e edita `info` pelo dispositivo virtual e confirma os caracteres em uma captura da tela e testa que a serial continua respondendo. A ISO padrão não sonda esse controlador e não há suporte a teclados físicos.
 
 [Roadmap](ROADMAP.md)

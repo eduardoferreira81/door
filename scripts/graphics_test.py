@@ -104,6 +104,28 @@ def send_key(channel, key):
     ]})
 
 
+def check_terminal_pixels(path):
+    with Image.open(path) as capture:
+        assert capture.format == "PNG"
+        image = capture.convert("RGB")
+        scale = 2 if image.width >= 640 else 1
+        foreground = (0xe7, 0xf6, 0xff)
+        background = (0x10, 0x1b, 0x2d)
+        # In INFO the edited final O must be visible, not the discarded X.
+        checks = [
+            (0, 0, 0, 0, foreground),  # D of DOOR CONSOLE
+            (1, 9, 0, 0, background),
+            (1, 9, 1, 0, foreground),  # O of INFO
+            (2, 5, 1, 2, foreground),  # X of X86-64 in the response
+            (5, 0, 0, 0, foreground),  # P of the serial MEM response
+        ]
+        for row, col, gx, gy, color in checks:
+            point = 8 + (6*col + gx)*scale, 8 + (8*row + gy)*scale
+            actual = image.getpixel(point)
+            assert actual == color, (point, actual, color)
+        print("Door console screenshot validated: corrected command and visible responses.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keyboard", action="store_true")
@@ -111,6 +133,8 @@ def main():
     out = ROOT / "out" / ("vm_keyboard" if keyboard else "")
     capture = out / "door-first-frame.png"
     capture.unlink(missing_ok=True)
+    terminal = out / "door-console.png"
+    terminal.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
          (out / "graphics-serial.log").open("wb") as transcript, \
          (out / "graphics-qemu.log").open("wb") as errors:
@@ -143,12 +167,17 @@ def main():
                         with qmp.makefile("rwb", buffering=0) as channel:
                             assert "QMP" in json.loads(channel.readline())
                             execute(channel, "qmp_capabilities")
-                            if keyboard:
-                                check_keyboard(channel, serial, transcript)
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if keyboard:
+                                check_keyboard(channel, serial, transcript)
+                                execute(channel, "screendump", {
+                                    "filename": str(terminal), "format": "png",
+                                })
                 check_pixels(capture)
+                if keyboard:
+                    check_terminal_pixels(terminal)
             finally:
                 qemu.terminate()
                 try:

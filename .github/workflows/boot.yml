@@ -79,6 +79,13 @@ jobs:
             tail -n 40 out/vm_keyboard/graphics-serial.log out/vm_keyboard/graphics-qemu.log
             exit 1
           fi
+      - name: Upload verified Door console image
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-console
+          path: out/vm_keyboard/door-console.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify memory inventory at two VM sizes
         timeout-minutes: 2
         run: |
