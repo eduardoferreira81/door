@@ -7,6 +7,7 @@
 
 #define DOOR_FAT_SECTOR 512u
 #define DOOR_FAT_TEXT_LIMIT 4096u
+#define DOOR_FAT_INSPECT_LIMIT 32768u
 
 typedef bool (*DoorFatRead)(void *context, uint32_t lba, unsigned char *sector);
 typedef void (*DoorFatList)(void *context, const char *name, bool directory);
@@ -28,7 +29,7 @@ DoorFatStatus door_fat_mount(DoorFat16 *, DoorFatRead, void *);
 DoorFatStatus door_fat_list(const DoorFat16 *, const char *, DoorFatList, void *);
 DoorFatStatus door_fat_read(const DoorFat16 *, const char *, unsigned char *,
                             size_t capacity, size_t *size);
-/* Inspect only the requested prefix, up to 4096 bytes, not the unread tail. */
+/* Inspect only the requested prefix, up to 32 KiB, not the unread tail. */
 DoorFatStatus door_fat_prefix(const DoorFat16 *, const char *, unsigned char *,
                               size_t capacity, size_t *copied, uint32_t *file_size);
 #endif

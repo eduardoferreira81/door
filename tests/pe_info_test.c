@@ -1,5 +1,6 @@
 #include "../src/pe_info.h"
 #include <assert.h>
+#include <string.h>
 
 static void put16(unsigned char *p, uint16_t v) {
     p[0] = (unsigned char)v;
@@ -8,6 +9,14 @@ static void put16(unsigned char *p, uint16_t v) {
 static void put32(unsigned char *p, uint32_t v) {
     put16(p, (uint16_t)v);
     put16(p + 2, (uint16_t)(v >> 16));
+}
+
+static void visit(void *ctx, const char *dll, const char *name, uint16_t ordinal) {
+    unsigned *calls = ctx;
+    assert(!strcmp(dll, "TEST.DLL"));
+    if (*calls == 0) assert(name && !strcmp(name, "DoorTest") && !ordinal);
+    else assert(*calls == 1 && !name && ordinal == 7);
+    ++*calls;
 }
 
 int main(void) {
@@ -65,5 +74,31 @@ int main(void) {
     put32(opt + 16, 0x1000);
     put32(opt + 108, 17);
     assert(door_pe_info(bytes, sizeof bytes, 1536, &info) == DOOR_PE_FORMAT);
+    put32(opt + 108, 16);
+    put32(opt + 124, 40);
+    unsigned char full[1536] = {0};
+    memcpy(full, bytes, sizeof bytes);
+    unsigned char *const data = full + 1024;
+    put32(data, 0x2040);
+    put32(data + 12, 0x2060);
+    put32(data + 16, 0x2080);
+    put32(data + 64, 0x2070);
+    put32(data + 72, 7);
+    put32(data + 76, 0x80000000);
+    memcpy(data + 96, "TEST.DLL", sizeof "TEST.DLL");
+    memcpy(data + 114, "DoorTest", sizeof "DoorTest");
+    unsigned calls = 0, count = 99;
+    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_OK);
+    assert(calls == 2 && count == 2);
+    calls = 0;
+    assert(door_pe_imports(full, 1024, sizeof full, visit, &calls, &count) == DOOR_PE_PREFIX_SHORT);
+    assert(!calls && !count);
+    put32(data + 76, 0x80000001);
+    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_FORMAT);
+    assert(!calls && !count);
+    put32(data + 76, 0x80000000);
+    data[114] = '\n';
+    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_FORMAT);
+    assert(!calls && !count);
     return 0;
 }

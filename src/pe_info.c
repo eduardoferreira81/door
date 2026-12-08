@@ -25,13 +25,15 @@ static DoorPeStatus available(uint32_t offset, uint32_t bytes,
 static uint32_t max(uint32_t a, uint32_t b) { return a > b ? a : b; }
 
 static bool directory(const unsigned char *opt, uint32_t count, unsigned i,
-                      uint32_t image, uint32_t *out) {
+                      uint32_t image, uint32_t *out, uint32_t *address) {
     *out = 0;
+    if (address) *address = 0;
     if (i >= count) return true;
     const uint32_t rva = le32(opt + 112 + i*8), n = le32(opt + 116 + i*8);
     if (!rva || !n) return !rva && !n;
     if (!fits(rva, n, image)) return false;
     *out = n;
+    if (address) *address = rva;
     return true;
 }
 
@@ -81,9 +83,9 @@ DoorPeStatus door_pe_info(const unsigned char *b, size_t n, uint32_t file, DoorP
     }
     if (!entry_found) return DOOR_PE_FORMAT;
 
-    uint32_t imports, relocations;
-    if (!directory(opt, directories, 1, image, &imports) ||
-        !directory(opt, directories, 5, image, &relocations))
+    uint32_t imports, relocations, import_rva;
+    if (!directory(opt, directories, 1, image, &imports, &import_rva) ||
+        !directory(opt, directories, 5, image, &relocations, NULL))
         return DOOR_PE_FORMAT;
     info->image_base = le32(opt + 24) | (uint64_t)le32(opt + 28) << 32;
     info->entry_rva = entry;
@@ -91,6 +93,107 @@ DoorPeStatus door_pe_info(const unsigned char *b, size_t n, uint32_t file, DoorP
     info->sections = sections;
     info->subsystem = le16(opt + 68);
     info->import_size = imports;
+    info->import_rva = import_rva;
+    info->section_table = pe + 24u + opt_size;
     info->relocation_size = relocations;
     return DOOR_PE_OK;
+}
+
+/* Resolve an RVA only if all requested bytes have a single backing section. */
+static DoorPeStatus at_rva(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
+                           uint32_t rva, uint32_t count, const unsigned char **out) {
+    for (unsigned i = 0; i < image->sections; ++i) {
+        const unsigned char *s = b + image->section_table + i*40;
+        const uint32_t start = le32(s + 12), raw = le32(s + 16);
+        if (rva < start || !fits(rva - start, count, raw)) continue;
+        /* door_pe_info validated both the start and raw extent against the file. */
+        const uint32_t offset = le32(s + 20) + (rva - start);
+        if (!fits(offset, count, n)) return DOOR_PE_PREFIX_SHORT;
+        *out = b + offset;
+        return DOOR_PE_OK;
+    }
+    return DOOR_PE_FORMAT;
+}
+
+static DoorPeStatus name_at(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
+                            uint32_t rva, char out[64]) {
+    for (uint32_t i = 0; i < 64; ++i) {
+        if (rva > UINT32_MAX - i) return DOOR_PE_FORMAT;
+        const unsigned char *p;
+        const DoorPeStatus st = at_rva(b, n, image, rva, i + 1, &p);
+        if (st != DOOR_PE_OK) return st;
+        if (!p[i]) {
+            out[i] = 0;
+            return i ? DOOR_PE_OK : DOOR_PE_FORMAT;
+        }
+        if (p[i] < 33 || p[i] > 126) return DOOR_PE_FORMAT;
+        out[i] = (char)p[i];
+    }
+    return DOOR_PE_LIMIT;
+}
+
+static DoorPeStatus walk_imports(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
+                                 DoorPeImportVisit visit, void *ctx, unsigned *count) {
+    *count = 0;
+    if (!image->import_size) return DOOR_PE_OK;
+    const unsigned char *table;
+    DoorPeStatus st = at_rva(b, n, image, image->import_rva, image->import_size, &table);
+    if (st != DOOR_PE_OK) return st;
+    enum { DESCRIPTOR = 20, MAX_DLLS = 16, MAX_SYMBOLS = 64 };
+    for (unsigned i = 0; i <= MAX_DLLS; ++i) {
+        if (!fits(i*DESCRIPTOR, DESCRIPTOR, image->import_size)) return DOOR_PE_FORMAT;
+        const unsigned char *d = table + i*DESCRIPTOR;
+        uint32_t lookup = le32(d), name_rva = le32(d + 12), iat = le32(d + 16);
+        if (!(lookup | le32(d + 4) | le32(d + 8) | name_rva | iat))
+            return DOOR_PE_OK;
+        if (i == MAX_DLLS) return DOOR_PE_LIMIT;
+        if (!name_rva || !iat) return DOOR_PE_FORMAT;
+        if (!lookup) {
+            if (le32(d + 4)) return DOOR_PE_FORMAT; /* Don't treat a bound IAT as RVAs. */
+            lookup = iat;
+        }
+        char dll[64];
+        st = name_at(b, n, image, name_rva, dll);
+        if (st != DOOR_PE_OK) return st;
+        for (unsigned j = 0;; ++j) {
+            const unsigned char *t;
+            if (lookup > UINT32_MAX - j*8) return DOOR_PE_FORMAT;
+            st = at_rva(b, n, image, lookup + j*8, 8, &t);
+            if (st != DOOR_PE_OK) return st;
+            const uint64_t slot = le32(t) | (uint64_t)le32(t + 4) << 32;
+            if (!slot) break;
+            if (*count == MAX_SYMBOLS) return DOOR_PE_LIMIT;
+            ++*count;
+            if (slot >> 63) {
+                if ((slot & UINT64_C(0x7fffffffffff0000)) || !(uint16_t)slot)
+                    return DOOR_PE_FORMAT;
+                if (visit) visit(ctx, dll, NULL, (uint16_t)slot);
+            } else {
+                if (slot > UINT32_MAX - 2) return DOOR_PE_FORMAT;
+                const unsigned char *hint;
+                st = at_rva(b, n, image, (uint32_t)slot, 2, &hint);
+                if (st != DOOR_PE_OK) return st;
+                char symbol[64];
+                st = name_at(b, n, image, (uint32_t)slot + 2, symbol);
+                if (st != DOOR_PE_OK) return st;
+                if (visit) visit(ctx, dll, symbol, 0);
+            }
+        }
+    }
+    return DOOR_PE_LIMIT;
+}
+
+DoorPeStatus door_pe_imports(const unsigned char *b, size_t n, uint32_t file,
+                              DoorPeImportVisit visit, void *ctx, unsigned *count) {
+    if (!count || n > DOOR_PE_IMPORT_PREFIX || n > file) return DOOR_PE_FORMAT;
+    *count = 0;
+    DoorPeInfo image;
+    DoorPeStatus st = door_pe_info(b, n < DOOR_PE_PREFIX ? n : DOOR_PE_PREFIX, file, &image);
+    if (st != DOOR_PE_OK) return st;
+    unsigned total = 0;
+    st = walk_imports(b, (uint32_t)n, &image, NULL, NULL, &total);
+    if (st == DOOR_PE_OK && visit)
+        st = walk_imports(b, (uint32_t)n, &image, visit, ctx, &total);
+    if (st == DOOR_PE_OK) *count = total;
+    return st;
 }

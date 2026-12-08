@@ -214,7 +214,8 @@ static DoorFatStatus read_file(const DoorFat16 *fs, const char *name, unsigned c
     DoorFatStatus status = lookup(fs, name, &file);
     if (status != DOOR_FAT_OK) return status;
     if (file.directory) return DOOR_FAT_IS_DIR;
-    if (capacity > DOOR_FAT_TEXT_LIMIT) capacity = DOOR_FAT_TEXT_LIMIT;
+    const size_t limit = prefix ? DOOR_FAT_INSPECT_LIMIT : DOOR_FAT_TEXT_LIMIT;
+    if (capacity > limit) capacity = limit;
     if (!prefix && file.size > capacity) return DOOR_FAT_TOO_BIG;
     if (!file.size && file.first) return DOOR_FAT_FORMAT;
     const size_t length = file.size < capacity ? file.size : capacity;
@@ -222,7 +223,7 @@ static DoorFatStatus read_file(const DoorFat16 *fs, const char *name, unsigned c
     uint16_t cluster = file.first;
     unsigned char b[DOOR_FAT_SECTOR];
     size_t used = 0, count_seen = 0;
-    uint16_t seen[DOOR_FAT_TEXT_LIMIT / DOOR_FAT_SECTOR];
+    uint16_t seen[DOOR_FAT_INSPECT_LIMIT / DOOR_FAT_SECTOR];
     while (used < length) {
         if (!valid_cluster(fs, cluster) || count_seen == sizeof seen / sizeof seen[0])
             return DOOR_FAT_FORMAT;

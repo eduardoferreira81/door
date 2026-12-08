@@ -106,6 +106,12 @@ def exercise(client, transcript, fat, user_file):
         assert size and int(size[1]) > 4096
         assert b"Cabecalho PE32+ x86-64 invalido" in command(b"peinfo PASTA/BAD.EXE\r")
         assert b"Arquivo PE nao encontrado." in command(b"peinfo AUSENTE.EXE\r")
+        assert b"Importacoes PE: 0\r\n" in command(b"peimports PASTA/PROBE.EXE\r")
+        imports = command(b"peimports PASTA/IMPORT.EXE\r").lower()
+        assert b"doortest.dll!doornotice\r\n" in imports, imports
+        assert b"doortest.dll!#7\r\n" in imports, imports
+        assert b"importacoes pe: 2\r\n" in imports
+        assert b"Importacoes PE invalidas" in command(b"peimports PASTA/BAD.EXE\r")
         return
     assert b"Comandos: help info mem" in command(b"helpx\x08\r\n")
     assert b"Door x86-64 | kernel proprio | boot UEFI" in command(b"info\n")
@@ -192,6 +198,20 @@ def main():
                             ROOT / "apps/pe_fixture.S", "-o", obj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console",
                             "/entry:pe_probe", "/nodefaultlib", f"/out:{exe}", obj], check=True)
+            source = ROOT / "apps/pe_fixture.S"
+            work = Path(directory)
+            provider, library = work / "provider.obj", work / "provider.lib"
+            imported, import_exe = work / "import.obj", work / "import.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc",
+                            "-DDOOR_PE_PROVIDER", "-c", source, "-o", provider], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
+                            "/export:DoorNotice", "/export:DoorOrdinal,@7,NONAME",
+                            f"/out:{work / 'DOORTEST.dll'}", f"/implib:{library}", provider], check=True)
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc",
+                            "-DDOOR_PE_WITH_IMPORTS", "-c", source, "-o", imported], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:pe_probe",
+                            "/nodefaultlib", f"/out:{import_exe}", imported, library], check=True)
+            subprocess.run(["mcopy", "-i", disk, import_exe, "::PASTA/IMPORT.EXE"], check=True)
             assert exe.stat().st_size > 4096
             subprocess.run(["mcopy", "-i", disk, exe, "::PASTA/PROBE.EXE"], check=True)
             text.write_bytes(exe.read_bytes()[:96])
@@ -209,7 +229,7 @@ def main():
     if user_file:
         print("External FAT16 programs passed: C app returned 42, ring 3, bounded output and cleanup.")
     else:
-        print("Console, read-only FAT16 and PE32+ inspection passed.")
+        print("Console, read-only FAT16 and PE32+ named and ordinal imports passed.")
 
 
 if __name__ == "__main__":
