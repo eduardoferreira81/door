@@ -22,7 +22,25 @@ case "$variant" in
       recover_user=true ;;
   *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
 esac
-iso="${1:-$out/door.iso}"
+media="${DOOR_BOOT_MEDIA:-cdrom}"
+case "$media" in
+  cdrom) boot=(-cdrom "${1:-$out/door.iso}" -boot order=d) ;;
+  usb)
+    if [[ "$variant" != boot ]]; then
+      printf 'O boot USB usa apenas a imagem padrão.\n' >&2
+      exit 2
+    fi
+    image="${1:-$out/door-usb.img}"
+    if [[ ! -f "$image" ]]; then
+      printf 'Imagem USB não encontrada: %s\n' "$image" >&2
+      exit 2
+    fi
+    boot=(-boot strict=on -device qemu-xhci,id=doorxhci
+      -drive "if=none,id=doorusb,format=raw,readonly=on,file=$image"
+      -device usb-storage,bus=doorxhci.0,drive=doorusb,removable=on,bootindex=1)
+    ;;
+  *) printf 'Mídia desconhecida: %s\n' "$media" >&2; exit 2 ;;
+esac
 out="${DOOR_SMOKE_LOGDIR:-$out}"
 memory="${DOOR_VM_MEMORY:-256M}"
 if [[ ! "$memory" =~ ^[1-9][0-9]*M$ ]]; then
@@ -42,7 +60,7 @@ cp "$vars_template" "$vars"
 SECONDS=0
 qemu-system-x86_64 -machine q35,accel=tcg -m "$memory" \
   -drive "if=pflash,format=raw,readonly=on,file=$firmware" \
-  -drive "if=pflash,format=raw,file=$vars" -cdrom "$iso" -boot order=d \
+  -drive "if=pflash,format=raw,file=$vars" "${boot[@]}" \
   -display none -monitor none -nic none -serial "file:$serial" \
   -no-reboot >"$qemu_log" 2>&1 &
 pid=$!
@@ -87,7 +105,7 @@ while (( SECONDS < budget )); do
       if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
       if has_line "$ready"; then
         printf '%s\n' "$SECONDS" > "$out/boot-seconds.txt"
-        printf 'Door iniciou em %s s após assumir o controle do UEFI.\n' "$SECONDS"
+        printf 'Door iniciou em %s s após assumir o controle do UEFI (mídia: %s).\n' "$SECONDS" "$media"
         exit 0
       fi
     else

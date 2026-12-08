@@ -23,6 +23,19 @@ O escalonador cooperativo de teste alterna duas tarefas com espaços de endereç
 
 A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. O Door carrega GDT e TSS próprias. A pilha de emergência de 16 KiB está configurada para falha dupla; a CI confirma a troca de pilha com uma interrupção de teste, sem provocar uma falha dupla.
 
+## Imagem USB para teste em VM
+
+No mesmo ambiente de compilação, instale também o pacote `gdisk` e rode:
+
+```sh
+bash scripts/build.sh
+bash scripts/build_usb.sh
+DOOR_BOOT_MEDIA=usb DOOR_SMOKE_LOGDIR=out/usb bash scripts/smoke.sh
+sha256sum -c out/door-usb.img.sha256
+```
+
+O arquivo `out/door-usb.img` usa GPT e uma partição EFI FAT32 com o executável de boot removível x86-64. A CI usa esse mesmo arquivo como único dispositivo de boot USB, em modo somente leitura, e confere seu hash depois. O teste não usa pendrive, disco interno nem firmware com Secure Boot ativo. A imagem ainda não foi validada no Dell e não é instalador.
+
 ## Primeira tela
 
 ![Primeira tela real do Door, capturada no QEMU](docs/door-first-frame.png)

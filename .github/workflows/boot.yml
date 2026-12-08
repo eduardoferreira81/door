@@ -23,7 +23,7 @@ jobs:
           fi
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3-pil
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld xorriso dosfstools mtools gdisk qemu-system-x86 ovmf python3-pil
       - name: Test page allocator on host
         run: |
           mkdir -p out
@@ -86,6 +86,24 @@ jobs:
           path: out/vm_keyboard/door-console.png
           if-no-files-found: error
           retention-days: 30
+      - name: Build and validate the UEFI USB image
+        id: usb
+        timeout-minutes: 2
+        run: |
+          bash scripts/build_usb.sh
+          DOOR_BOOT_MEDIA=usb DOOR_SMOKE_LOGDIR=out/usb bash scripts/smoke.sh
+          sha256sum -c out/door-usb.img.sha256
+      - name: Upload verified USB image
+        id: usb_artifact
+        if: steps.usb.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-usb-uefi-test
+          path: |
+            out/door-usb.img
+            out/door-usb.img.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify memory inventory at two VM sizes
         timeout-minutes: 2
         run: |
@@ -118,6 +136,7 @@ jobs:
       - name: Write boot summary
         if: always()
         env:
+          DOOR_USB_URL: ${{ steps.usb_artifact.outputs.artifact-url }}
           DOOR_FRAME_URL: ${{ steps.frame_artifact.outputs.artifact-url }}
           FAULT_OUTCOME: ${{ steps.faults.outcome }}
           USER_MEMORY_OUTCOME: ${{ steps.user_memory.outcome }}
@@ -128,6 +147,9 @@ jobs:
             printf -- '- Diagnóstico de exceções: **%s**\n' "$FAULT_OUTCOME"
             printf -- '- Proteção de memória em modo usuário: **%s**\n' "$USER_MEMORY_OUTCOME"
             printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+            if test -n "$DOOR_USB_URL"; then
+              printf -- '- [Imagem USB validada em QEMU e SHA-256](%s)\n' "$DOOR_USB_URL"
+            fi
             if test -n "$DOOR_FRAME_URL"; then
               printf -- '- [Baixar a tela real do Door (PNG)](%s)\n' "$DOOR_FRAME_URL"
             fi
@@ -150,6 +172,9 @@ jobs:
             out/ram768/qemu.log
             out/console-serial.log
             out/console-qemu.log
+            out/usb/serial.log
+            out/usb/qemu.log
+            out/door-usb.img.sha256
             out/graphics-serial.log
             out/graphics-qemu.log
             out/vm_keyboard/graphics-serial.log
