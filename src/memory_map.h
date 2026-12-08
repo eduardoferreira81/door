@@ -15,4 +15,9 @@ typedef struct {
 bool door_memory_map_summary(const void *map, size_t size, size_t stride,
                              uint32_t version, uint64_t arena, size_t arena_pages,
                              DoorMemorySummary *output);
+
+/* Only call on a snapshot accepted by door_memory_map_summary.
+   Select a write-back extent disjoint from all other descriptors. */
+uintptr_t door_memory_pick_extent(const void *map, size_t size, size_t stride,
+                                  unsigned requested_pages);
 #endif

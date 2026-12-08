@@ -105,25 +105,30 @@ __attribute__((noreturn)) void door_report_exception(uint64_t vector,
 void door_fault_probe(void);
 #endif
 
-static bool kernel_pool_selftest(uintptr_t arena) {
-    PagePool pool;
-    if (!pool_init(&pool, arena)) return false;
-    for (unsigned i = 0; i < DOOR_POOL_PAGES; ++i) {
-        uintptr_t frame = pool_alloc(&pool);
+static PagePool conventional_pool;
+
+static bool kernel_pool_selftest(PagePool *pool, uintptr_t arena, unsigned pages) {
+    if (!pool_init_sized(pool, arena, pages)) return false;
+    for (unsigned i = 0; i < pages; ++i) {
+        uintptr_t frame = pool_alloc(pool);
         if (frame != arena + (uintptr_t)i * DOOR_PAGE_SIZE) return false;
         *(volatile uint64_t *)frame = UINT64_C(0x444f4f5200000000) | i;
     }
-    if (pool_alloc(&pool) != 0) return false;
-    for (unsigned i = 0; i < DOOR_POOL_PAGES; ++i) {
+    if (pool_alloc(pool) != 0) return false;
+    for (unsigned i = 0; i < pages; ++i) {
         uintptr_t frame = arena + (uintptr_t)i * DOOR_PAGE_SIZE;
         if (*(volatile uint64_t *)frame != (UINT64_C(0x444f4f5200000000) | i))
             return false;
+        *(volatile uint64_t *)frame = 0;
     }
-    if (pool_free(&pool, arena + 1) ||
-        pool_free(&pool, arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE) ||
-        !pool_free(&pool, arena) || pool_free(&pool, arena))
+    if (pool_free(pool, arena + 1) ||
+        pool_free(pool, arena + pages * DOOR_PAGE_SIZE) ||
+        !pool_free(pool, arena) || pool_free(pool, arena) ||
+        pool_alloc(pool) != arena || pool_alloc(pool) != 0)
         return false;
-    return pool_alloc(&pool) == arena && pool_alloc(&pool) == 0;
+    for (unsigned i = 0; i < pages; ++i)
+        if (!pool_free(pool, arena + (uintptr_t)i * DOOR_PAGE_SIZE)) return false;
+    return true;
 }
 
 _Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
@@ -155,7 +160,8 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_MEMMAP_OK conventional_pages=");
     serial_hex(memory.conventional_pages);
     serial_write("\r\n");
-    if (!kernel_pool_selftest((uintptr_t)arena)) {
+    PagePool bootstrap;
+    if (!kernel_pool_selftest(&bootstrap, (uintptr_t)arena, DOOR_POOL_PAGES)) {
         serial_write("DOOR_BOOT_FAILED page pool\r\n");
         halt();
     }
@@ -177,6 +183,14 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_PAGING_OWNED frames=");
     serial_hex(table_frames);
     serial_write("\r\n");
+    const uintptr_t conventional = door_memory_pick_extent(memory_map, size, stride,
+                                                            DOOR_CONVENTIONAL_POOL_PAGES);
+    if (!door_writable_identity_range(conventional, DOOR_CONVENTIONAL_POOL_PAGES) ||
+        !kernel_pool_selftest(&conventional_pool, conventional, DOOR_CONVENTIONAL_POOL_PAGES)) {
+        serial_write("DOOR_BOOT_FAILED conventional page pool\r\n");
+        halt();
+    }
+    serial_write("DOOR_CONVENTIONAL_POOL_OK 64x4KiB\r\n");
     if (!door_timer_selftest()) {
         serial_write("DOOR_BOOT_FAILED APIC timer\r\n");
         halt();

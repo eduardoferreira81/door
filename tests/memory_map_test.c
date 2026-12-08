@@ -43,5 +43,17 @@ int main(void) {
     desc(map[0], 7, 0x200000, 0, 0);
     assert(!door_memory_map_summary(map, sizeof map, STRIDE, 1, pool, 16, &sum));
     assert(sum.conventional_pages == 38);
+
+    desc(map[0], 7, 0x200000, 64, 8); /* Candidate, overlapping a reserved page. */
+    desc(map[1], 0, 0x210000, 1, 0);
+    desc(map[3], 7, 0x900000, 64, 8);
+    assert(door_memory_map_summary(map, sizeof map, STRIDE, 1, pool, 16, &sum));
+    assert(door_memory_pick_extent(map, sizeof map, STRIDE, 64) == 0x900000);
+    desc(map[3], 7, UINT64_C(0x100000000), 64, 8); /* Outside the supported window. */
+    assert(door_memory_map_summary(map, sizeof map, STRIDE, 1, pool, 16, &sum));
+    assert(door_memory_pick_extent(map, sizeof map, STRIDE, 64) == 0);
+    desc(map[1], 0, 0x240000, 1, 0); /* Touches the extent, but does not overlap. */
+    assert(door_memory_map_summary(map, sizeof map, STRIDE, 1, pool, 16, &sum));
+    assert(door_memory_pick_extent(map, sizeof map, STRIDE, 64) == 0x200000);
     return 0;
 }

@@ -46,6 +46,7 @@ while (( SECONDS < budget )); do
   log="$(tr -d '\r' < "$serial")"
   if grep -Fq DOOR_BOOT_FAILED <<< "$log" || ! kill -0 "$pid" 2>/dev/null; then break; fi
   if has_line 'DOOR_PAGE_POOL_OK 16x4KiB' &&
+     has_line 'DOOR_CONVENTIONAL_POOL_OK 64x4KiB' &&
      has_line 'DOOR_KERNEL_STACK_OK 32KiB' &&
      has_line 'DOOR_IDT_OK breakpoint returned twice' &&
      has_line 'DOOR_PAGING_OK new CR3 and 4KiB alias' &&

@@ -140,3 +140,31 @@ bool door_install_paging_and_test(uintptr_t arena, size_t *used_frames) {
     *used_frames = pool.used;
     return true;
 }
+
+bool door_writable_identity_range(uintptr_t first, unsigned pages) {
+    const uint64_t limit = UINT64_C(0x100000000);
+    if (!first || (first & (DOOR_PAGE_SIZE - 1u)) || first >= limit ||
+        !pages || pages > (limit - first) / DOOR_PAGE_SIZE)
+        return false;
+    const uintptr_t root = (uintptr_t)(read_cr3() & PHYSICAL_FRAME_MASK);
+    if (!root) return false;
+    for (unsigned i = 0; i < pages; ++i) {
+        const uintptr_t address = first + (uintptr_t)i * DOOR_PAGE_SIZE;
+        uintptr_t frame = root;
+        for (unsigned level = 4; level; --level) {
+            const unsigned shift = 12 + (level - 1) * 9;
+            const volatile uint64_t *entries = (const volatile uint64_t *)frame;
+            const uint64_t item = entries[(address >> shift) & (TABLE_ENTRIES - 1u)];
+            if ((item & (PAGE_PRESENT | PAGE_WRITE)) != (PAGE_PRESENT | PAGE_WRITE))
+                return false;
+            frame = (uintptr_t)(item & PHYSICAL_FRAME_MASK);
+            if (is_leaf(item, level)) {
+                const uintptr_t mask = ((uintptr_t)1 << shift) - 1;
+                if (((frame & ~mask) | (address & mask)) != address) return false;
+                break;
+            }
+            if (!frame) return false;
+        }
+    }
+    return true;
+}
