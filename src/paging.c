@@ -171,6 +171,7 @@ bool door_writable_identity_range(uintptr_t first, unsigned pages) {
 }
 
 uintptr_t door_user_resume_stack;
+volatile uint32_t door_user_syscall_count;
 _Alignas(16) unsigned char door_kernel_fx[512];
 _Alignas(16) const unsigned char door_clean_fx[512] = {
     [0] = 0x7f, [1] = 0x03, /* x87 default control word; all tags empty. */
@@ -253,9 +254,11 @@ bool door_run_isolated_user_probe(PagePool *pool) {
         const uint64_t no_global = cr4 & ~(uint64_t)CR4_PGE;
         __asm__ volatile("mov %0, %%cr4" : : "r"(no_global) : "memory");
     }
+    door_user_syscall_count = 0;
     door_user_gate_arm(true);
     write_cr3((uintptr_t)frames[ROOT] | (kernel_cr3 & CR3_CACHE_BITS));
-    success = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
+    success = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP) &&
+              door_user_syscall_count == 3;
     write_cr3(kernel_cr3);
     door_user_gate_arm(false);
     if (cr4 & CR4_PGE)

@@ -64,7 +64,8 @@ while (( SECONDS < budget )); do
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
     if [[ "$variant" != user_read && "$variant" != user_nx ]] &&
-       ! has_line 'DOOR_USER_REGS_OK clean GPR x87 SSE'; then
+       { ! has_line 'DOOR_USER_REGS_OK clean GPR x87 SSE' ||
+         ! has_line 'DOOR_SYSCALL_OK version echo unknown'; }; then
       if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
       sleep 0.25
       continue

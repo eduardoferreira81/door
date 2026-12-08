@@ -210,6 +210,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     }
     serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
     serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
+    serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");
 #ifdef DOOR_FAULT_VECTOR
     door_fault_probe();
     serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");

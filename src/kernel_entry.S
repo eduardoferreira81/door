@@ -274,6 +274,28 @@ door_user_exit_entry:
     movl %r9d, %eax
     retq
 
+    .globl door_user_syscall_entry
+    .def door_user_syscall_entry; .scl 2; .type 32; .endef
+door_user_syscall_entry:
+    /* One-shot ABI: RAX = selector/result, RDI = scalar argument. No pointers. */
+    cmpq $DOOR_USER_CODE, 8(%rsp)
+    jne door_unexpected_vector
+    cmpq $0, door_user_resume_stack(%rip)
+    je door_unexpected_vector
+    incl door_user_syscall_count(%rip)
+    cmpq $DOOR_SYSCALL_VERSION, %rax
+    je 5f
+    cmpq $DOOR_SYSCALL_ECHO64, %rax
+    je 6f
+    movq $DOOR_SYSCALL_ENOSYS, %rax
+    iretq
+5:
+    movl $DOOR_SYSCALL_ABI_V1, %eax
+    iretq
+6:
+    movq %rdi, %rax
+    iretq
+
     /* Position-independent code copied into a fresh read/execute page. */
     .globl door_user_blob
     .globl door_user_blob_end
@@ -333,6 +355,24 @@ door_user_blob:
     movq %xmm0, %rdx
     orq %rdx, %rax
     jnz 4f
+
+    movl $DOOR_SYSCALL_VERSION, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    cmpq $DOOR_SYSCALL_ABI_V1, %rax
+    jne 4f
+    movabsq $0x0123456789abcdef, %rdi
+    movl $DOOR_SYSCALL_ECHO64, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    movabsq $0x0123456789abcdef, %rcx
+    cmpq %rcx, %rax
+    jne 4f
+    cmpq %rcx, %rdi
+    jne 4f
+    movq $-1, %rax
+    int $DOOR_USER_SYSCALL_VECTOR
+    cmpq $DOOR_SYSCALL_ENOSYS, %rax
+    jne 4f
+
     pushq $DOOR_USER_COOKIE
     popq %rax
     int $DOOR_USER_EXIT_VECTOR
