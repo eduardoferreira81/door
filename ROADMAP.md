@@ -5,7 +5,7 @@
 | Marco | Entrega | Critério de aceite |
 | --- | --- | --- |
 | M0 | ISO live mínima e boot automatizado | QEMU/OVMF chega a código do Door após `ExitBootServices`. CI registra tempo, SHA-256 e log. |
-| M1 | Núcleo inicial | Primeiro incremento: mapa UEFI validado, alocador de 16 páginas e pilha própria de 32 KiB testados. A tabela inicial de exceções trata um breakpoint e retorna ao kernel. O temporizador local do APIC entrega interrupções periódicas em QEMU. O kernel registra falhas fatais com vetor, código e endereço da instrução. Depois: tabelas de memória. |
+| M1 | Núcleo inicial | Primeiro incremento: mapa UEFI validado, alocador de 16 páginas e pilha própria de 32 KiB testados. A tabela inicial de exceções trata um breakpoint e retorna ao kernel. O temporizador local do APIC entrega interrupções periódicas em QEMU. O kernel registra falhas fatais com vetor, código e endereço da instrução. O kernel valida o mapa UEFI e contabiliza páginas convencionais sem alocá-las. Depois: tabelas de páginas próprias e expansão do alocador. |
 | M2 | Sistema mínimo | Modo usuário, chamadas de sistema, armazenamento e interface básica, testados em imagem descartável. |
 | M3 | Compatibilidade Windows | Escolher três aplicações reais, classificar dependências e provar uma execução em ambiente isolado antes de ampliar escopo. Suporte Win32, gráficos, drivers e anti-cheat não vêm com o kernel. |
 | M4 | Transparência e defesa | Listar processos e conexões; regras e quarentena exclusivamente manuais, com auditoria local. |

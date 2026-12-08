@@ -15,11 +15,12 @@ flags=(--target=x86_64-pc-windows-msvc -std=c11 -O2 -ffreestanding
        -fno-builtin -fno-stack-protector -mno-red-zone -Wall -Wextra -Werror)
 clang "${flags[@]}" "${fault[@]}" -c src/boot.c -o "$out/boot.obj"
 clang "${flags[@]}" -c src/page_pool.c -o "$out/page_pool.obj"
+clang "${flags[@]}" -c src/memory_map.c -o "$out/memory_map.obj"
 clang --target=x86_64-pc-windows-msvc "${fault[@]}" -c src/kernel_entry.S -o "$out/kernel_entry.obj"
 clang "${flags[@]}" "${fault[@]}" -c src/interrupts.c -o "$out/interrupts.obj"
 clang "${flags[@]}" -c src/timer.c -o "$out/timer.obj"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj"
+  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj"
 truncate -s 16M "$out/esp.img"
 mkfs.vfat -n DOOR_EFI "$out/esp.img" >/dev/null
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT

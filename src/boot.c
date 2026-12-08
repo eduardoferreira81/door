@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "page_pool.h"
 #include "boot_layout.h"
+#include "memory_map.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -29,37 +30,10 @@ _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout")
 _Static_assert(offsetof(SystemTable, boot) == 96, "UEFI layout");
 
 #define INVALID_PARAMETER UINT64_C(0x8000000000000002)
-enum { EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2, EFI_MEMORY_DESCRIPTOR_VERSION = 1 };
-typedef struct {
-    uint32_t type, padding;
-    uint64_t physical_start, virtual_start, pages, attributes;
-} MemoryDescriptor;
-_Static_assert(sizeof(MemoryDescriptor) == 40, "UEFI descriptor layout");
+enum { EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2 };
 
 static _Alignas(16) unsigned char memory_map[256 * 1024];
 
-static bool map_contains_pool(Uintn size, Uintn stride, uint32_t version,
-                              uint64_t address) {
-    if (version != EFI_MEMORY_DESCRIPTOR_VERSION ||
-        stride < sizeof(MemoryDescriptor) || size > sizeof memory_map ||
-        size % stride || stride % _Alignof(uint64_t))
-        return false;
-    for (Uintn offset = 0; offset < size; offset += stride) {
-        MemoryDescriptor descriptor;
-        unsigned char *bytes = (unsigned char *)&descriptor;
-        for (size_t i = 0; i < sizeof descriptor; ++i)
-            bytes[i] = memory_map[offset + i];
-        if (descriptor.type != EFI_LOADER_DATA ||
-            address < descriptor.physical_start)
-            continue;
-        uint64_t delta = address - descriptor.physical_start;
-        uint64_t first = delta / DOOR_PAGE_SIZE;
-        if (delta % DOOR_PAGE_SIZE == 0 && first <= descriptor.pages &&
-            descriptor.pages - first >= DOOR_POOL_PAGES)
-            return true;
-    }
-    return false;
-}
 enum { COM1 = 0x3f8 };
 
 static void outb(uint16_t port, uint8_t value) {
@@ -166,8 +140,18 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_KERNEL_STACK_OK 32KiB\r\n");
-    if (!map_contains_pool(size, stride, version, arena) ||
-        !kernel_pool_selftest((uintptr_t)arena)) {
+    DoorMemorySummary memory;
+    if (size > sizeof memory_map ||
+        !door_memory_map_summary(memory_map, size, stride, version, arena,
+                                 DOOR_POOL_PAGES, &memory) ||
+        !memory.conventional_pages) {
+        serial_write("DOOR_BOOT_FAILED UEFI memory map\r\n");
+        halt();
+    }
+    serial_write("DOOR_MEMMAP_OK conventional_pages=");
+    serial_hex(memory.conventional_pages);
+    serial_write("\r\n");
+    if (!kernel_pool_selftest((uintptr_t)arena)) {
         serial_write("DOOR_BOOT_FAILED page pool\r\n");
         halt();
     }

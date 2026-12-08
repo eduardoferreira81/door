@@ -13,6 +13,8 @@ bash scripts/smoke.sh
 
 A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, com firmware OVMF. Sucesso exige o marcador `DOOR_KERNEL_READY after ExitBootServices` na serial. O teste confirma que o kernel trocou para a própria pilha de 32 KiB e também exige que o alocador inicial de 16 páginas passe por alocação, reutilização e esgotamento. Ele opera só na região reservada pelo carregador; ainda não gerencia toda a RAM. A tabela inicial de exceções do Door trata dois breakpoints da CPU e retorna ao kernel; o temporizador local do APIC precisa entregar pelo menos três interrupções periódicas, reconhecidas pelo kernel. O teste usa xAPIC no QEMU e não calibra o relógio nem valida hardware real. Esta imagem não serve como instalador.
 
+O kernel registra quantas páginas convencionais o firmware descreveu. Esse inventário não torna a RAM disponível ao alocador, que continua restrito à região de 16 páginas.
+
 A CI também inicia duas imagens exclusivas de teste para verificar o diagnóstico de exceções reais da CPU (#UD e #NP). O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. A pilha de emergência para falha dupla ainda não foi implementada.
 
 [Roadmap](ROADMAP.md)
