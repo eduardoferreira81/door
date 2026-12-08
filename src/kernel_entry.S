@@ -339,6 +339,13 @@ door_user_syscall_entry:
     je 5f
     cmpq $DOOR_SYSCALL_ECHO64, %rax
     je 6f
+#ifdef DOOR_VM_USER_FILE
+    cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
+    jne .Ldoor_no_syscall
+    cmpb $1, door_app_output_active(%rip)
+    je .Ldoor_output_byte
+.Ldoor_no_syscall:
+#endif
     movq $DOOR_SYSCALL_ENOSYS, %rax
     iretq
 5:
@@ -347,6 +354,34 @@ door_user_syscall_entry:
 6:
     movq %rdi, %rax
     iretq
+#ifdef DOOR_VM_USER_FILE
+.Ldoor_output_byte:
+    /* Only printable ASCII or LF; the argument is never a pointer. */
+    cmpq $10, %rdi
+    je .Ldoor_output_bounds
+    cmpq $32, %rdi
+    jb .Ldoor_output_invalid
+    cmpq $126, %rdi
+    ja .Ldoor_output_invalid
+.Ldoor_output_bounds:
+    pushq %rcx
+    movl door_app_output_count(%rip), %ecx
+    cmpl $DOOR_APP_OUTPUT_MAX, %ecx
+    jae .Ldoor_output_full
+    leaq door_app_output(%rip), %rax
+    movb %dil, (%rax,%rcx)
+    incl door_app_output_count(%rip)
+    popq %rcx
+    xorl %eax, %eax
+    iretq
+.Ldoor_output_full:
+    popq %rcx
+    movq $DOOR_SYSCALL_ENOSPC, %rax
+    iretq
+.Ldoor_output_invalid:
+    movq $DOOR_SYSCALL_EINVAL, %rax
+    iretq
+#endif
 
     /* Position-independent code copied into a fresh read/execute page. */
     .globl door_user_blob

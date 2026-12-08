@@ -162,8 +162,19 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         write("Formato DOORAPP invalido.\r\n");
         return;
     }
-    switch (door_run_user_file(info->pool, &app)) {
-    case DOOR_PROBE_OK: write("DOOR_APP_EXIT programa concluiu.\r\n"); break;
+    DoorAppOutput output;
+    switch (door_run_user_file(info->pool, &app, &output)) {
+    case DOOR_PROBE_OK:
+        for (size_t i = 0; i < output.count; ++i) {
+            if (output.text[i] == '\n') write("\r\n");
+            else {
+                const char text[] = {output.text[i], 0};
+                write(text);
+            }
+        }
+        if (output.count && output.text[output.count - 1] != '\n') write("\r\n");
+        write("DOOR_APP_EXIT programa concluiu.\r\n");
+        break;
     case DOOR_PROBE_FAULT: write("DOOR_APP_FAULT programa encerrado.\r\n"); break;
     case DOOR_PROBE_PREEMPTED: write("DOOR_APP_TIMEOUT programa encerrado.\r\n"); break;
     case DOOR_PROBE_YIELDED: write("DOOR_APP_YIELD programa encerrado.\r\n"); break;
