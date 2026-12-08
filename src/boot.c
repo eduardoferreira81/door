@@ -95,6 +95,38 @@ static __attribute__((noreturn)) void halt(void) {
     for (;;) __asm__ volatile("cli; hlt" ::: "memory");
 }
 
+static void serial_hex(uint64_t value) {
+    static const char digits[] = "0123456789abcdef";
+    char encoded[17];
+    for (unsigned i = 0; i < 16; ++i)
+        encoded[i] = digits[(value >> (60u - 4u * i)) & 15u];
+    encoded[16] = 0;
+    serial_write(encoded);
+}
+
+__attribute__((noreturn)) void door_report_exception(uint64_t vector,
+                                                      uint64_t error,
+                                                      uint64_t rip) {
+    serial_write("DOOR_FATAL vector=");
+    serial_hex(vector);
+    serial_write(" error=");
+    serial_hex(error);
+    serial_write(" rip=");
+    serial_hex(rip);
+    if (vector == 14) {
+        uint64_t address;
+        __asm__ volatile("mov %%cr2, %0" : "=r"(address));
+        serial_write(" cr2=");
+        serial_hex(address);
+    }
+    serial_write("\r\n");
+    halt();
+}
+
+#ifdef DOOR_FAULT_VECTOR
+void door_fault_probe(void);
+#endif
+
 static bool kernel_pool_selftest(uintptr_t arena) {
     PagePool pool;
     if (!pool_init(&pool, arena)) return false;
@@ -150,7 +182,12 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
+#ifdef DOOR_FAULT_VECTOR
+    door_fault_probe();
+    serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");
+#else
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
+#endif
     halt();
 }
 

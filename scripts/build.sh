@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p out/staging
+variant="${DOOR_CASE:-boot}"
+case "$variant" in
+    boot) out=out; fault=() ;;
+    ud) out=out/ud; fault=(-DDOOR_FAULT_VECTOR=6) ;;
+    gp) out=out/gp; fault=(-DDOOR_FAULT_VECTOR=13) ;;
+    *) printf 'Unknown DOOR_CASE: %s\n' "$variant" >&2; exit 2 ;;
+esac
+mkdir -p "$out/staging"
 # Keep the intermediate ESP outside the ISO tree.
-rm -f out/esp.img out/door.iso
+rm -f "$out/esp.img" "$out/door.iso"
 flags=(--target=x86_64-pc-windows-msvc -std=c11 -O2 -ffreestanding
        -fno-builtin -fno-stack-protector -mno-red-zone -Wall -Wextra -Werror)
-clang "${flags[@]}" -c src/boot.c -o out/boot.obj
-clang "${flags[@]}" -c src/page_pool.c -o out/page_pool.obj
-clang --target=x86_64-pc-windows-msvc -c src/kernel_entry.S -o out/kernel_entry.obj
-clang "${flags[@]}" -c src/interrupts.c -o out/interrupts.obj
-clang "${flags[@]}" -c src/timer.c -o out/timer.obj
+clang "${flags[@]}" "${fault[@]}" -c src/boot.c -o "$out/boot.obj"
+clang "${flags[@]}" -c src/page_pool.c -o "$out/page_pool.obj"
+clang --target=x86_64-pc-windows-msvc "${fault[@]}" -c src/kernel_entry.S -o "$out/kernel_entry.obj"
+clang "${flags[@]}" -c src/interrupts.c -o "$out/interrupts.obj"
+clang "${flags[@]}" -c src/timer.c -o "$out/timer.obj"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:out/BOOTX64.EFI out/boot.obj out/page_pool.obj out/kernel_entry.obj out/interrupts.obj out/timer.obj
-truncate -s 16M out/esp.img
-mkfs.vfat -n DOOR_EFI out/esp.img >/dev/null
-mmd -i out/esp.img ::/EFI ::/EFI/BOOT
-mcopy -i out/esp.img out/BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
-cp out/esp.img out/staging/esp.img
+  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj"
+truncate -s 16M "$out/esp.img"
+mkfs.vfat -n DOOR_EFI "$out/esp.img" >/dev/null
+mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT
+mcopy -i "$out/esp.img" "$out/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+cp "$out/esp.img" "$out/staging/esp.img"
 xorriso -as mkisofs -V DOOR_M0 -e esp.img -no-emul-boot \
-  -o out/door.iso out/staging
-sha256sum out/door.iso | tee out/door.iso.sha256
+  -o "$out/door.iso" "$out/staging"
+sha256sum "$out/door.iso" | tee "$out/door.iso.sha256"

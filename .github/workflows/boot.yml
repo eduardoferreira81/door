@@ -28,13 +28,22 @@ jobs:
       - name: Test UEFI boot
         id: smoke
         run: bash scripts/smoke.sh
+      - name: Confirm fatal CPU diagnostics in QEMU
+        id: faults
+        run: |
+          for variant in ud gp; do
+            DOOR_CASE="$variant" bash scripts/build.sh
+            DOOR_CASE="$variant" bash scripts/smoke.sh
+          done
       - name: Write boot summary
         if: always()
         env:
+          FAULT_OUTCOME: ${{ steps.faults.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
         run: |
           {
             printf '## Door\n\n- Boot pós-UEFI: **%s**\n' "$SMOKE_OUTCOME"
+            printf -- '- Diagnóstico de exceções: **%s**\n' "$FAULT_OUTCOME"
             printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
             if test -f out/boot-seconds.txt; then
               printf -- '- Tempo de boot e autoteste de memória em VM: **%s s**\n' "$(cat out/boot-seconds.txt)"
@@ -52,6 +61,10 @@ jobs:
             out/serial.log
             out/qemu.log
             out/door.iso.sha256
+            out/ud/serial.log
+            out/ud/qemu.log
+            out/gp/serial.log
+            out/gp/qemu.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload ISO when run manually

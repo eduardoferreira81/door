@@ -24,12 +24,12 @@ _Static_assert(sizeof(IdtPointer) == 10, "x86-64 IDTR operand size");
 static _Alignas(16) IdtGate idt[256];
 volatile uint32_t door_breakpoint_count;
 extern void door_breakpoint_entry(void);
+extern const int32_t door_exception_offsets[32];
 extern void door_unexpected_vector(void);
 extern void door_timer_entry(void);
 extern void door_spurious_entry(void);
 
-static void set_gate(IdtGate *gate, void (*entry)(void), uint16_t selector) {
-    uintptr_t offset = (uintptr_t)entry;
+static void set_gate(IdtGate *gate, uintptr_t offset, uint16_t selector) {
     gate->offset_low = (uint16_t)offset;
     gate->selector = selector;
     gate->ist = 0;
@@ -43,10 +43,15 @@ bool door_idt_init_and_test(void) {
     uint16_t selector;
     __asm__ volatile("mov %%cs, %0" : "=r"(selector));
     for (unsigned i = 0; i < 256; ++i)
-        set_gate(&idt[i], door_unexpected_vector, selector);
-    set_gate(&idt[3], door_breakpoint_entry, selector);
-    set_gate(&idt[DOOR_TIMER_VECTOR], door_timer_entry, selector);
-    set_gate(&idt[DOOR_SPURIOUS_VECTOR], door_spurious_entry, selector);
+        set_gate(&idt[i], (uintptr_t)door_unexpected_vector, selector);
+    for (unsigned i = 0; i < 32; ++i) {
+        uintptr_t entry = (uintptr_t)door_exception_offsets +
+                          (uintptr_t)(intptr_t)door_exception_offsets[i];
+        set_gate(&idt[i], entry, selector);
+    }
+    set_gate(&idt[3], (uintptr_t)door_breakpoint_entry, selector);
+    set_gate(&idt[DOOR_TIMER_VECTOR], (uintptr_t)door_timer_entry, selector);
+    set_gate(&idt[DOOR_SPURIOUS_VECTOR], (uintptr_t)door_spurious_entry, selector);
 
     const IdtPointer requested = { (uint16_t)(sizeof idt - 1), (uintptr_t)idt };
     IdtPointer observed;

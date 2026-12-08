@@ -43,3 +43,110 @@ door_timer_entry:
 door_spurious_entry:
     /* Spurious local APIC deliveries have no in-service bit to clear. */
     iretq
+
+    /* Normalize the CPU frame to vector, error code, and interrupted RIP.
+       These fatal entries never return. Use a separate breakpoint entry. */
+    .macro DOOR_EXCEPTION vec, error
+door_vector_\vec:
+    .if !\error
+    pushq $0
+    .endif
+    pushq $\vec
+    jmp door_fatal_exception
+    .endm
+
+    DOOR_EXCEPTION 0, 0
+    DOOR_EXCEPTION 1, 0
+    DOOR_EXCEPTION 2, 0
+    DOOR_EXCEPTION 3, 0
+    DOOR_EXCEPTION 4, 0
+    DOOR_EXCEPTION 5, 0
+    DOOR_EXCEPTION 6, 0
+    DOOR_EXCEPTION 7, 0
+    DOOR_EXCEPTION 8, 1
+    DOOR_EXCEPTION 9, 0
+    DOOR_EXCEPTION 10, 1
+    DOOR_EXCEPTION 11, 1
+    DOOR_EXCEPTION 12, 1
+    DOOR_EXCEPTION 13, 1
+    DOOR_EXCEPTION 14, 1
+    DOOR_EXCEPTION 15, 0
+    DOOR_EXCEPTION 16, 0
+    DOOR_EXCEPTION 17, 1
+    DOOR_EXCEPTION 18, 0
+    DOOR_EXCEPTION 19, 0
+    DOOR_EXCEPTION 20, 0
+    DOOR_EXCEPTION 21, 1
+    DOOR_EXCEPTION 22, 0
+    DOOR_EXCEPTION 23, 0
+    DOOR_EXCEPTION 24, 0
+    DOOR_EXCEPTION 25, 0
+    DOOR_EXCEPTION 26, 0
+    DOOR_EXCEPTION 27, 0
+    DOOR_EXCEPTION 28, 0
+    DOOR_EXCEPTION 29, 1
+    DOOR_EXCEPTION 30, 1
+    DOOR_EXCEPTION 31, 0
+
+door_fatal_exception:
+    cld
+    movq (%rsp), %rcx
+    movq 8(%rsp), %rdx
+    movq 16(%rsp), %r8
+    andq $-16, %rsp
+    subq $32, %rsp
+    callq door_report_exception
+    ud2
+
+    .p2align 2
+    .globl door_exception_offsets
+door_exception_offsets:
+    .long door_vector_0 - door_exception_offsets
+    .long door_vector_1 - door_exception_offsets
+    .long door_vector_2 - door_exception_offsets
+    .long door_vector_3 - door_exception_offsets
+    .long door_vector_4 - door_exception_offsets
+    .long door_vector_5 - door_exception_offsets
+    .long door_vector_6 - door_exception_offsets
+    .long door_vector_7 - door_exception_offsets
+    .long door_vector_8 - door_exception_offsets
+    .long door_vector_9 - door_exception_offsets
+    .long door_vector_10 - door_exception_offsets
+    .long door_vector_11 - door_exception_offsets
+    .long door_vector_12 - door_exception_offsets
+    .long door_vector_13 - door_exception_offsets
+    .long door_vector_14 - door_exception_offsets
+    .long door_vector_15 - door_exception_offsets
+    .long door_vector_16 - door_exception_offsets
+    .long door_vector_17 - door_exception_offsets
+    .long door_vector_18 - door_exception_offsets
+    .long door_vector_19 - door_exception_offsets
+    .long door_vector_20 - door_exception_offsets
+    .long door_vector_21 - door_exception_offsets
+    .long door_vector_22 - door_exception_offsets
+    .long door_vector_23 - door_exception_offsets
+    .long door_vector_24 - door_exception_offsets
+    .long door_vector_25 - door_exception_offsets
+    .long door_vector_26 - door_exception_offsets
+    .long door_vector_27 - door_exception_offsets
+    .long door_vector_28 - door_exception_offsets
+    .long door_vector_29 - door_exception_offsets
+    .long door_vector_30 - door_exception_offsets
+    .long door_vector_31 - door_exception_offsets
+
+#ifdef DOOR_FAULT_VECTOR
+    .globl door_fault_probe
+    .def door_fault_probe; .scl 2; .type 32; .endef
+door_fault_probe:
+#if DOOR_FAULT_VECTOR == 6
+    ud2
+#elif DOOR_FAULT_VECTOR == 13
+    /* A set reserved bit in CR4 must cause #GP(0). */
+    movq %cr4, %rax
+    btsq $63, %rax
+    movq %rax, %cr4
+    retq
+#else
+#error Unsupported fault test vector
+#endif
+#endif
