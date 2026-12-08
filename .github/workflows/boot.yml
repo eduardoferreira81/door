@@ -47,7 +47,11 @@ jobs:
       - name: Capture and verify the first Door frame
         id: graphics
         timeout-minutes: 2
-        run: /usr/bin/python3 scripts/graphics_test.py
+        run: |
+          if ! /usr/bin/python3 scripts/graphics_test.py; then
+            tail -n 40 out/graphics-serial.log out/graphics-qemu.log
+            exit 1
+          fi
       - name: Upload verified Door frame
         id: frame_artifact
         if: steps.graphics.outcome == 'success'

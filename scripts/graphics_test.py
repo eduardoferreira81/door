@@ -92,9 +92,9 @@ def main():
         with subprocess.Popen(args, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=errors) as qemu:
             try:
-                with connect(serial_path, qemu) as serial:
+                with connect(str(serial_path), qemu) as serial:
                     await_graphics(serial, transcript)
-                    with connect(qmp_path, qemu) as qmp:
+                    with connect(str(qmp_path), qemu) as qmp:
                         qmp.settimeout(5)
                         with qmp.makefile("rwb", buffering=0) as channel:
                             assert "QMP" in json.loads(channel.readline())
