@@ -23,6 +23,10 @@ O escalonador cooperativo de teste alterna duas tarefas com espaços de endereç
 
 A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. O Door carrega GDT e TSS próprias. A pilha de emergência de 16 KiB está configurada para falha dupla; a CI confirma a troca de pilha com uma interrupção de teste, sem provocar uma falha dupla.
 
+## Primeira tela
+
+Depois do boot, o kernel pode desenhar uma porta no framebuffer linear exposto pelo firmware UEFI. O console pela serial continua funcionando mesmo sem framebuffer compatível. A CI captura o PNG diretamente do QEMU e valida cores em sete pontos antes de publicá-lo na seção de artefatos da execução. É uma tela estática, sem interface interativa ou validação em hardware real.
+
 ## Abrir o console do Door
 
 Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Com `ls` e `cat README.txt`, você acessa os arquivos incorporados à ISO e mantidos em memória. O arquivo de boot é somente leitura. Em QEMU, `sector <N>` lê um setor de 512 bytes de um disco virtio legado que anuncie somente leitura e mostra seus primeiros 16 bytes. A CI usa um disco sintético descartável. Não há driver de disco físico nem suporte a gravar setores. O comando `pci` lista os dispositivos PCI encontrados pelo kernel e não modifica configurações. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.

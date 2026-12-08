@@ -1,0 +1,15 @@
+#ifndef DOOR_FRAMEBUFFER_H
+#define DOOR_FRAMEBUFFER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum { DOOR_PIXEL_RGB = 0, DOOR_PIXEL_BGR = 1 };
+typedef struct {
+    uint64_t base, bytes;
+    uint32_t width, height, stride, format;
+} DoorFrame;
+
+bool door_frame_span(const DoorFrame *, uint64_t *bytes);
+void door_frame_draw(const DoorFrame *); /* Caller first validates span and mapping. */
+#endif

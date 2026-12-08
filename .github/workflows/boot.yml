@@ -17,7 +17,7 @@ jobs:
       - name: Install build and VM tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld xorriso dosfstools mtools qemu-system-x86 ovmf
+          sudo apt-get install -y --no-install-recommends clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3-pil
       - name: Test page allocator on host
         run: |
           mkdir -p out
@@ -44,6 +44,19 @@ jobs:
       - name: Exercise the interactive serial console
         timeout-minutes: 2
         run: python3 scripts/console_test.py
+      - name: Capture and verify the first Door frame
+        id: graphics
+        timeout-minutes: 2
+        run: /usr/bin/python3 scripts/graphics_test.py
+      - name: Upload verified Door frame
+        id: frame_artifact
+        if: steps.graphics.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-first-frame
+          path: out/door-first-frame.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify memory inventory at two VM sizes
         timeout-minutes: 2
         run: |
@@ -76,6 +89,7 @@ jobs:
       - name: Write boot summary
         if: always()
         env:
+          DOOR_FRAME_URL: ${{ steps.frame_artifact.outputs.artifact-url }}
           FAULT_OUTCOME: ${{ steps.faults.outcome }}
           USER_MEMORY_OUTCOME: ${{ steps.user_memory.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
@@ -85,6 +99,9 @@ jobs:
             printf -- '- Diagnóstico de exceções: **%s**\n' "$FAULT_OUTCOME"
             printf -- '- Proteção de memória em modo usuário: **%s**\n' "$USER_MEMORY_OUTCOME"
             printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+            if test -n "$DOOR_FRAME_URL"; then
+              printf -- '- [Baixar a tela real do Door (PNG)](%s)\n' "$DOOR_FRAME_URL"
+            fi
             if test -f out/boot-seconds.txt; then
               printf -- '- Tempo de boot e autoteste de memória em VM: **%s s**\n' "$(cat out/boot-seconds.txt)"
             fi
@@ -104,6 +121,8 @@ jobs:
             out/ram768/qemu.log
             out/console-serial.log
             out/console-qemu.log
+            out/graphics-serial.log
+            out/graphics-qemu.log
             out/door.iso.sha256
             out/ud/serial.log
             out/ud/qemu.log

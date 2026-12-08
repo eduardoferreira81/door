@@ -1,0 +1,116 @@
+"""Capture pixels drawn by the Door kernel, not the UEFI console."""
+import json
+import select
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from console_test import OVMF_CODE, OVMF_VARS, ROOT, connect
+
+
+def await_graphics(client, transcript):
+    marker = b"DOOR_GFX_READY kernel framebuffer\r\n"
+    deadline = time.monotonic() + 45
+    seen = bytearray()
+    while marker not in seen:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([client], [], [], left)[0]:
+            raise TimeoutError("kernel framebuffer not ready")
+        block = client.recv(4096)
+        if not block:
+            raise EOFError("QEMU serial closed before framebuffer marker")
+        transcript.write(block)
+        transcript.flush()
+        seen.extend(block)
+        if len(seen) > 65536:
+            raise RuntimeError("serial output exceeded 64 KiB")
+        if b"DOOR_GFX_SKIPPED" in seen:
+            raise RuntimeError("guest rejected the virtual framebuffer")
+
+
+def execute(channel, command, arguments=None):
+    request = {"execute": command}
+    if arguments is not None:
+        request["arguments"] = arguments
+    channel.write((json.dumps(request) + "\n").encode())
+    while True:
+        message = json.loads(channel.readline())
+        if "return" in message:
+            return
+        if "error" in message:
+            raise RuntimeError(f"{command}: {message['error']}")
+
+
+def check_pixels(path):
+    with Image.open(path) as capture:
+        assert capture.format == "PNG"
+        image = capture.convert("RGB")
+        w, h = image.size
+        assert 320 <= w <= 4096 and 240 <= h <= 2160
+        u = min(h // 32, w // 20)
+        cx, cy = w // 2, h // 2
+        probes = [
+            ((0, 0), (0x42, 0xe2, 0xc3)),
+            ((0, h - 1), (0x10, 0x1b, 0x2d)),
+            ((cx - 5*u, cy), (0x42, 0xe2, 0xc3)),
+            ((cx + 4*u - 1, cy), (0x10, 0x1b, 0x2d)),
+            ((cx, cy), (0x28, 0x61, 0x8a)),
+            ((cx + u, cy + u), (0xf4, 0xcb, 0x62)),
+            ((cx, cy + 7*u), (0x42, 0xe2, 0xc3)),
+        ]
+        for point, color in probes:
+            actual = image.getpixel(point)
+            assert actual == color, (point, actual, color)
+        print(f"Door kernel frame validated: {w}x{h}, {len(probes)} pixel probes.")
+
+
+def main():
+    out = ROOT / "out"
+    capture = out / "door-first-frame.png"
+    capture.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
+         (out / "graphics-serial.log").open("wb") as transcript, \
+         (out / "graphics-qemu.log").open("wb") as errors:
+        directory = Path(tmp)
+        vars_file = directory / "vars.fd"
+        shutil.copyfile(OVMF_VARS, vars_file)
+        qmp_path, serial_path = directory / "qmp", directory / "serial"
+        args = [
+            "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+            "-drive", f"if=pflash,format=raw,file={vars_file}",
+            "-cdrom", str(out / "door.iso"), "-boot", "order=d",
+            "-display", "none", "-vga", "std", "-monitor", "none",
+            "-nic", "none", "-no-reboot",
+            "-serial", f"unix:{serial_path},server=on,wait=on",
+            "-qmp", f"unix:{qmp_path},server=on,wait=off",
+        ]
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=errors) as qemu:
+            try:
+                with connect(serial_path, qemu) as serial:
+                    await_graphics(serial, transcript)
+                    with connect(qmp_path, qemu) as qmp:
+                        qmp.settimeout(5)
+                        with qmp.makefile("rwb", buffering=0) as channel:
+                            assert "QMP" in json.loads(channel.readline())
+                            execute(channel, "qmp_capabilities")
+                            execute(channel, "screendump", {
+                                "filename": str(capture), "format": "png",
+                            })
+                check_pixels(capture)
+            finally:
+                qemu.terminate()
+                try:
+                    qemu.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    qemu.kill()
+                    qemu.wait()
+
+
+if __name__ == "__main__":
+    main()

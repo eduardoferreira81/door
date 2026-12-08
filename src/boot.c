@@ -8,6 +8,7 @@
 #include "segments.h"
 #include "user_layout.h"
 #include "console.h"
+#include "framebuffer.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -16,6 +17,24 @@ typedef Status (*AllocatePages)(uint32_t, uint32_t, Uintn, uint64_t *);
 typedef Status (*GetMemoryMap)(Uintn *, void *, Uintn *, Uintn *, uint32_t *);
 typedef Status (*ExitBootServices)(Handle, Uintn);
 typedef struct {
+    uint32_t a;
+    uint16_t b, c;
+    uint8_t d[8];
+} EfiGuid;
+typedef Status (*LocateProtocol)(const EfiGuid *, void *, void **);
+typedef struct {
+    uint32_t version, width, height, format, masks[4], stride;
+} GopInfo;
+typedef struct {
+    uint32_t max_mode, current;
+    const GopInfo *info;
+    Uintn info_size, base, frame_size;
+} GopMode;
+typedef struct {
+    void *query_mode, *set_mode, *blt;
+    const GopMode *mode;
+} Gop;
+typedef struct {
     unsigned char header[24];
     void *raise_tpl, *restore_tpl;
     AllocatePages allocate_pages;
@@ -23,6 +42,8 @@ typedef struct {
     GetMemoryMap get_memory_map;
     void *other_services[21];
     ExitBootServices exit_boot_services;
+    void *following_services[10];
+    LocateProtocol locate_protocol;
 } BootServices;
 typedef struct {
     unsigned char prefix[96];
@@ -31,6 +52,9 @@ typedef struct {
 _Static_assert(offsetof(BootServices, allocate_pages) == 40, "UEFI layout");
 _Static_assert(offsetof(BootServices, get_memory_map) == 56, "UEFI layout");
 _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout");
+_Static_assert(offsetof(BootServices, locate_protocol) == 320, "UEFI layout");
+_Static_assert(offsetof(Gop, mode) == 24 && offsetof(GopMode, base) == 24 &&
+               offsetof(GopInfo, stride) == 32, "UEFI GOP layout");
 _Static_assert(offsetof(SystemTable, boot) == 96, "UEFI layout");
 
 #define INVALID_PARAMETER UINT64_C(0x8000000000000002)
@@ -40,6 +64,26 @@ enum {
 };
 
 static _Alignas(16) unsigned char memory_map[256 * 1024];
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static DoorFrame boot_frame;
+
+static void capture_frame(BootServices *boot) {
+    static const EfiGuid guid = {0x9042a9de, 0x23dc, 0x4a38,
+                                 {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}};
+    void *interface = NULL;
+    if (boot->locate_protocol(&guid, NULL, &interface) || !interface) return;
+    const GopMode *mode = ((const Gop *)interface)->mode;
+    if (!mode || mode->current >= mode->max_mode || !mode->info ||
+        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return;
+    boot_frame.base = mode->base;
+    boot_frame.bytes = mode->frame_size;
+    boot_frame.width = mode->info->width;
+    boot_frame.height = mode->info->height;
+    boot_frame.stride = mode->info->stride;
+    boot_frame.format = mode->info->format;
+}
+#endif
 
 enum { COM1 = 0x3f8 };
 
@@ -264,6 +308,21 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_INITRAMFS_OK validated boot archive\r\n");
+    uint64_t span;
+    if (door_frame_span(&boot_frame, &span)) {
+        const uintptr_t first = (uintptr_t)boot_frame.base & ~(uintptr_t)(DOOR_PAGE_SIZE - 1);
+        const uint64_t coverage = boot_frame.base - first + span;
+        const unsigned pages = (unsigned)((coverage + DOOR_PAGE_SIZE - 1) / DOOR_PAGE_SIZE);
+        if (door_writable_identity_range(first, pages)) {
+            door_frame_draw(&boot_frame);
+            __asm__ volatile("sfence" ::: "memory");
+            serial_write("DOOR_GFX_READY kernel framebuffer\r\n");
+        } else {
+            serial_write("DOOR_GFX_SKIPPED framebuffer not mapped\r\n");
+        }
+    } else {
+        serial_write("DOOR_GFX_SKIPPED unsupported framebuffer\r\n");
+    }
 #endif
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
 #ifndef DOOR_USER_TEST
@@ -283,6 +342,9 @@ Status efi_main(Handle image, SystemTable *system) {
                                                  EFI_LOADER_DATA,
                                                  DOOR_ARENA_PAGES, &arena);
     if (reserve_status) return reserve_status;
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+    capture_frame(boot);
+#endif
     for (unsigned attempt = 0; attempt != 2; ++attempt) {
         Uintn size = sizeof memory_map, key, descriptor_size;
         uint32_t descriptor_version;

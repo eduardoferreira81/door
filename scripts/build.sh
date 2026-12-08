@@ -26,6 +26,7 @@ clang "${flags[@]}" "${fault[@]}" -c src/interrupts.c -o "$out/interrupts.obj"
 clang "${flags[@]}" -c src/timer.c -o "$out/timer.obj"
 clang "${flags[@]}" -c src/paging.c -o "$out/paging.obj"
 clang "${flags[@]}" -c src/segments.c -o "$out/segments.obj"
+clang "${flags[@]}" -c src/framebuffer.c -o "$out/framebuffer.obj"
 clang "${flags[@]}" -c src/fat16.c -o "$out/fat16.obj"
 clang "${flags[@]}" -c src/console.c -o "$out/console.obj"
 clang "${flags[@]}" -c src/pci.c -o "$out/pci.obj"
@@ -34,7 +35,7 @@ clang "${flags[@]}" -c src/initramfs.c -o "$out/initramfs.obj"
 python3 scripts/mkinitramfs.py "$out/initramfs_data.h"
 clang "${flags[@]}" -I "$out" -c src/boot_files.c -o "$out/boot_files.obj"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj" "$out/console.obj" "$out/initramfs.obj" "$out/boot_files.obj" "$out/pci.obj" "$out/virtio_blk.obj" "$out/fat16.obj"
+  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj" "$out/console.obj" "$out/initramfs.obj" "$out/boot_files.obj" "$out/pci.obj" "$out/virtio_blk.obj" "$out/fat16.obj" "$out/framebuffer.obj"
 truncate -s 16M "$out/esp.img"
 mkfs.vfat -n DOOR_EFI "$out/esp.img" >/dev/null
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT
