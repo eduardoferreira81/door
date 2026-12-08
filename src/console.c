@@ -1,4 +1,5 @@
 #include "console.h"
+#include "pci.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -18,11 +19,40 @@ static void decimal(void (*write)(const char *), uint64_t value) {
     write(&string[pos]);
 }
 
+typedef struct { void (*write)(const char *); } PciOutput;
+
+static void hex_field(void (*write)(const char *), unsigned value, unsigned digits) {
+    static const char hex[] = "0123456789abcdef";
+    char text[5];
+    for (unsigned i = 0; i < digits; ++i)
+        text[digits - 1u - i] = hex[(value >> (4u * i)) & 15u];
+    text[digits] = 0;
+    write(text);
+}
+
+static bool list_pci(const DoorPciDevice *dev, void *data) {
+    void (*write)(const char *) = ((const PciOutput *)data)->write;
+    hex_field(write, dev->address.bus, 2);
+    write(":");
+    hex_field(write, dev->address.device, 2);
+    write(".");
+    hex_field(write, dev->address.function, 1);
+    write(" ");
+    hex_field(write, dev->vendor, 4);
+    write(":");
+    hex_field(write, dev->device_id, 4);
+    write(" classe ");
+    hex_field(write, dev->base_class, 2);
+    hex_field(write, dev->sub_class, 2);
+    write("\r\n");
+    return true;
+}
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci\r\n");
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {
@@ -33,6 +63,9 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
         write("\r\nQuadros usados na paginacao: ");
         decimal(write, info->paging_frames);
         write("\r\n");
+    } else if (equal(line, "pci")) {
+        PciOutput output = {write};
+        door_pci_scan(list_pci, &output);
     } else if (equal(line, "ls")) {
         DoorBootFile file;
         for (unsigned i = 0; door_archive_at(info->archive, i, &file); ++i) {
