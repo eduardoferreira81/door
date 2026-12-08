@@ -191,17 +191,43 @@ door_emergency_probe_entry:
     .globl door_enter_user_probe
     .def door_enter_user_probe; .scl 2; .type 32; .endef
 door_enter_user_probe:
+    pushq %rbx
+    pushq %rbp
+    pushq %rsi
+    pushq %rdi
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
     movq %rsp, door_user_resume_stack(%rip)
+    fxsave64 door_kernel_fx(%rip)
+    fxrstor64 door_clean_fx(%rip)
     pushq $DOOR_USER_DATA
     pushq %rdx
     pushq $2                 /* IF=0, IOPL=0, DF=0. */
     pushq $DOOR_USER_CODE
     pushq %rcx
+    xorl %eax, %eax
+    xorl %ebx, %ebx
+    xorl %ecx, %ecx
+    xorl %edx, %edx
+    xorl %ebp, %ebp
+    xorl %esi, %esi
+    xorl %edi, %edi
+    xorl %r8d, %r8d
+    xorl %r9d, %r9d
+    xorl %r10d, %r10d
+    xorl %r11d, %r11d
+    xorl %r12d, %r12d
+    xorl %r13d, %r13d
+    xorl %r14d, %r14d
+    xorl %r15d, %r15d
     iretq
 
     .globl door_user_exit_entry
     .def door_user_exit_entry; .scl 2; .type 32; .endef
 door_user_exit_entry:
+    cld
     /* A ring-3 interrupt uses TSS.RSP0 and pushes the old stack and CS. */
     cmpq $DOOR_USER_CODE, 8(%rsp)
     jne door_unexpected_vector
@@ -235,7 +261,16 @@ door_user_exit_entry:
     movw %ax, %ss
     movw %ax, %ds
     movw %ax, %es
+    fxrstor64 door_kernel_fx(%rip)
     movq %r11, %rsp
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rdi
+    popq %rsi
+    popq %rbp
+    popq %rbx
     movl %r9d, %eax
     retq
 
@@ -252,9 +287,56 @@ door_user_blob:
     leaq -8(%rsp), %rax
     jmp *%rax
 #else
+    /* Confirm that register state at this entry is initialized. */
+    orq %rbx, %rax
+    orq %rcx, %rax
+    orq %rdx, %rax
+    orq %rbp, %rax
+    orq %rsi, %rax
+    orq %rdi, %rax
+    orq %r8, %rax
+    orq %r9, %rax
+    orq %r10, %rax
+    orq %r11, %rax
+    orq %r12, %rax
+    orq %r13, %rax
+    orq %r14, %rax
+    orq %r15, %rax
+    jnz 4f
+    leaq -512(%rsp), %rdi
+    fxsave64 (%rdi)
+    cmpw $0x037f, (%rdi)
+    jne 4f
+    cmpw $0, 2(%rdi)
+    jne 4f
+    cmpb $0, 4(%rdi)
+    jne 4f
+    cmpl $0x1f80, 24(%rdi)
+    jne 4f
+    por %xmm1, %xmm0
+    por %xmm2, %xmm0
+    por %xmm3, %xmm0
+    por %xmm4, %xmm0
+    por %xmm5, %xmm0
+    por %xmm6, %xmm0
+    por %xmm7, %xmm0
+    por %xmm8, %xmm0
+    por %xmm9, %xmm0
+    por %xmm10, %xmm0
+    por %xmm11, %xmm0
+    por %xmm12, %xmm0
+    por %xmm13, %xmm0
+    por %xmm14, %xmm0
+    por %xmm15, %xmm0
+    movq %xmm0, %rax
+    psrldq $8, %xmm0
+    movq %xmm0, %rdx
+    orq %rdx, %rax
+    jnz 4f
     pushq $DOOR_USER_COOKIE
     popq %rax
     int $DOOR_USER_EXIT_VECTOR
+4:
 #endif
     ud2
 door_user_blob_end:

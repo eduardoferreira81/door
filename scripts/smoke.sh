@@ -63,6 +63,12 @@ while (( SECONDS < budget )); do
      has_line "$user_marker" &&
      grep -Eq '^DOOR_MEMMAP_OK conventional_pages=[0-9a-f]{16}$' <<< "$log" &&
      ! has_line 'DOOR_MEMMAP_OK conventional_pages=0000000000000000'; then
+    if [[ "$variant" != user_read && "$variant" != user_nx ]] &&
+       ! has_line 'DOOR_USER_REGS_OK clean GPR x87 SSE'; then
+      if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
+      sleep 0.25
+      continue
+    fi
     if [[ "$variant" == boot ]]; then
       if grep -q '^DOOR_FATAL ' <<< "$log"; then break; fi
       if has_line "$ready"; then

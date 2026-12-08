@@ -171,6 +171,31 @@ bool door_writable_identity_range(uintptr_t first, unsigned pages) {
 }
 
 uintptr_t door_user_resume_stack;
+_Alignas(16) unsigned char door_kernel_fx[512];
+_Alignas(16) const unsigned char door_clean_fx[512] = {
+    [0] = 0x7f, [1] = 0x03, /* x87 default control word; all tags empty. */
+    [24] = 0x80, [25] = 0x1f /* default MXCSR */
+};
+
+static bool legacy_fx_ready(void) {
+    enum { CR0_EM = 1 << 2, CR0_TS = 1 << 3,
+           CR4_OSFXSR = 1 << 9, CR4_OSXSAVE = 1 << 18 };
+    uint64_t cr0, cr4;
+    uint32_t a, b, c, d;
+    __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+    __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+                              : "0"(1u), "2"(0u));
+    if ((cr0 & (CR0_EM | CR0_TS)) || !(cr4 & CR4_OSFXSR) ||
+        (d & ((1u << 24) | (1u << 26))) != ((1u << 24) | (1u << 26)))
+        return false;
+    /* FXSAVE is sufficient only when there is no enabled extended state. */
+    if (cr4 & CR4_OSXSAVE) {
+        __asm__ volatile("xgetbv" : "=a"(a), "=d"(d) : "c"(0u));
+        if (d || (a & ~3u)) return false;
+    }
+    return true;
+}
 extern const unsigned char door_user_blob[], door_user_blob_end[];
 extern bool door_enter_user_probe(uintptr_t instruction, uintptr_t stack);
 extern void door_user_gate_arm(bool armed);
@@ -203,7 +228,7 @@ bool door_run_isolated_user_probe(PagePool *pool) {
     const volatile uint64_t *kernel_root =
         (const volatile uint64_t *)(uintptr_t)(kernel_cr3 & PHYSICAL_FRAME_MASK);
     if (!kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
-        end <= blob || end - blob > DOOR_PAGE_SIZE || !enable_nx())
+        end <= blob || end - blob > DOOR_PAGE_SIZE || !enable_nx() || !legacy_fx_ready())
         return false;
     while (allocated < FRAME_COUNT) {
         uintptr_t frame = pool_alloc(pool);
