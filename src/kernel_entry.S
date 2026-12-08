@@ -92,6 +92,24 @@ door_vector_\vec:
 
 door_fatal_exception:
     cld
+    cmpq $14, (%rsp)
+    jne door_fatal_kernel_frame
+    cmpq $DOOR_USER_CODE, 24(%rsp)
+    jne door_fatal_kernel_frame
+    movq door_user_resume_stack(%rip), %r11
+    testq %r11, %r11
+    jz door_fatal_kernel_frame
+    /* Abandon the faulted user image. No kernel-mode exception resumes here. */
+    movq 8(%rsp), %rax
+    movq %rax, door_user_page_fault(%rip)
+    movq 16(%rsp), %rax
+    movq %rax, door_user_page_fault+8(%rip)
+    movq %cr2, %rax
+    movq %rax, door_user_page_fault+16(%rip)
+    movl $DOOR_PROBE_PAGE_FAULT, %r9d
+    jmp door_resume_user_probe
+
+door_fatal_kernel_frame:
     movq (%rsp), %rcx
     movq 8(%rsp), %rdx
     movq 16(%rsp), %r8
@@ -254,8 +272,9 @@ door_user_exit_entry:
     addq $4096, %r10
     cmpq %r10, (%rsp)
     jae 3f
-    movl $1, %r9d
+    movl $DOOR_PROBE_OK, %r9d
 3:
+door_resume_user_probe:
     movq $0, door_user_resume_stack(%rip)
     movw $DOOR_KERNEL_DATA, %ax
     movw %ax, %ss
@@ -300,15 +319,6 @@ door_user_syscall_entry:
     .globl door_user_blob
     .globl door_user_blob_end
 door_user_blob:
-#if defined(DOOR_USER_TEST) && DOOR_USER_TEST == 1
-    /* Test-only read of a known supervisor-only mapping. */
-    movabsq $0xffff800000000000, %rax
-    movq (%rax), %rax
-#elif defined(DOOR_USER_TEST) && DOOR_USER_TEST == 2
-    /* Test-only instruction fetch from the user stack. */
-    leaq -8(%rsp), %rax
-    jmp *%rax
-#else
     /* Confirm that register state at this entry is initialized. */
     orq %rbx, %rax
     orq %rcx, %rax
@@ -377,6 +387,20 @@ door_user_blob:
     popq %rax
     int $DOOR_USER_EXIT_VECTOR
 4:
-#endif
     ud2
 door_user_blob_end:
+
+    .globl door_user_fault_blob
+    .globl door_user_fault_blob_end
+door_user_fault_blob:
+#if defined(DOOR_USER_TEST) && DOOR_USER_TEST == 1
+    /* Test-only read of the known supervisor mapping. */
+    movabsq $0xffff800000000000, %rax
+    movq (%rax), %rax
+#elif defined(DOOR_USER_TEST) && DOOR_USER_TEST == 2
+    /* Test-only instruction fetch from the user stack. */
+    leaq -8(%rsp), %rax
+    jmp *%rax
+#endif
+    ud2
+door_user_fault_blob_end:

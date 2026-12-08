@@ -171,6 +171,10 @@ bool door_writable_identity_range(uintptr_t first, unsigned pages) {
 }
 
 uintptr_t door_user_resume_stack;
+volatile DoorUserPageFault door_user_page_fault;
+_Static_assert(offsetof(DoorUserPageFault, error) == 0 &&
+               offsetof(DoorUserPageFault, rip) == 8 &&
+               offsetof(DoorUserPageFault, address) == 16, "assembly page-fault report");
 volatile uint32_t door_user_syscall_count;
 _Alignas(16) unsigned char door_kernel_fx[512];
 _Alignas(16) const unsigned char door_clean_fx[512] = {
@@ -198,7 +202,8 @@ static bool legacy_fx_ready(void) {
     return true;
 }
 extern const unsigned char door_user_blob[], door_user_blob_end[];
-extern bool door_enter_user_probe(uintptr_t instruction, uintptr_t stack);
+extern const unsigned char door_user_fault_blob[], door_user_fault_blob_end[];
+extern unsigned door_enter_user_probe(uintptr_t instruction, uintptr_t stack);
 extern void door_user_gate_arm(bool armed);
 
 _Static_assert((DOOR_USER_TEXT >> 39) == DOOR_USER_SLOT, "user root index");
@@ -218,19 +223,21 @@ static bool enable_nx(void) {
     return true;
 }
 
-bool door_run_isolated_user_probe(PagePool *pool) {
+unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
+                                       DoorUserPageFault *fault) {
     enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT };
     volatile uint64_t *frames[FRAME_COUNT];
     unsigned allocated = 0;
-    bool success = false;
-    const uintptr_t blob = (uintptr_t)door_user_blob;
-    const uintptr_t end = (uintptr_t)door_user_blob_end;
+    unsigned result = DOOR_PROBE_FAILED;
+    const unsigned char *code = fault_image ? door_user_fault_blob : door_user_blob;
+    const uintptr_t blob = (uintptr_t)code;
+    const uintptr_t end = (uintptr_t)(fault_image ? door_user_fault_blob_end : door_user_blob_end);
     const uint64_t kernel_cr3 = read_cr3();
     const volatile uint64_t *kernel_root =
         (const volatile uint64_t *)(uintptr_t)(kernel_cr3 & PHYSICAL_FRAME_MASK);
-    if (!kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
+    if (!fault || !kernel_root || (kernel_root[DOOR_USER_SLOT] & PAGE_PRESENT) ||
         end <= blob || end - blob > DOOR_PAGE_SIZE || !enable_nx() || !legacy_fx_ready())
-        return false;
+        return DOOR_PROBE_FAILED;
     while (allocated < FRAME_COUNT) {
         uintptr_t frame = pool_alloc(pool);
         if (!frame) goto cleanup;
@@ -246,7 +253,7 @@ bool door_run_isolated_user_probe(PagePool *pool) {
     frames[TABLE][0] = (uintptr_t)frames[TEXT] | PAGE_PRESENT | PAGE_USER;
     frames[TABLE][1] = entry(frames[STACK]) | PAGE_USER | PAGE_NX;
     for (uintptr_t i = 0; i < end - blob; ++i)
-        ((volatile unsigned char *)frames[TEXT])[i] = door_user_blob[i];
+        ((volatile unsigned char *)frames[TEXT])[i] = code[i];
 
     uint64_t cr4;
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
@@ -257,8 +264,14 @@ bool door_run_isolated_user_probe(PagePool *pool) {
     door_user_syscall_count = 0;
     door_user_gate_arm(true);
     write_cr3((uintptr_t)frames[ROOT] | (kernel_cr3 & CR3_CACHE_BITS));
-    success = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP) &&
-              door_user_syscall_count == 3;
+    result = door_enter_user_probe(DOOR_USER_TEXT, DOOR_USER_STACK_TOP);
+    if (result == DOOR_PROBE_OK && door_user_syscall_count != 3)
+        result = DOOR_PROBE_FAILED;
+    if (result == DOOR_PROBE_PAGE_FAULT) {
+        fault->error = door_user_page_fault.error;
+        fault->rip = door_user_page_fault.rip;
+        fault->address = door_user_page_fault.address;
+    }
     write_cr3(kernel_cr3);
     door_user_gate_arm(false);
     if (cr4 & CR4_PGE)
@@ -267,7 +280,7 @@ cleanup:
     while (allocated) {
         volatile uint64_t *frame = frames[--allocated];
         for (unsigned i = 0; i < TABLE_ENTRIES; ++i) frame[i] = 0;
-        if (!pool_free(pool, (uintptr_t)frame)) success = false;
+        if (!pool_free(pool, (uintptr_t)frame)) result = DOOR_PROBE_FAILED;
     }
-    return success;
+    return result;
 }

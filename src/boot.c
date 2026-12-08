@@ -6,6 +6,7 @@
 #include "memory_map.h"
 #include "paging.h"
 #include "segments.h"
+#include "user_layout.h"
 
 typedef void *Handle;
 typedef uint64_t Status;
@@ -204,13 +205,33 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
     serial_write("DOOR_USER_START ring3 probe\r\n");
-    if (!door_run_isolated_user_probe(&conventional_pool)) {
+    DoorUserPageFault user_fault;
+    const uint64_t before_probes = conventional_pool.used;
+#ifdef DOOR_USER_TEST
+    if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_PAGE_FAULT ||
+        conventional_pool.used != before_probes) {
+        serial_write("DOOR_BOOT_FAILED user fault cleanup\r\n");
+        halt();
+    }
+    serial_write("DOOR_USER_FAULT vector=000000000000000e error=");
+    serial_hex(user_fault.error);
+    serial_write(" rip=");
+    serial_hex(user_fault.rip);
+    serial_write(" cr2=");
+    serial_hex(user_fault.address);
+    serial_write("\r\n");
+#endif
+    if (door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
+        conventional_pool.used != before_probes) {
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
     }
     serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
     serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
     serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");
+#ifdef DOOR_USER_TEST
+    serial_write("DOOR_USER_RECOVERED second task exited\r\n");
+#endif
 #ifdef DOOR_FAULT_VECTOR
     door_fault_probe();
     serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");
