@@ -721,5 +721,64 @@ door_win_write_blob:
 door_win_command_blob:
     movabsq $DOOR_USER_PE_ARGS, %rax
     ret
+    /* The bitmap and all blocks are in a private user RW/NX page.
+       This fixed-block allocator never dereferences caller data in the kernel. */
+    .globl door_win_process_heap
+door_win_process_heap:
+    movl $DOOR_WIN_HEAP_HANDLE, %eax
+    ret
+
+    .globl door_win_alloc
+door_win_alloc:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap
+    testl $~DOOR_WIN_HEAP_ZERO, %edx
+    jnz .Lbad_heap
+    cmpq $DOOR_WIN_HEAP_BLOCK, %r8
+    ja .Lbad_heap
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    movl (%r10), %eax
+    notl %eax
+    andl $DOOR_WIN_HEAP_MASK, %eax
+    jz .Lbad_heap
+    bsfl %eax, %ecx
+    btsl %ecx, (%r10)
+    incl %ecx
+    shlq $DOOR_WIN_HEAP_BLOCK_SHIFT, %rcx
+    leaq (%r10,%rcx), %r11
+    testl $DOOR_WIN_HEAP_ZERO, %edx
+    jz .Lreturn_heap
+    pushq %rdi
+    movq %r11, %rdi
+    movl $DOOR_WIN_HEAP_BLOCK, %ecx
+    xorl %eax, %eax
+    cld
+    rep stosb
+    popq %rdi
+.Lreturn_heap:
+    movq %r11, %rax
+    ret
+
+    .globl door_win_free
+door_win_free:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap
+    testl %edx, %edx
+    jnz .Lbad_heap
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
+    subq %r11, %r8
+    cmpq $(DOOR_WIN_HEAP_BLOCK * 15), %r8
+    jae .Lbad_heap
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %r8
+    jnz .Lbad_heap
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %r8
+    btrl %r8d, (%r10)
+    setc %al
+    movzbl %al, %eax
+    ret
+.Lbad_heap:
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif

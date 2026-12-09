@@ -38,7 +38,8 @@ typedef struct {
 DoorPeStatus door_pe_imports_at(const unsigned char *header, size_t header_size, uint32_t file_size,
                                 DoorPeReadAt, void *, DoorPeImportList *, DoorPeImportVisit,
                                 void *, unsigned *count);
-typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND, DOOR_WIN_API_COUNT } DoorWinApi;
+typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
+               DOOR_WIN_PROCESS_HEAP, DOOR_WIN_ALLOC, DOOR_WIN_FREE, DOOR_WIN_API_COUNT } DoorWinApi;
 enum { DOOR_PE_LAB_MAX_RELOCS = 16 };
 typedef struct { uint16_t offset, rva; } DoorPeLabReloc;
 typedef struct {

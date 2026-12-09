@@ -13,6 +13,15 @@ WriteFile:
     .globl GetCommandLineW
 GetCommandLineW:
     ud2
+    .globl GetProcessHeap
+GetProcessHeap:
+    ud2
+    .globl HeapAlloc
+HeapAlloc:
+    ud2
+    .globl HeapFree
+HeapFree:
+    ud2
 #else
     .globl win_probe
 win_probe:

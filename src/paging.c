@@ -230,7 +230,7 @@ static bool enable_nx(void) {
 enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
        DATA_FRAME = FRAME_COUNT,
        FRAME_CAPACITY = FRAME_COUNT + DOOR_PE_LAB_TEXT_PAGES +
-                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 1 };
+                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 2 };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -391,15 +391,21 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[], door_win_command_blob[];
+extern const unsigned char door_win_process_heap[], door_win_alloc[], door_win_free[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
+    PE_HEAP_SLOT = (DOOR_USER_PE_HEAP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1
 };
 _Static_assert(PE_GLUE_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
-               PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_STACK_SLOT - 1 &&
+               PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_HEAP_SLOT &&
+               PE_HEAP_SLOT < PE_STACK_SLOT - 1 &&
                PE_STACK_SLOT < TABLE_ENTRIES - 1,
                "PE sections, glue and stack must have distinct ranges");
+_Static_assert(DOOR_WIN_HEAP_BLOCK == (1u << DOOR_WIN_HEAP_BLOCK_SHIFT) &&
+               DOOR_WIN_HEAP_BLOCK * 16 == DOOR_PAGE_SIZE && (DOOR_WIN_HEAP_MASK + 1) == (1u << 15),
+               "lab heap must fit one page");
 
 /* The task page table is inactive until all validation and fixups complete. */
 static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
@@ -460,7 +466,10 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_EXIT] = door_win_exit_blob,
         [DOOR_WIN_STDOUT] = door_win_stdout_blob,
         [DOOR_WIN_WRITE] = door_win_write_blob,
-        [DOOR_WIN_COMMAND] = door_win_command_blob
+        [DOOR_WIN_COMMAND] = door_win_command_blob,
+        [DOOR_WIN_PROCESS_HEAP] = door_win_process_heap,
+        [DOOR_WIN_ALLOC] = door_win_alloc,
+        [DOOR_WIN_FREE] = door_win_free
     };
     if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
         !pe->rdata || pe->rdata_size > DOOR_PE_LAB_RDATA_PAGES * DOOR_PAGE_SIZE ||
@@ -499,7 +508,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     *code_slot = code;
     return map_pe_data(image, pool, pe, code) &&
            map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
-                        units * sizeof *line, units * sizeof *line, PAGE_NX, &first);
+                        units * sizeof *line, units * sizeof *line, PAGE_NX, &first) &&
+           map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
+                        PAGE_WRITE | PAGE_NX, &first);
 }
 
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */

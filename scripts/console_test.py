@@ -97,7 +97,8 @@ def exercise(client, transcript, fat, user_file):
             win_exit = command(b"runpe APPS/WINEXIT.EXE\r")
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
-        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW"):
+        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
+                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
@@ -308,7 +309,8 @@ def main():
                             ROOT / "apps/win_ro_fixture.S", "-o", ro_obj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
-                            "/export:GetCommandLineW",
+                            "/export:GetCommandLineW", "/export:GetProcessHeap",
+                            "/export:HeapAlloc", "/export:HeapFree",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -414,7 +416,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 UTF-16 command line, stdout, and sparse PE loading passed.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 heap allocation, zeroing, exhaustion, reuse, and process reset passed.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

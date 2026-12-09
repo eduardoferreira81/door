@@ -6,6 +6,9 @@ __declspec(dllimport) void *GetStdHandle(uint32 selector);
 __declspec(dllimport) int WriteFile(void *handle, const void *buffer, uint32 count,
                                     uint32 *written, void *overlapped);
 __declspec(dllimport) const unsigned short *GetCommandLineW(void);
+__declspec(dllimport) void *GetProcessHeap(void);
+__declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
+__declspec(dllimport) int HeapFree(void *, uint32, void *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -18,7 +21,36 @@ static volatile unsigned char *volatile relocated_tail = &zero_tail[8999];
 extern const unsigned char door_win_ro[9000];
 extern uint32 door_win_text_tail(void);
 
+static void check_heap(void) {
+    void *heap = GetProcessHeap();
+    if (!heap || heap != GetProcessHeap() || HeapAlloc(0, 0, 1) ||
+        HeapAlloc(heap, 4, 1) || HeapAlloc(heap, 0, ~0ULL))
+        ExitProcess(15);
+    volatile unsigned char *block = HeapAlloc(heap, 0, 256);
+    if (!block || ((unsigned long long)block & 15) || block[0] || block[255])
+        ExitProcess(16);
+    block[0] = 119;
+    block[255] = 77;
+    if (HeapFree(heap, 0, (void *)(block + 1)) || HeapFree(0, 0, (void *)block) ||
+        !HeapFree(heap, 0, (void *)block) || HeapFree(heap, 0, (void *)block))
+        ExitProcess(17);
+    volatile unsigned char *reused = HeapAlloc(heap, 8, 256);
+    if (reused != block || reused[0] || reused[255]) ExitProcess(18);
+    void *slots[14];
+    for (unsigned i = 0; i < 14; ++i) {
+        slots[i] = HeapAlloc(heap, 0, 1);
+        if (!slots[i] || slots[i] == (void *)reused) ExitProcess(19);
+        for (unsigned j = 0; j < i; ++j)
+            if (slots[i] == slots[j]) ExitProcess(20);
+    }
+    if (HeapAlloc(heap, 0, 0) || !HeapFree(heap, 0, slots[13]) ||
+        !(HeapAlloc(heap, 0, 1) == slots[13])) ExitProcess(21);
+    /* Leave objects alive; the next invocation must get a fresh heap. */
+    reused[255] = 99;
+}
+
 void win_print(void) {
+    check_heap();
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW()) ExitProcess(11);
     static const char prefix[] = "APPS\\WIN";
