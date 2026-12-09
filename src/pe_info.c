@@ -251,7 +251,9 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
         [DOOR_WIN_COMMAND] = {"GetCommandLineW", sizeof "GetCommandLineW"},
         [DOOR_WIN_PROCESS_HEAP] = {"GetProcessHeap", sizeof "GetProcessHeap"},
         [DOOR_WIN_ALLOC] = {"HeapAlloc", sizeof "HeapAlloc"},
-        [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"}
+        [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"},
+        [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
+        [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"}
     };
     const unsigned char *d = in_lab_data(data, size, rdata_rva, image->import_rva, 40);
     if (image->import_size != 40 || !d || le32(d + 4) || le32(d + 8))

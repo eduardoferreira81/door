@@ -9,6 +9,8 @@ __declspec(dllimport) const unsigned short *GetCommandLineW(void);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
+__declspec(dllimport) uint32 GetLastError(void);
+__declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -23,16 +25,19 @@ extern uint32 door_win_text_tail(void);
 
 static void check_heap(void) {
     void *heap = GetProcessHeap();
+    SetLastError(711);
     if (!heap || heap != GetProcessHeap() || HeapAlloc(0, 0, 1) ||
-        HeapAlloc(heap, 4, 1) || HeapAlloc(heap, 0, ~0ULL))
+        HeapAlloc(heap, 4, 1) || HeapAlloc(heap, 0, ~0ULL) || GetLastError() != 711)
         ExitProcess(15);
     volatile unsigned char *block = HeapAlloc(heap, 0, 256);
     if (!block || ((unsigned long long)block & 15) || block[0] || block[255])
         ExitProcess(16);
     block[0] = 119;
     block[255] = 77;
-    if (HeapFree(heap, 0, (void *)(block + 1)) || HeapFree(0, 0, (void *)block) ||
-        !HeapFree(heap, 0, (void *)block) || HeapFree(heap, 0, (void *)block))
+    if (HeapFree(heap, 0, (void *)(block + 1)) || GetLastError() != 87 ||
+        HeapFree(0, 0, (void *)block) || GetLastError() != 6 ||
+        !HeapFree(heap, 0, (void *)block) || GetLastError() != 6 ||
+        HeapFree(heap, 0, (void *)block) || GetLastError() != 87)
         ExitProcess(17);
     volatile unsigned char *reused = HeapAlloc(heap, 8, 256);
     if (reused != block || reused[0] || reused[255]) ExitProcess(18);
@@ -50,6 +55,7 @@ static void check_heap(void) {
 }
 
 void win_print(void) {
+    if (GetLastError()) ExitProcess(22);
     check_heap();
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW()) ExitProcess(11);
@@ -88,15 +94,16 @@ void win_print(void) {
     uint32 n = 9;
     void *const handle = GetStdHandle((uint32)-11);
     void *const unsupported = GetStdHandle((uint32)-12);
-    if (!handle || handle == (void *)-1 || unsupported != (void *)-1) ExitProcess(1);
-    if (WriteFile(unsupported, message, sizeof message - 1, &n, 0) || n)
+    if (!handle || handle == (void *)-1 || unsupported != (void *)-1 || GetLastError() != 87) ExitProcess(1);
+    if (WriteFile(unsupported, message, sizeof message - 1, &n, 0) || n || GetLastError() != 6)
         ExitProcess(2);
-    if (WriteFile(handle, message, sizeof message - 1, &n, &n) || n)
+    if (WriteFile(handle, message, sizeof message - 1, &n, &n) || n || GetLastError() != 87)
         ExitProcess(3);
     if (WriteFile(handle, bad, sizeof bad - 1, &n, 0) || n) ExitProcess(4);
+    SetLastError(712);
     if (!WriteFile(handle, message, sizeof message - 1, &n, 0) ||
-        n != sizeof message - 1) ExitProcess(5);
+        n != sizeof message - 1 || GetLastError() != 712) ExitProcess(5);
     /* 96 bytes cannot fit after the successful write. The buffer is not read. */
-    if (WriteFile(handle, message, 96, &n, 0) || n) ExitProcess(6);
+    if (WriteFile(handle, message, 96, &n, 0) || n || GetLastError() != 122) ExitProcess(6);
     ExitProcess(status);
 }

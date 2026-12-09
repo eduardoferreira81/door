@@ -22,6 +22,12 @@ HeapAlloc:
     .globl HeapFree
 HeapFree:
     ud2
+    .globl GetLastError
+GetLastError:
+    ud2
+    .globl SetLastError
+SetLastError:
+    ud2
 #else
     .globl win_probe
 win_probe:

@@ -651,6 +651,11 @@ door_win_exit_blob:
     movl $DOOR_USER_COOKIE, %eax
     int $DOOR_USER_EXIT_VECTOR
     ud2
+    .macro door_last_error value
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl $\value, (%r11)
+    .endm
+
     .globl door_win_stdout_blob
 door_win_stdout_blob:
     cmp $DOOR_WIN_STD_OUTPUT_HANDLE, %ecx
@@ -658,6 +663,7 @@ door_win_stdout_blob:
     movl $DOOR_WIN_LAB_STDOUT, %eax
     ret
 .Lbad_win_handle:
+    door_last_error DOOR_WIN_ERROR_PARAM
     movq $-1, %rax
     ret
 
@@ -668,7 +674,7 @@ door_win_write_blob:
     jz .Lbad_win_write
     movl $0, (%r9)
     cmpq $DOOR_WIN_LAB_STDOUT, %rcx
-    jne .Lbad_win_write
+    jne .Lbad_win_write_handle
     cmpq $0, 40(%rsp)
     jne .Lbad_win_write
     testq %rdx, %rdx
@@ -678,7 +684,7 @@ door_win_write_blob:
     testq %rax, %rax
     js .Lbad_win_write
     cmpl %eax, %r8d
-    ja .Lbad_win_write
+    ja .Lbad_win_write_buffer
     xorl %r10d, %r10d
 .Lscan_win_write:
     cmpl %r8d, %r10d
@@ -709,12 +715,22 @@ door_win_write_blob:
     movl $1, %eax
     jmp .Lreturn_win_write
 .Lshort_win_write:
+    door_last_error DOOR_WIN_ERROR_BUFFER
     xorl %eax, %eax
 .Lreturn_win_write:
     movl %r10d, (%r9)
     popq %rdi
     ret
 .Lbad_win_write:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+.Lbad_win_write_handle:
+    door_last_error DOOR_WIN_ERROR_HANDLE
+    xorl %eax, %eax
+    ret
+.Lbad_win_write_buffer:
+    door_last_error DOOR_WIN_ERROR_BUFFER
     xorl %eax, %eax
     ret
     .globl door_win_command_blob
@@ -762,23 +778,40 @@ door_win_alloc:
     .globl door_win_free
 door_win_free:
     cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
-    jne .Lbad_heap
+    jne .Lbad_free_handle
     testl %edx, %edx
-    jnz .Lbad_heap
+    jnz .Lbad_free
     movabsq $DOOR_USER_PE_HEAP, %r10
     leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
     subq %r11, %r8
     cmpq $(DOOR_WIN_HEAP_BLOCK * 15), %r8
-    jae .Lbad_heap
+    jae .Lbad_free
     testq $(DOOR_WIN_HEAP_BLOCK - 1), %r8
-    jnz .Lbad_heap
+    jnz .Lbad_free
     shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %r8
     btrl %r8d, (%r10)
-    setc %al
-    movzbl %al, %eax
+    jnc .Lbad_free
+    movl $1, %eax
     ret
+.Lbad_free_handle:
+    door_last_error DOOR_WIN_ERROR_HANDLE
+    xorl %eax, %eax
+    ret
+.Lbad_free:
+    door_last_error DOOR_WIN_ERROR_PARAM
 .Lbad_heap:
     xorl %eax, %eax
+    ret
+    .globl door_win_get_error
+door_win_get_error:
+    movabsq $DOOR_USER_PE_LASTERR, %r10
+    movl (%r10), %eax
+    ret
+
+    .globl door_win_set_error
+door_win_set_error:
+    movabsq $DOOR_USER_PE_LASTERR, %r10
+    movl %ecx, (%r10)
     ret
 door_win_exit_blob_end:
 #endif

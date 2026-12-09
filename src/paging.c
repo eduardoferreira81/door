@@ -392,6 +392,7 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[], door_win_command_blob[];
 extern const unsigned char door_win_process_heap[], door_win_alloc[], door_win_free[];
+extern const unsigned char door_win_get_error[], door_win_set_error[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -406,6 +407,9 @@ _Static_assert(PE_GLUE_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_
 _Static_assert(DOOR_WIN_HEAP_BLOCK == (1u << DOOR_WIN_HEAP_BLOCK_SHIFT) &&
                DOOR_WIN_HEAP_BLOCK * 16 == DOOR_PAGE_SIZE && (DOOR_WIN_HEAP_MASK + 1) == (1u << 15),
                "lab heap must fit one page");
+_Static_assert(DOOR_USER_PE_LASTERR >= DOOR_USER_PE_HEAP + sizeof(uint32_t) &&
+               DOOR_USER_PE_LASTERR + sizeof(uint32_t) <= DOOR_USER_PE_HEAP + DOOR_WIN_HEAP_BLOCK,
+               "last error must not overlap the heap bitmap or blocks");
 
 /* The task page table is inactive until all validation and fixups complete. */
 static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
@@ -469,7 +473,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_COMMAND] = door_win_command_blob,
         [DOOR_WIN_PROCESS_HEAP] = door_win_process_heap,
         [DOOR_WIN_ALLOC] = door_win_alloc,
-        [DOOR_WIN_FREE] = door_win_free
+        [DOOR_WIN_FREE] = door_win_free,
+        [DOOR_WIN_GET_ERROR] = door_win_get_error,
+        [DOOR_WIN_SET_ERROR] = door_win_set_error
     };
     if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
         !pe->rdata || pe->rdata_size > DOOR_PE_LAB_RDATA_PAGES * DOOR_PAGE_SIZE ||
