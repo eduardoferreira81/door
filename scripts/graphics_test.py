@@ -163,7 +163,11 @@ def check_desktop_pixels(home, system, restored):
         assert b.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
         assert a.getpixel((x+654, y+246)) == (0xe6, 0xd8, 0xff)
         assert b.getpixel((x+700, y+217)) == (0x3e, 0x34, 0x58)
-        print("Door desktop: overview, system, return, and real terminal input validated in QEMU.")
+        # Edge coverage is blended, not limited to solid/blank glyph blocks.
+        title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
+        assert (0xf3, 0xef, 0xff) in title and (0x30, 0x27, 0x45) in title
+        assert len(title) >= 12, title
+        print("Door desktop: antialiased typography, overview, system, return, and terminal validated in QEMU.")
 
 
 def main():

@@ -83,6 +83,8 @@ void door_frame_draw(const DoorFrame *f) {
 }
 
 #ifdef DOOR_VM_DESKTOP
+#include "desktop_labels.h"
+
 static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
                       unsigned h, unsigned r, uint32_t color) {
     for (unsigned row = 0; row < h; ++row) {
@@ -96,11 +98,34 @@ static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
     }
 }
 
-static void desk_text(const DoorFrame *f, unsigned x, unsigned y, unsigned scale,
-                      const char *text, uint32_t color) {
-    unsigned count = 0;
-    while (text[count]) ++count;  /* All callers pass layout-owned labels. */
-    label_at(f, x, y, scale, text, count, color);
+static uint32_t ink_over(uint32_t bg, uint32_t fg, unsigned alpha) {
+    uint32_t result = 0;
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        const unsigned b = (bg >> shift) & 255u, f = (fg >> shift) & 255u;
+        result |= ((b * (15 - alpha) + f * alpha + 7) / 15) << shift;
+    }
+    return result;
+}
+
+static void desk_text(const DoorFrame *f, unsigned x, unsigned y, const DeskLabel *label,
+                      uint32_t color) {
+    if (!label->width || !label->height || x > f->width || y > f->height ||
+        label->width > f->width - x || label->height > f->height - y) return;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    const uint32_t ink = pixel(f, color);
+    const unsigned area = label->width * label->height;
+    unsigned index = 0;
+    for (unsigned i = 0; i < label->length; ++i) {
+        const uint8_t run = label->runs[i];
+        const unsigned n = (run >> 4) + 1, alpha = run & 15u;
+        if (n > area - index) return;
+        if (!alpha) { index += n; continue; }
+        for (unsigned j = 0; j < n; ++j, ++index) {
+            const unsigned row = index / label->width, col = index % label->width;
+            volatile uint32_t *dot = video + (uint64_t)(y + row) * f->stride + x + col;
+            *dot = alpha == 15 ? ink : ink_over(*dot, ink, alpha);
+        }
+    }
 }
 
 /* A native framebuffer preview. Every input and repaint runs under Door,
@@ -119,16 +144,16 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
     round_box(f, x + 16, y + 13, 30, 30, 8, lilac);
     fill(f, (Rect){x+26, y+20, x+37, y+38}, 0x302454);
     fill(f, (Rect){x+28, y+22, x+35, y+38}, 0x8f76db);
-    desk_text(f, x + 58, y + 21, 2, "DOOR", light);
+    desk_text(f, x + 58, y + 21, &label_brand, light);
     round_box(f, x + 594, y + 15, 158, 26, 10, 0x303349);
     round_box(f, x + 606, y + 23, 10, 10, 4, 0x92e4c2);
-    desk_text(f, x + 625, y + 24, 1, "SESSAO DE TESTE", light);
+    desk_text(f, x + 625, y + 22, &label_session, light);
 
     round_box(f, x, y + 72, 164, 336, 18, 0x24233a);
-    desk_text(f, x + 16, y + 98, 1, "ESPACO DE TRABALHO", muted);
+    desk_text(f, x + 16, y + 98, &label_workspace, muted);
     round_box(f, x + 12, y + (page ? 159 : 116), 140, 36, 9, 0x514073);
-    desk_text(f, x + 21, y + 130, 1, "VISAO GERAL", page ? muted : light);
-    desk_text(f, x + 21, y + 173, 1, "SISTEMA", page ? light : muted);
+    desk_text(f, x + 21, y + 127, &label_overview, page ? muted : light);
+    desk_text(f, x + 21, y + 171, &label_system, page ? light : muted);
 
     round_box(f, x + 180, y + 72, 588, 336, 20, 0x302745);
     if (!page) {
@@ -140,31 +165,30 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
                       238 - i * 27, 24 - i * 3, color);
         }
         round_box(f, x + 650, y + 242, 9, 9, 4, 0xe6d8ff);
-        desk_text(f, x + 213, y + 126, 1, "SEU ESPACO", lilac);
-        desk_text(f, x + 209, y + 164, 7, "DOOR", light);
-        desk_text(f, x + 213, y + 239, 2, "UM SISTEMA PROPRIO", light);
-        desk_text(f, x + 213, y + 275, 1, "ABRA O TERMINAL COM T", muted);
+        desk_text(f, x + 213, y + 126, &label_eyebrow, lilac);
+        desk_text(f, x + 209, y + 164, &label_title, light);
+        desk_text(f, x + 213, y + 235, &label_tagline, light);
+        desk_text(f, x + 213, y + 275, &label_hint, muted);
     } else {
-        desk_text(f, x + 213, y + 123, 4, "SISTEMA", light);
+        desk_text(f, x + 213, y + 122, &label_page_system, light);
         round_box(f, x + 213, y + 177, 522, 63, 12, 0x3e3458);
-        desk_text(f, x + 229, y + 191, 1, "KERNEL", lilac);
-        desk_text(f, x + 229, y + 210, 2, "DOOR NATIVO", light);
+        desk_text(f, x + 229, y + 191, &label_kernel, lilac);
+        desk_text(f, x + 229, y + 209, &label_native, light);
         round_box(f, x + 213, y + 253, 522, 63, 12, 0x3e3458);
-        desk_text(f, x + 229, y + 267, 1, "AMBIENTE", lilac);
-        desk_text(f, x + 229, y + 286, 2, "MAQUINA VIRTUAL", light);
+        desk_text(f, x + 229, y + 267, &label_environment, lilac);
+        desk_text(f, x + 229, y + 284, &label_virtual, light);
     }
 
     round_box(f, x, y + 426, 768, 46, 15, 0x24233a);
     round_box(f, x + 15, y + 436, 24, 26, 7, 0x3b3259);
     round_box(f, x + 194, y + 436, 24, 26, 7, 0x3b3259);
     round_box(f, x + 360, y + 436, 24, 26, 7, 0x3b3259);
-    /* Key labels avoid numbers here: the small display font is letter-only. */
-    desk_text(f, x + 24, y + 445, 1, "I", light);
-    desk_text(f, x + 202, y + 445, 1, "S", light);
-    desk_text(f, x + 368, y + 445, 1, "T", light);
-    desk_text(f, x + 50, y + 445, 1, "VISAO GERAL", muted);
-    desk_text(f, x + 229, y + 445, 1, "SISTEMA", muted);
-    desk_text(f, x + 395, y + 445, 1, "TERMINAL", muted);
+    desk_text(f, x + 24, y + 443, &label_key_i, light);
+    desk_text(f, x + 202, y + 443, &label_key_s, light);
+    desk_text(f, x + 368, y + 443, &label_key_t, light);
+    desk_text(f, x + 50, y + 442, &label_overview, muted);
+    desk_text(f, x + 229, y + 443, &label_system, muted);
+    desk_text(f, x + 395, y + 442, &label_terminal, muted);
     __asm__ volatile("sfence" ::: "memory");
     return true;
 }
