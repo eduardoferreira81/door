@@ -627,3 +627,16 @@ door_preempt_spin_end:
 10:
     ud2
 door_preempt_blob_end:
+
+#ifdef DOOR_VM_USER_FILE
+    .globl door_win_exit_blob
+    .globl door_win_exit_blob_end
+door_win_exit_blob:
+    /* Win64 ECX supplies the status; ExitProcess never returns to the caller. */
+    movl %ecx, %edi
+    movabsq $DOOR_USER_STACK_TOP, %rsp
+    movl $DOOR_USER_COOKIE, %eax
+    int $DOOR_USER_EXIT_VECTOR
+    ud2
+door_win_exit_blob_end:
+#endif

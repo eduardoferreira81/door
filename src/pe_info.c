@@ -199,38 +199,108 @@ DoorPeStatus door_pe_imports(const unsigned char *b, size_t n, uint32_t file,
     return st;
 }
 
+static bool exact_bytes(const unsigned char *data, const char *expected,
+                        size_t n, bool fold_ascii) {
+    for (size_t i = 0; i < n; ++i) {
+        unsigned a = data[i], b = (unsigned char)expected[i];
+        if (fold_ascii && a >= 'A' && a <= 'Z') a += 'a' - 'A';
+        if (a != b) return false;
+    }
+    return true;
+}
+
+enum { LAB_TEXT_RVA = DOOR_PE_LAB_STRIDE, LAB_DATA_RVA = 2 * DOOR_PE_LAB_STRIDE };
+
+static const unsigned char *in_lab_data(const unsigned char *data, uint32_t size,
+                                         uint32_t rva, uint32_t count) {
+    return rva >= LAB_DATA_RVA && fits(rva - LAB_DATA_RVA, count, size) ?
+        data + (rva - LAB_DATA_RVA) : NULL;
+}
+
+/* Only a single unbound name import, as documented in the PE/COFF format.
+ * The loader gets a data-page offset, never a pointer supplied by the file. */
+static bool lab_exit_import(const unsigned char *data, uint32_t size,
+                            const DoorPeInfo *image, uint32_t iat_dir,
+                            uint32_t iat_size, size_t *out) {
+    static const char dll[] = "kernel32.dll", sym[] = "ExitProcess";
+    const unsigned char *d = in_lab_data(data, size, image->import_rva, 40);
+    if (image->import_size != 40 || !d || le32(d + 4) || le32(d + 8))
+        return false;
+    for (unsigned i = 20; i < 40; ++i) if (d[i]) return false;
+    const uint32_t lookup = le32(d), dll_rva = le32(d + 12), iat = le32(d + 16);
+    if ((iat | lookup) & 7u) return false;
+    if (iat_size && (iat_dir != iat || iat_size != 16)) return false;
+    const unsigned char *name = in_lab_data(data, size, dll_rva, sizeof dll);
+    const unsigned char *ilt = in_lab_data(data, size, lookup, 16);
+    const unsigned char *slots = in_lab_data(data, size, iat, 16);
+    if (!name || !ilt || !slots || ilt == slots || !exact_bytes(name, dll, sizeof dll, true))
+        return false;
+    const uint32_t sym_rva = le32(ilt);
+    if (le32(ilt + 4) || le32(ilt + 8) || le32(ilt + 12) ||
+        !exact_bytes(slots, (const char *)ilt, 16, false))
+        return false;
+    const unsigned char *hint = in_lab_data(data, size, sym_rva, 2 + sizeof sym);
+    if (!hint || !exact_bytes(hint + 2, sym, sizeof sym, false)) return false;
+    if ((slots < d + 40 && d < slots + 16) ||
+        (slots < ilt + 16 && ilt < slots + 16) ||
+        (slots < name + sizeof dll && name < slots + 16) ||
+        (slots < hint + 2 + sizeof sym && hint < slots + 16))
+        return false;
+    *out = iat - LAB_DATA_RVA;
+    return true;
+}
+
 DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
     if (!lab || n > DOOR_PE_PREFIX) return DOOR_PE_FORMAT;
     DoorPeInfo info;
     const DoorPeStatus st = door_pe_info(b, n, (uint32_t)n, &info);
     if (st != DOOR_PE_OK) return st;
 
-    enum { LAB_RVA = 65536u };
     const unsigned char *coff = b + le32(b + 60);
     const unsigned char *opt = coff + 24, *sec = b + info.section_table;
-    if (info.sections != 1 || info.subsystem != 3 ||
-        info.image_base != DOOR_USER_TEXT - LAB_RVA ||
-        info.image_size != 2 * LAB_RVA ||
-        le32(opt + 32) != LAB_RVA || (le16(coff + 22) & 0x2000))
+    const bool win = info.sections == 2;
+    if ((!win && info.sections != 1) || info.subsystem != 3 ||
+        info.image_base != DOOR_USER_TEXT - LAB_TEXT_RVA ||
+        info.image_size != (win ? 3u : 2u) * LAB_TEXT_RVA ||
+        le32(opt + 32) != LAB_TEXT_RVA || (le16(coff + 22) & 0x2000))
         return DOOR_PE_FORMAT;
 
-    /* No imports, TLS, relocations, or any other loader-managed facilities. */
     const uint32_t directories = le32(opt + 108);
-    for (uint32_t i = 0; i < directories; ++i)
+    for (uint32_t i = 0; i < directories; ++i) {
+        if (win && (i == 1 || i == 12)) continue;
         if (le32(opt + 112 + i*8) || le32(opt + 116 + i*8))
             return DOOR_PE_FORMAT;
+    }
 
-    static const unsigned char text_name[8] = {'.','t','e','x','t',0,0,0};
-    for (unsigned i = 0; i < sizeof text_name; ++i)
-        if (sec[i] != text_name[i]) return DOOR_PE_FORMAT;
     const uint32_t bytes = le32(sec + 8), raw = le32(sec + 16), off = le32(sec + 20);
-    const uint32_t characteristics = le32(sec + 36);
-    if (le32(sec + 12) != LAB_RVA || (characteristics & UINT32_C(0xe0000000)) != UINT32_C(0x60000000) ||
-        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < LAB_RVA ||
-        info.entry_rva - LAB_RVA >= bytes || !fits(off, bytes, (uint32_t)n))
+    if (!exact_bytes(sec, ".text\0\0", 8, false) ||
+        le32(sec + 12) != LAB_TEXT_RVA ||
+        (le32(sec + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x60000000) ||
+        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < LAB_TEXT_RVA ||
+        info.entry_rva - LAB_TEXT_RVA >= bytes || !fits(off, bytes, (uint32_t)n))
         return DOOR_PE_FORMAT;
-    lab->code = b + off;
-    lab->size = bytes;
-    lab->entry = info.entry_rva - LAB_RVA;
+
+    DoorPeLab result;
+    result.code = b + off;
+    result.size = bytes;
+    result.entry = info.entry_rva - LAB_TEXT_RVA;
+    result.rdata = NULL;
+    result.rdata_size = result.iat_offset = 0;
+    if (win) {
+        const unsigned char *r = sec + 40;
+        const uint32_t len = le32(r + 8), roff = le32(r + 20), rraw = le32(r + 16);
+        uint32_t iat_size, iat_rva;
+        if (!exact_bytes(r, ".rdata\0", 8, false) ||
+            le32(r + 12) != LAB_DATA_RVA ||
+            (le32(r + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
+            !len || len > 4096 || len > rraw || !fits(roff, len, (uint32_t)n) ||
+            (off < roff + rraw && roff < off + raw) ||
+            !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva) ||
+            !lab_exit_import(b + roff, len, &info, iat_rva, iat_size, &result.iat_offset))
+            return DOOR_PE_FORMAT;
+        result.rdata = b + roff;
+        result.rdata_size = len;
+    }
+    *lab = result;
     return DOOR_PE_OK;
 }

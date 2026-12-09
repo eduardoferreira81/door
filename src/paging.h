@@ -18,12 +18,13 @@ bool door_scheduler_selftest(PagePool *pool);
 bool door_preemption_selftest(PagePool *pool);
 #ifdef DOOR_VM_USER_FILE
 #include "user_file.h"
+#include "pe_info.h"
 #include "user_layout.h"
 typedef struct {
     size_t count;
     uint32_t exit_status;
     char text[DOOR_APP_OUTPUT_MAX];
 } DoorAppOutput;
-unsigned door_run_user_file(PagePool *, const DoorApp *, DoorAppOutput *);
+unsigned door_run_user_file(PagePool *, const DoorApp *, const DoorPeLab *, DoorAppOutput *);
 #endif
 #endif

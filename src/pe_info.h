@@ -23,9 +23,9 @@ typedef void (*DoorPeImportVisit)(void *, const char *dll, const char *name,
 DoorPeStatus door_pe_imports(const unsigned char *, size_t prefix_size, uint32_t file_size,
                               DoorPeImportVisit, void *, unsigned *count);
 typedef struct {
-    const unsigned char *code;
-    size_t size, entry;
+    const unsigned char *code, *rdata;
+    size_t size, entry, rdata_size, iat_offset;
 } DoorPeLab;
-/* Fixed-address, one RX section, no directories: deliberate VM fixture subset. */
+/* Fixed-address lab subset: RX code and optional RO data importing only ExitProcess. */
 DoorPeStatus door_pe_lab(const unsigned char *, size_t, DoorPeLab *);
 #endif

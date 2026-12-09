@@ -153,6 +153,7 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
     static unsigned char bytes[DOOR_APP_MAX_FILE];
     DoorFat16 fs;
     DoorApp app;
+    DoorPeLab program;
     size_t size;
     const DoorFatStatus mounted = door_fat_mount(&fs, fat_sector, info->pool);
     const DoorFatStatus loaded = mounted == DOOR_FAT_OK ?
@@ -160,7 +161,6 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
     if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
     if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
     if (pe_format) {
-        DoorPeLab program;
         if (door_pe_lab(bytes, size, &program) != DOOR_PE_OK) {
             write("PE fora do subconjunto de laboratorio.\r\n");
             return;
@@ -175,7 +175,7 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         return;
     }
     DoorAppOutput output;
-    switch (door_run_user_file(info->pool, &app, &output)) {
+    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, &output)) {
     case DOOR_PROBE_OK:
         for (size_t i = 0; i < output.count; ++i) {
             if (output.text[i] == '\n') write("\r\n");

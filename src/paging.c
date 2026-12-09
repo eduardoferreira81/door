@@ -387,13 +387,40 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
     return true;
 }
 
+extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
+enum { PE_RDATA_SLOT = (DOOR_USER_PE_RDATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE };
+_Static_assert(PE_RDATA_SLOT > 3 && PE_RDATA_SLOT < TABLE_ENTRIES, "PE data slot");
+
+static bool bind_pe_exit(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
+    const size_t len = (uintptr_t)door_win_exit_blob_end - (uintptr_t)door_win_exit_blob;
+    if (!pe->rdata || pe->rdata_size > DOOR_PAGE_SIZE ||
+        pe->iat_offset > pe->rdata_size || 8 > pe->rdata_size - pe->iat_offset ||
+        pe->size >= DOOR_PAGE_SIZE || !len || len > DOOR_PAGE_SIZE - pe->size)
+        return false;
+    const uintptr_t phys = pool_alloc(pool);
+    if (!phys) return false;
+    image->frames[DATA_FRAME] = (volatile uint64_t *)phys;
+    ++image->allocated;
+    volatile unsigned char *bytes = (volatile unsigned char *)phys;
+    for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
+        bytes[i] = i < pe->rdata_size ? pe->rdata[i] : 0;
+    volatile unsigned char *text = (volatile unsigned char *)image->frames[TEXT];
+    for (size_t i = 0; i < len; ++i) text[pe->size + i] = door_win_exit_blob[i];
+    const uint64_t target = DOOR_USER_TEXT + pe->size;
+    for (unsigned i = 0; i < 8; ++i)
+        bytes[pe->iat_offset + i] = (unsigned char)(target >> (8 * i));
+    image->frames[TABLE][PE_RDATA_SLOT] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
+    return true;
+}
+
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */
 volatile uint8_t door_app_output_active;
 volatile uint32_t door_app_output_count;
 volatile uint32_t door_app_exit_status;
 volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
 
-unsigned door_run_user_file(PagePool *pool, const DoorApp *app, DoorAppOutput *output) {
+unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab *pe,
+                            DoorAppOutput *output) {
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
     output->exit_status = 0;
@@ -405,7 +432,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, DoorAppOutput *o
     unsigned result = DOOR_PROBE_FAILED;
     const uint64_t root = read_cr3(), before = pool->used;
     if (prepare_task_image(&image, pool, root, app->code, app->code + app->size) &&
-        map_app_data(&image, pool, app)) {
+        (pe && pe->rdata ? bind_pe_exit(&image, pool, pe) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         context.rip += app->entry;
         context.rflags |= USER_IF;

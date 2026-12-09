@@ -91,6 +91,14 @@ def exercise(client, transcript, fat, user_file):
             pe_app = command(b"runpe APPS/DOORPE.EXE\r")
             assert b"PE DE TESTE NO DOOR\r\n" in pe_app, pe_app
             assert b"Codigo de saida: 73\r\n" in pe_app, pe_app
+        listing = command(b"peimports APPS/WINEXIT.EXE\r")
+        assert b"KERNEL32.dll!ExitProcess" in listing, listing
+        for _ in range(2):
+            win_exit = command(b"runpe APPS/WINEXIT.EXE\r")
+            assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT"):
+            result = command(b"runpe APPS/" + invalid + b".EXE\r")
+            assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
         return
     if fat:
@@ -240,13 +248,47 @@ def main():
             writable_pe[pe + 24 + opt_size + 39] |= 0x80  # Mark .text writable.
             text.write_bytes(writable_pe)
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADWX.EXE"], check=True)
+            work = Path(directory)
+            source = ROOT / "apps/win_exit_fixture.S"
+            provider, library = work / "win-provider.obj", work / "kernel32.lib"
+            imported, win = work / "win-exit.obj", work / "win-exit.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc",
+                            "-DDOOR_WIN_IMPORT_PROVIDER", "-c", source, "-o", provider], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
+                            "/export:ExitProcess", f"/out:{work / 'KERNEL32.dll'}",
+                            f"/implib:{library}", provider], check=True)
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc",
+                            "-c", source, "-o", imported], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_probe",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f7fffff0000",
+                            "/align:65536", "/filealign:512", f"/out:{win}", imported, library],
+                           check=True)
+            subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
+            image = win.read_bytes()
+            changed = image.replace(b"ExitProcess\x00", b"StopProcess\x00", 1)
+            assert changed != image
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADAPI.EXE"], check=True)
+            win_pe = int.from_bytes(image[60:64], "little")
+            opt = win_pe + 24
+            iat_dir = opt + 112 + 12 * 8
+            changed = bytearray(image)
+            changed[iat_dir:iat_dir + 8] = bytes.fromhex("0000010010000000")
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADIAT.EXE"], check=True)
+            sections = opt + int.from_bytes(image[win_pe + 20:win_pe + 22], "little")
+            changed = bytearray(image)
+            assert changed[sections + 40:sections + 46] == b".rdata"
+            changed[sections + 40 + 39] |= 0x80
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADRDAT.EXE"], check=True)
             text.write_bytes(b"DOORAPP1")
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BAD.APP"], check=True)
         before = hashlib.sha256(disk.read_bytes()).digest()
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896.")
     else:
         print("Console, read-only FAT16 and PE32+ named and ordinal imports passed.")
 
