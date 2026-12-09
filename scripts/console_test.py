@@ -101,6 +101,12 @@ def exercise(client, transcript, fat, user_file):
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
                        b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
+        check = command(b"pecheck APPS/WINPRINT.EXE\r")
+        assert b"Nomes reconhecidos no laboratorio: 9\r\nAusentes: 0\r\n" in check
+        assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
+        bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
+        assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
+        assert b"Nomes reconhecidos no laboratorio: 0\r\nAusentes: 1\r\n" in bad_api
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
         assert b"PE excede o limite do laboratorio." in command(b"runpe APPS/HUGE.EXE\r")
@@ -149,6 +155,14 @@ def exercise(client, transcript, fat, user_file):
             assert b"doortest.dll!#7\r\n" in imports, imports
             assert b"importacoes pe: 2\r\n" in imports, imports
         assert b"Importacoes PE invalidas" in command(b"peimports PASTA/BAD.EXE\r")
+        check = command(b"pecheck PASTA/MANY.EXE\r", timeout=15).lower()
+        assert b"ausente: doortest.dll!#1\r\n" in check
+        assert check.count(b"ausente: ") == 8 and b"ausente: doortest.dll!#9\r\n" not in check
+        assert b"importacoes pe: 147\r\nnomes reconhecidos no laboratorio: 0\r\nausentes: 147\r\n" in check
+        assert b"linhas adicionais nao exibidas: 139\r\n" in check
+        clipped = command(b"peimports PASTA/MANY.EXE\r", timeout=15).lower()
+        assert b"doortest.dll!#64\r\n" in clipped and b"doortest.dll!#65\r\n" not in clipped
+        assert b"importacoes pe: 147\r\nlinhas adicionais nao exibidas: 83\r\n" in clipped
         return
     assert b"Comandos: help info mem" in command(b"helpx\x08\r\n")
     assert b"Door x86-64 | kernel proprio | boot UEFI" in command(b"info\n")
@@ -274,6 +288,32 @@ def main():
             far.extend(payload)
             text.write_bytes(far)
             subprocess.run(["mcopy", "-i", disk, text, "::PASTA/FARIMP.EXE"], check=True)
+            # Large import-only test, without copying an official Windows binary.
+            # Reuse the valid descriptor and DLL name; put the new ILT and IAT
+            # after the original raw extent, in the same read-only section.
+            many = bytearray(far)
+            rva = int.from_bytes(many[section + 12:section + 16], "little")
+            opt = hdr + 24
+            imp_rva = int.from_bytes(many[opt + 120:opt + 124], "little")
+            desc = offset + imp_rva - rva
+            thunks = b"".join(((1 << 63) | k).to_bytes(8, "little") for k in range(1, 148))
+            thunks += bytes(8)
+            used = length + 2 * len(thunks)
+            alignment = int.from_bytes(many[opt + 36:opt + 40], "little")
+            raw = (used + alignment - 1) // alignment * alignment
+            assert rva % 4096 == 0 and raw <= 4096 and offset + length == len(many)
+            assert int.from_bytes(many[opt + 56:opt + 60], "little") == rva + 4096
+            lookup, iat = rva + length, rva + length + len(thunks)
+            many[desc:desc+4] = lookup.to_bytes(4, "little")
+            many[desc+16:desc+20] = iat.to_bytes(4, "little")
+            iat_dir = opt + 112 + 12 * 8
+            many[iat_dir:iat_dir+4] = iat.to_bytes(4, "little")
+            many[iat_dir+4:iat_dir+8] = len(thunks).to_bytes(4, "little")
+            many[section+8:section+12] = used.to_bytes(4, "little")
+            many[section+16:section+20] = raw.to_bytes(4, "little")
+            many.extend(thunks + thunks + bytes(raw - used))
+            text.write_bytes(many)
+            subprocess.run(["mcopy", "-i", disk, text, "::PASTA/MANY.EXE"], check=True)
             assert exe.stat().st_size > 4096
             subprocess.run(["mcopy", "-i", disk, exe, "::PASTA/PROBE.EXE"], check=True)
             text.write_bytes(exe.read_bytes()[:96])
@@ -458,7 +498,7 @@ def main():
     if user_file:
         print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, and cleaned up repeated runs.")
     else:
-        print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
+        print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 
 
 if __name__ == "__main__":

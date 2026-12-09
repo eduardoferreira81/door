@@ -34,6 +34,12 @@ static DoorPeStatus fetch(void *ctx, uint32_t offset, unsigned char *out, size_t
 }
 
 int main(void) {
+    assert(door_pe_win_api_known("KERNEL32.DLL", "ExitProcess"));
+    assert(door_pe_win_api_known("kernel32.dll", "SetLastError"));
+    assert(!door_pe_win_api_known("kernel32.dll", "exitprocess"));
+    assert(!door_pe_win_api_known("kernel32.dll", "ExitProcessExtra"));
+    assert(!door_pe_win_api_known("OTHER.DLL", "ExitProcess"));
+    assert(!door_pe_win_api_known("kernel32.dll", NULL));
     unsigned char bytes[512] = {'M', 'Z'};
     unsigned char *const h = bytes + 128, *const opt = h + 24, *const s = opt + 240;
     put32(bytes + 60, 128);

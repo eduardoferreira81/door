@@ -250,8 +250,25 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
 }
 #endif
 
+typedef enum { PE_HEADER, PE_IMPORTS, PE_CHECK } PeCommand;
+enum { PE_LIST_ROWS = 64, PE_CHECK_ROWS = 8 };
+
+typedef struct {
+    void (*write)(const char *);
+    unsigned displayed, known, missing;
+    bool check;
+} PeOutput;
+
 static void print_import(void *ctx, const char *dll, const char *symbol, uint16_t ordinal) {
-    void (*write)(const char *) = ((const PciOutput *)ctx)->write;
+    PeOutput *out = ctx;
+    void (*write)(const char *) = out->write;
+    if (out->check) {
+        if (door_pe_win_api_known(dll, symbol)) { ++out->known; return; }
+        ++out->missing;
+        if (out->displayed == PE_CHECK_ROWS) return;
+        write("Ausente: ");
+    } else if (out->displayed == PE_LIST_ROWS) return;
+    ++out->displayed;
     write(dll);
     write("!");
     if (symbol) write(symbol);
@@ -263,7 +280,7 @@ static void print_import(void *ctx, const char *dll, const char *symbol, uint16_
 }
 
 static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
-                       const char *path, bool imports) {
+                       const char *path, PeCommand mode) {
     static DoorPeImportList list;
     size_t copied;
     DoorFat16 volume;
@@ -274,16 +291,31 @@ static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
     if (opened == DOOR_FAT_MISSING) { write("Arquivo PE nao encontrado.\r\n"); return; }
     if (opened != DOOR_FAT_OK) { write("Falha na leitura do arquivo PE.\r\n"); return; }
     const uint32_t bytes = pe_file.size;
-    if (imports) {
+    if (mode != PE_HEADER) {
         unsigned count;
-        PciOutput output = {write};
+        PeOutput output = {write, 0, 0, 0, mode == PE_CHECK};
         switch (door_pe_imports_at(pe_header, copied, bytes, pe_fat_read, &pe_file, &list,
                                     print_import, &output, &count)) {
-        case DOOR_PE_OK:
+        case DOOR_PE_OK: {
             write("Importacoes PE: ");
             decimal(write, count);
             write("\r\n");
+            if (output.check) {
+                write("Nomes reconhecidos no laboratorio: ");
+                decimal(write, output.known);
+                write("\r\nAusentes: ");
+                decimal(write, output.missing);
+                write("\r\n");
+            }
+            const unsigned eligible = output.check ? output.missing : count;
+            if (eligible > output.displayed) {
+                write("Linhas adicionais nao exibidas: ");
+                decimal(write, eligible - output.displayed);
+                write("\r\n");
+            }
+            if (output.check) write("Inspecao estatica; nao confirma que o PE pode executar.\r\n");
             break;
+        }
         case DOOR_PE_PREFIX_SHORT:
             write("Cabecalhos PE excedem o prefixo de 4096 bytes.\r\n");
             break;
@@ -329,7 +361,7 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo> peimports <arquivo>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
@@ -364,13 +396,18 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
         write("Uso: peinfo <arquivo PE no FAT16>\r\n");
     } else if (line[0] == 'p' && line[1] == 'e' && line[2] == 'i' && line[3] == 'n' &&
                line[4] == 'f' && line[5] == 'o' && line[6] == ' ') {
-        pe_command(info, write, line + 7, false);
+        pe_command(info, write, line + 7, PE_HEADER);
     } else if (equal(line, "peimports")) {
         write("Uso: peimports <arquivo PE no FAT16>\r\n");
     } else if (line[0] == 'p' && line[1] == 'e' && line[2] == 'i' && line[3] == 'm' &&
                line[4] == 'p' && line[5] == 'o' && line[6] == 'r' && line[7] == 't' &&
                line[8] == 's' && line[9] == ' ') {
-        pe_command(info, write, line + 10, true);
+        pe_command(info, write, line + 10, PE_IMPORTS);
+    } else if (equal(line, "pecheck")) {
+        write("Uso: pecheck <arquivo PE no FAT16>\r\n");
+    } else if (line[0] == 'p' && line[1] == 'e' && line[2] == 'c' && line[3] == 'h' &&
+               line[4] == 'e' && line[5] == 'c' && line[6] == 'k' && line[7] == ' ') {
+        pe_command(info, write, line + 8, PE_CHECK);
     } else if (equal(line, "diskls")) {
         fat_command(info, write, NULL, false);
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&

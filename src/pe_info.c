@@ -246,23 +246,40 @@ static bool overlaps(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
     return a <= b ? b - a < an : a - b < bn;
 }
 
+static const char win_dll[] = "kernel32.dll";
+static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_COUNT] = {
+    [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
+    [DOOR_WIN_STDOUT] = {"GetStdHandle", sizeof "GetStdHandle"},
+    [DOOR_WIN_WRITE] = {"WriteFile", sizeof "WriteFile"},
+    [DOOR_WIN_COMMAND] = {"GetCommandLineW", sizeof "GetCommandLineW"},
+    [DOOR_WIN_PROCESS_HEAP] = {"GetProcessHeap", sizeof "GetProcessHeap"},
+    [DOOR_WIN_ALLOC] = {"HeapAlloc", sizeof "HeapAlloc"},
+    [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"},
+    [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
+    [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"}
+};
+
+static bool same_name(const char *a, const char *b, bool fold_ascii) {
+    while (*a && *b) {
+        if (!exact_bytes((const unsigned char *)a, b, 1, fold_ascii)) return false;
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
+bool door_pe_win_api_known(const char *dll, const char *name) {
+    if (!dll || !name || !same_name(dll, win_dll, true)) return false;
+    for (unsigned i = 0; i < DOOR_WIN_API_COUNT; ++i)
+        if (same_name(name, win_names[i].name, false)) return true;
+    return false;
+}
+
 /* Validate one unbound KERNEL32 descriptor with small bounded disk reads.
  * Only offsets and allowlisted IDs survive into the image binder. */
 static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
                         uint32_t iat_size, DoorPeLab *out) {
-    static const char dll[] = "kernel32.dll";
-    static const struct { const char *name; size_t bytes; } names[DOOR_WIN_API_COUNT] = {
-        [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
-        [DOOR_WIN_STDOUT] = {"GetStdHandle", sizeof "GetStdHandle"},
-        [DOOR_WIN_WRITE] = {"WriteFile", sizeof "WriteFile"},
-        [DOOR_WIN_COMMAND] = {"GetCommandLineW", sizeof "GetCommandLineW"},
-        [DOOR_WIN_PROCESS_HEAP] = {"GetProcessHeap", sizeof "GetProcessHeap"},
-        [DOOR_WIN_ALLOC] = {"HeapAlloc", sizeof "HeapAlloc"},
-        [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"},
-        [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
-        [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"}
-    };
-    unsigned char desc[40], dll_name[sizeof dll];
+    unsigned char desc[40], dll_name[sizeof win_dll];
     if (image->import_size != sizeof desc ||
         !lab_ro_read(ro, image->import_rva, desc, sizeof desc) ||
         le32(desc + 4) || le32(desc + 8)) return false;
@@ -270,7 +287,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
     const uint32_t lookup = le32(desc), dll_rva = le32(desc + 12), iat = le32(desc + 16);
     if ((iat | lookup) & 7u) return false;
     if (!lab_ro_read(ro, dll_rva, dll_name, sizeof dll_name) ||
-        !exact_bytes(dll_name, dll, sizeof dll, true)) return false;
+        !exact_bytes(dll_name, win_dll, sizeof win_dll, true)) return false;
 
     uint32_t hints[DOOR_WIN_API_COUNT];
     unsigned seen = 0;
@@ -291,10 +308,10 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
                 (iat_size && (iat_dir != iat || iat_size != bytes)) ||
                 overlaps(iat, bytes, image->import_rva, sizeof desc) ||
                 overlaps(iat, bytes, lookup, bytes) ||
-                overlaps(iat, bytes, dll_rva, sizeof dll))
+                overlaps(iat, bytes, dll_rva, sizeof win_dll))
                 return false;
             for (unsigned j = 0; j < i; ++j)
-                if (overlaps(iat, bytes, hints[j], 2 + names[out->imports[j]].bytes))
+                if (overlaps(iat, bytes, hints[j], 2 + win_names[out->imports[j]].bytes))
                     return false;
             out->iat_offset = iat - ro->rva;
             out->import_count = i;
@@ -308,8 +325,8 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         if (!lab_ro_read(ro, symbol, hint, available)) return false;
         unsigned id = 0;
         for (; id < DOOR_WIN_API_COUNT; ++id)
-            if (2 + names[id].bytes <= available &&
-                exact_bytes(hint + 2, names[id].name, names[id].bytes, false)) break;
+            if (2 + win_names[id].bytes <= available &&
+                exact_bytes(hint + 2, win_names[id].name, win_names[id].bytes, false)) break;
         if (id == DOOR_WIN_API_COUNT || (seen & (1u << id))) return false;
         hints[i] = symbol;
         out->imports[i] = (DoorWinApi)id;

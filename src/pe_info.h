@@ -1,6 +1,7 @@
 #ifndef DOOR_PE_INFO_H
 #define DOOR_PE_INFO_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "user_layout.h"
@@ -26,7 +27,7 @@ typedef DoorPeStatus (*DoorPeReadAt)(void *, uint32_t offset, unsigned char *, s
 #define DOOR_PE_MAX_DLLS 16
 #endif
 #ifndef DOOR_PE_MAX_SYMBOLS
-#define DOOR_PE_MAX_SYMBOLS 64
+#define DOOR_PE_MAX_SYMBOLS 192
 #endif
 typedef struct { char name[64]; uint16_t ordinal; unsigned dll; } DoorPeImported;
 typedef struct {
@@ -41,6 +42,8 @@ DoorPeStatus door_pe_imports_at(const unsigned char *header, size_t header_size,
 typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
                DOOR_WIN_PROCESS_HEAP, DOOR_WIN_ALLOC, DOOR_WIN_FREE,
                DOOR_WIN_GET_ERROR, DOOR_WIN_SET_ERROR, DOOR_WIN_API_COUNT } DoorWinApi;
+/* Registry check only; does not imply the image can be loaded. */
+bool door_pe_win_api_known(const char *dll, const char *name);
 enum { DOOR_PE_LAB_MAX_RELOCS = 16 };
 typedef struct { uint16_t offset; uint32_t rva; } DoorPeLabReloc;
 typedef struct {
