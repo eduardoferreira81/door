@@ -229,7 +229,7 @@ static bool enable_nx(void) {
 
 enum { TASK_LEAF_LIMIT = 6, ROOT = 0, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
        DATA_FRAME = FRAME_COUNT,
-       FRAME_CAPACITY = FRAME_COUNT + 1 + DOOR_PE_LAB_RDATA_PAGES + 2 + TASK_LEAF_LIMIT - 1 };
+       FRAME_CAPACITY = FRAME_COUNT + 1 + 2 + TASK_LEAF_LIMIT - 1 };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
