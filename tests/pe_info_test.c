@@ -19,6 +19,20 @@ static void visit(void *ctx, const char *dll, const char *name, uint16_t ordinal
     ++*calls;
 }
 
+typedef struct {
+    const unsigned char *b;
+    size_t available;
+    uint32_t fail_at;
+} TestSource;
+
+static DoorPeStatus fetch(void *ctx, uint32_t offset, unsigned char *out, size_t n) {
+    const TestSource *s = ctx;
+    if (offset == s->fail_at) return DOOR_PE_IO;
+    if (offset > s->available || n > s->available - offset) return DOOR_PE_PREFIX_SHORT;
+    memcpy(out, s->b + offset, n);
+    return DOOR_PE_OK;
+}
+
 int main(void) {
     unsigned char bytes[512] = {'M', 'Z'};
     unsigned char *const h = bytes + 128, *const opt = h + 24, *const s = opt + 240;
@@ -88,17 +102,27 @@ int main(void) {
     memcpy(data + 96, "TEST.DLL", sizeof "TEST.DLL");
     memcpy(data + 114, "DoorTest", sizeof "DoorTest");
     unsigned calls = 0, count = 99;
-    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_OK);
+    DoorPeImportList imports;
+    TestSource source = {full, sizeof full, UINT32_MAX};
+    assert(door_pe_imports_at(full, 512, sizeof full, fetch, &source, &imports, visit, &calls, &count) == DOOR_PE_OK);
     assert(calls == 2 && count == 2);
     calls = 0;
-    assert(door_pe_imports(full, 1024, sizeof full, visit, &calls, &count) == DOOR_PE_PREFIX_SHORT);
+    source.available = 1024;
+    assert(door_pe_imports_at(full, 512, sizeof full, fetch, &source, &imports, visit,
+                              &calls, &count) == DOOR_PE_PREFIX_SHORT);
+    assert(!calls && !count);
+    source.available = sizeof full;
+    source.fail_at = 1024 + 72; /* Fail after the first import was parsed. */
+    assert(door_pe_imports_at(full, 512, sizeof full, fetch, &source, &imports, visit,
+                              &calls, &count) == DOOR_PE_IO);
+    source.fail_at = UINT32_MAX;
     assert(!calls && !count);
     put32(data + 76, 0x80000001);
-    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_FORMAT);
+    assert(door_pe_imports_at(full, 512, sizeof full, fetch, &source, &imports, visit, &calls, &count) == DOOR_PE_FORMAT);
     assert(!calls && !count);
     put32(data + 76, 0x80000000);
     data[114] = '\n';
-    assert(door_pe_imports(full, sizeof full, sizeof full, visit, &calls, &count) == DOOR_PE_FORMAT);
+    assert(door_pe_imports_at(full, 512, sizeof full, fetch, &source, &imports, visit, &calls, &count) == DOOR_PE_FORMAT);
     assert(!calls && !count);
     return 0;
 }

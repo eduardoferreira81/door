@@ -258,3 +258,80 @@ DoorFatStatus door_fat_prefix(const DoorFat16 *fs, const char *name, unsigned ch
     *file_size = 0;
     return read_file(fs, name, out, capacity, copied, file_size, true);
 }
+
+DoorFatStatus door_fat_open(const DoorFat16 *fs, const char *path, DoorFatFile *out) {
+    if (!out) return DOOR_FAT_FORMAT;
+    out->fs = NULL;
+    FatEntry file;
+    const DoorFatStatus status = lookup(fs, path, &file);
+    if (status != DOOR_FAT_OK) return status;
+    if (file.directory) return DOOR_FAT_IS_DIR;
+    if ((!file.size && file.first) || (file.size && !valid_cluster(fs, file.first)))
+        return DOOR_FAT_FORMAT;
+    for (size_t i = 0; i < sizeof out->seen; ++i) out->seen[i] = 0;
+    out->indexed = file.size ? 1 : 0;
+    out->chain[0] = file.first;
+    out->seen[file.first / 8u] = (unsigned char)(1u << (file.first % 8u));
+    out->size = file.size;
+    out->fat_tag = out->data_tag = UINT32_MAX;
+    out->fs = fs;
+    return DOOR_FAT_OK;
+}
+
+static DoorFatStatus cached_sector(const DoorFat16 *fs, uint32_t lba,
+                                   uint32_t *tag, unsigned char *bytes) {
+    if (lba != *tag) {
+        *tag = UINT32_MAX;
+        if (!fs->read(fs->context, lba, bytes)) return DOOR_FAT_IO;
+        *tag = lba;
+    }
+    return DOOR_FAT_OK;
+}
+
+static DoorFatStatus file_next(DoorFatFile *file, uint16_t from, uint16_t *next) {
+    const unsigned at = (unsigned)from * 2;
+    const DoorFatStatus st = cached_sector(file->fs, file->fs->fat + at / DOOR_FAT_SECTOR,
+                                          &file->fat_tag, file->fat_sector);
+    if (st == DOOR_FAT_OK) *next = le16(file->fat_sector + at % DOOR_FAT_SECTOR);
+    return st;
+}
+
+DoorFatStatus door_fat_read_at(DoorFatFile *file, uint32_t offset,
+                               unsigned char *out, size_t n) {
+    if (!file || !file->fs || (n && !out) || offset > file->size || n > file->size - offset)
+        return DOOR_FAT_FORMAT;
+    if (!n) return DOOR_FAT_OK;
+    const uint32_t cluster_bytes = file->fs->per_cluster * DOOR_FAT_SECTOR;
+    const uint32_t last = (offset + (uint32_t)n - 1u) / cluster_bytes;
+    if (last >= DOOR_FAT_RANGE_CLUSTERS) return DOOR_FAT_TOO_BIG;
+    while (file->indexed <= last) {
+        uint16_t next;
+        const DoorFatStatus st = file_next(file, file->chain[file->indexed - 1u], &next);
+        if (st != DOOR_FAT_OK) return st;
+        if (!valid_cluster(file->fs, next)) return DOOR_FAT_FORMAT;
+        const unsigned char flag = (unsigned char)(1u << (next % 8u));
+        if (file->seen[next / 8u] & flag) return DOOR_FAT_FORMAT;
+        file->seen[next / 8u] |= flag;
+        file->chain[file->indexed++] = next;
+    }
+    if (offset + n == file->size) {
+        uint16_t end;
+        const DoorFatStatus st = file_next(file, file->chain[last], &end);
+        if (st != DOOR_FAT_OK) return st;
+        if (end < 0xfff8) return DOOR_FAT_FORMAT;
+    }
+    while (n) {
+        const unsigned in_sector = offset % DOOR_FAT_SECTOR;
+        const uint32_t lba = cluster_start(file->fs, file->chain[offset / cluster_bytes]) +
+                             (offset % cluster_bytes) / DOOR_FAT_SECTOR;
+        const DoorFatStatus st = cached_sector(file->fs, lba, &file->data_tag, file->data_sector);
+        if (st != DOOR_FAT_OK) return st;
+        size_t chunk = DOOR_FAT_SECTOR - in_sector;
+        if (chunk > n) chunk = n;
+        for (size_t i = 0; i < chunk; ++i) out[i] = file->data_sector[in_sector + i];
+        n -= chunk;
+        offset += (uint32_t)chunk;
+        out += chunk;
+    }
+    return DOOR_FAT_OK;
+}

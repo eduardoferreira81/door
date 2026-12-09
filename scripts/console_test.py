@@ -131,10 +131,11 @@ def exercise(client, transcript, fat, user_file):
         assert b"Cabecalho PE32+ x86-64 invalido" in command(b"peinfo PASTA/BAD.EXE\r")
         assert b"Arquivo PE nao encontrado." in command(b"peinfo AUSENTE.EXE\r")
         assert b"Importacoes PE: 0\r\n" in command(b"peimports PASTA/PROBE.EXE\r")
-        imports = command(b"peimports PASTA/IMPORT.EXE\r").lower()
-        assert b"doortest.dll!doornotice\r\n" in imports, imports
-        assert b"doortest.dll!#7\r\n" in imports, imports
-        assert b"importacoes pe: 2\r\n" in imports
+        for name in (b"IMPORT", b"FARIMP"):
+            imports = command(b"peimports PASTA/" + name + b".EXE\r").lower()
+            assert b"doortest.dll!doornotice\r\n" in imports, imports
+            assert b"doortest.dll!#7\r\n" in imports, imports
+            assert b"importacoes pe: 2\r\n" in imports, imports
         assert b"Importacoes PE invalidas" in command(b"peimports PASTA/BAD.EXE\r")
         return
     assert b"Comandos: help info mem" in command(b"helpx\x08\r\n")
@@ -237,6 +238,24 @@ def main():
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:pe_probe",
                             "/nodefaultlib", f"/out:{import_exe}", imported, library], check=True)
             subprocess.run(["mcopy", "-i", disk, import_exe, "::PASTA/IMPORT.EXE"], check=True)
+            # Keep linker-generated RVAs, but move the entire import section on disk.
+            far = bytearray(import_exe.read_bytes())
+            hdr = int.from_bytes(far[60:64], "little")
+            table = hdr + 24 + int.from_bytes(far[hdr + 20:hdr + 22], "little")
+            count = int.from_bytes(far[hdr + 6:hdr + 8], "little")
+            section, = [s for s in range(table, table + 40 * count, 40)
+                        if far[s:s + 6] == b".rdata"]
+            length = int.from_bytes(far[section + 16:section + 20], "little")
+            old = int.from_bytes(far[section + 20:section + 24], "little")
+            offset = 512 * 1024
+            assert length and old + length <= len(far) < offset
+            far[section + 20:section + 24] = offset.to_bytes(4, "little")
+            payload = far[old:old + length]
+            far[old:old + length] = bytes(length)
+            far.extend(bytes(offset - len(far)))
+            far.extend(payload)
+            text.write_bytes(far)
+            subprocess.run(["mcopy", "-i", disk, text, "::PASTA/FARIMP.EXE"], check=True)
             assert exe.stat().st_size > 4096
             subprocess.run(["mcopy", "-i", disk, exe, "::PASTA/PROBE.EXE"], check=True)
             text.write_bytes(exe.read_bytes()[:96])
@@ -310,7 +329,7 @@ def main():
     if user_file:
         print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout printed text and returned 74.")
     else:
-        print("Console, read-only FAT16 and PE32+ named and ordinal imports passed.")
+        print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
 
 if __name__ == "__main__":

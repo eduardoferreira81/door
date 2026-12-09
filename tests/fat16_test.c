@@ -99,11 +99,24 @@ int main(void) {
     assert(size == 512 && file_size == 8192 && !memcmp(output, first, 512));
     assert(door_fat_read(&fs, "HELLO.TXT", output, sizeof output, &size) == DOOR_FAT_TOO_BIG);
     put16(root + 28, 515);
+    DoorFatFile file;
+    assert(door_fat_open(&fs, "hello.txt", &file) == DOOR_FAT_OK && file.size == 515);
+    assert(door_fat_read_at(&file, 511, output, 4) == DOOR_FAT_OK);
+    assert(!memcmp(output, "AB!\n", 4));
+    assert(door_fat_read_at(&file, 0, output, 2) == DOOR_FAT_OK);
+    assert(!memcmp(output, "AA", 2));
+    assert(door_fat_read_at(&file, 515, output, 1) == DOOR_FAT_FORMAT);
+    put16(root + 30, 17); /* Claim a file larger than the 1 MiB index at 1 sector/cluster. */
+    assert(door_fat_open(&fs, "hello.txt", &file) == DOOR_FAT_OK);
+    assert(door_fat_read_at(&file, 1024 * 1024, output, 1) == DOOR_FAT_TOO_BIG);
+    put16(root + 30, 0);
     const uint16_t invalid[] = {2, 0, 0xfff0, 0xfff7, 0xffff, 6000};
     for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         put16(fat + 4, invalid[i]);
         assert(door_fat_read(&fs, "HELLO.TXT", output, sizeof output, &size) == DOOR_FAT_FORMAT);
         assert(!size);
+        assert(door_fat_open(&fs, "HELLO.TXT", &file) == DOOR_FAT_OK);
+        assert(door_fat_read_at(&file, 512, output, 1) == DOOR_FAT_FORMAT);
     }
     put16(fat + 4, 5);
     unreadable = DATA + 3;

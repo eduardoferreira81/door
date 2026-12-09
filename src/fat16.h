@@ -32,4 +32,15 @@ DoorFatStatus door_fat_read(const DoorFat16 *, const char *, unsigned char *,
 /* Inspect only the requested prefix, up to 32 KiB, not the unread tail. */
 DoorFatStatus door_fat_prefix(const DoorFat16 *, const char *, unsigned char *,
                               size_t capacity, size_t *copied, uint32_t *file_size);
+/* Bounded, read-only random access. The index is grown only up to requested data. */
+#define DOOR_FAT_RANGE_CLUSTERS 2048u
+typedef struct {
+    const DoorFat16 *fs;
+    uint32_t size, fat_tag, data_tag;
+    unsigned indexed;
+    uint16_t chain[DOOR_FAT_RANGE_CLUSTERS];
+    unsigned char seen[8192], fat_sector[DOOR_FAT_SECTOR], data_sector[DOOR_FAT_SECTOR];
+} DoorFatFile;
+DoorFatStatus door_fat_open(const DoorFat16 *, const char *, DoorFatFile *);
+DoorFatStatus door_fat_read_at(DoorFatFile *, uint32_t offset, unsigned char *, size_t);
 #endif

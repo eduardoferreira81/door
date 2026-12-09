@@ -5,8 +5,7 @@
 #include <stdint.h>
 
 #define DOOR_PE_PREFIX 4096u
-#define DOOR_PE_IMPORT_PREFIX 32768u
-typedef enum { DOOR_PE_OK, DOOR_PE_FORMAT, DOOR_PE_PREFIX_SHORT, DOOR_PE_LIMIT } DoorPeStatus;
+typedef enum { DOOR_PE_OK, DOOR_PE_FORMAT, DOOR_PE_PREFIX_SHORT, DOOR_PE_LIMIT, DOOR_PE_IO } DoorPeStatus;
 
 typedef struct {
     uint64_t image_base;
@@ -19,9 +18,18 @@ DoorPeStatus door_pe_info(const unsigned char *, size_t prefix_size, uint32_t fi
                           DoorPeInfo *);
 typedef void (*DoorPeImportVisit)(void *, const char *dll, const char *name,
                                   uint16_t ordinal);
-/* No callback is called for an incomplete/malformed table. Names are printable ASCII. */
-DoorPeStatus door_pe_imports(const unsigned char *, size_t prefix_size, uint32_t file_size,
-                              DoorPeImportVisit, void *, unsigned *count);
+typedef DoorPeStatus (*DoorPeReadAt)(void *, uint32_t offset, unsigned char *, size_t);
+enum { DOOR_PE_MAX_DLLS = 16, DOOR_PE_MAX_SYMBOLS = 64 };
+typedef struct { char name[64]; uint16_t ordinal; unsigned dll; } DoorPeImported;
+typedef struct {
+    char dll[DOOR_PE_MAX_DLLS][64];
+    DoorPeImported symbols[DOOR_PE_MAX_SYMBOLS];
+    unsigned count;
+} DoorPeImportList;
+/* No import names emitted until every requested read and field is validated. */
+DoorPeStatus door_pe_imports_at(const unsigned char *header, size_t header_size, uint32_t file_size,
+                                DoorPeReadAt, void *, DoorPeImportList *, DoorPeImportVisit,
+                                void *, unsigned *count);
 typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_API_COUNT } DoorWinApi;
 typedef struct {
     const unsigned char *code, *rdata;

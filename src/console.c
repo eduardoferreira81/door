@@ -209,30 +209,48 @@ static void print_import(void *ctx, const char *dll, const char *symbol, uint16_
     write("\r\n");
 }
 
+static DoorPeStatus pe_fat_read(void *ctx, uint32_t offset, unsigned char *out, size_t n) {
+    switch (door_fat_read_at(ctx, offset, out, n)) {
+    case DOOR_FAT_OK: return DOOR_PE_OK;
+    case DOOR_FAT_TOO_BIG: return DOOR_PE_LIMIT;
+    case DOOR_FAT_IO: return DOOR_PE_IO;
+    default: return DOOR_PE_FORMAT;
+    }
+}
+
 static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
                        const char *path, bool imports) {
-    static unsigned char prefix[DOOR_PE_IMPORT_PREFIX];
+    static unsigned char prefix[DOOR_PE_PREFIX];
+    static DoorFatFile file;
+    static DoorPeImportList list;
     DoorFat16 volume;
     DoorPeInfo image;
-    size_t copied;
-    uint32_t bytes;
     const DoorFatStatus mounted = door_fat_mount(&volume, fat_sector, info->pool);
-    const DoorFatStatus read = mounted == DOOR_FAT_OK ?
-        door_fat_prefix(&volume, path, prefix,
-                        imports ? sizeof prefix : DOOR_PE_PREFIX, &copied, &bytes) : mounted;
-    if (read == DOOR_FAT_MISSING) { write("Arquivo PE nao encontrado.\r\n"); return; }
-    if (read != DOOR_FAT_OK) { write("Falha na leitura do arquivo PE.\r\n"); return; }
+    const DoorFatStatus opened = mounted == DOOR_FAT_OK ?
+        door_fat_open(&volume, path, &file) : mounted;
+    if (opened == DOOR_FAT_MISSING) { write("Arquivo PE nao encontrado.\r\n"); return; }
+    if (opened != DOOR_FAT_OK) { write("Falha na leitura do arquivo PE.\r\n"); return; }
+    const uint32_t bytes = file.size;
+    const size_t copied = bytes < sizeof prefix ? bytes : sizeof prefix;
+    if (door_fat_read_at(&file, 0, prefix, copied) != DOOR_FAT_OK) {
+        write("Falha na leitura do arquivo PE.\r\n");
+        return;
+    }
     if (imports) {
         unsigned count;
         PciOutput output = {write};
-        switch (door_pe_imports(prefix, copied, bytes, print_import, &output, &count)) {
+        switch (door_pe_imports_at(prefix, copied, bytes, pe_fat_read, &file, &list,
+                                    print_import, &output, &count)) {
         case DOOR_PE_OK:
             write("Importacoes PE: ");
             decimal(write, count);
             write("\r\n");
             break;
         case DOOR_PE_PREFIX_SHORT:
-            write("Importacoes PE fora do prefixo de leitura.\r\n");
+            write("Cabecalhos PE excedem o prefixo de 4096 bytes.\r\n");
+            break;
+        case DOOR_PE_IO:
+            write("Falha na leitura do arquivo PE.\r\n");
             break;
         case DOOR_PE_LIMIT:
             write("Importacoes PE excedem o limite de inspecao.\r\n");

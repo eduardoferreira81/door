@@ -101,102 +101,121 @@ DoorPeStatus door_pe_info(const unsigned char *b, size_t n, uint32_t file, DoorP
 }
 
 /* Resolve an RVA only if all requested bytes have a single backing section. */
-static DoorPeStatus at_rva(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
-                           uint32_t rva, uint32_t count, const unsigned char **out) {
+static bool file_offset(const unsigned char *b, const DoorPeInfo *image,
+                        uint32_t rva, uint32_t count, uint32_t *out) {
     for (unsigned i = 0; i < image->sections; ++i) {
         const unsigned char *s = b + image->section_table + i*40;
         const uint32_t start = le32(s + 12), raw = le32(s + 16);
         if (rva < start || !fits(rva - start, count, raw)) continue;
-        /* door_pe_info validated both the start and raw extent against the file. */
-        const uint32_t offset = le32(s + 20) + (rva - start);
-        if (!fits(offset, count, n)) return DOOR_PE_PREFIX_SHORT;
-        *out = b + offset;
-        return DOOR_PE_OK;
+        *out = le32(s + 20) + (rva - start);
+        return true;
     }
-    return DOOR_PE_FORMAT;
+    return false;
 }
 
-static DoorPeStatus name_at(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
-                            uint32_t rva, char out[64]) {
+typedef struct {
+    const unsigned char *headers;
+    const DoorPeInfo *image;
+    DoorPeReadAt read;
+    void *ctx;
+} PeSource;
+
+static DoorPeStatus read_rva(const PeSource *s, uint32_t rva, size_t count,
+                             unsigned char *out) {
+    uint32_t offset;
+    if (!file_offset(s->headers, s->image, rva, (uint32_t)count, &offset))
+        return DOOR_PE_FORMAT;
+    return s->read(s->ctx, offset, out, count);
+}
+
+static DoorPeStatus read_name(const PeSource *s, uint32_t rva, char out[64]) {
     for (uint32_t i = 0; i < 64; ++i) {
-        if (rva > UINT32_MAX - i) return DOOR_PE_FORMAT;
-        const unsigned char *p;
-        const DoorPeStatus st = at_rva(b, n, image, rva, i + 1, &p);
+        uint32_t offset;
+        if (!file_offset(s->headers, s->image, rva, i + 1, &offset))
+            return DOOR_PE_FORMAT;
+        unsigned char ch;
+        const DoorPeStatus st = s->read(s->ctx, offset + i, &ch, 1);
         if (st != DOOR_PE_OK) return st;
-        if (!p[i]) {
+        if (!ch) {
             out[i] = 0;
             return i ? DOOR_PE_OK : DOOR_PE_FORMAT;
         }
-        if (p[i] < 33 || p[i] > 126) return DOOR_PE_FORMAT;
-        out[i] = (char)p[i];
+        if (ch < 33 || ch > 126) return DOOR_PE_FORMAT;
+        out[i] = (char)ch;
     }
     return DOOR_PE_LIMIT;
 }
 
-static DoorPeStatus walk_imports(const unsigned char *b, uint32_t n, const DoorPeInfo *image,
-                                 DoorPeImportVisit visit, void *ctx, unsigned *count) {
-    *count = 0;
+enum { PE_DESCRIPTOR = 20 };
+
+static DoorPeStatus collect_imports(const PeSource *s, DoorPeImportList *list) {
+    list->count = 0;
+    const DoorPeInfo *image = s->image;
     if (!image->import_size) return DOOR_PE_OK;
-    const unsigned char *table;
-    DoorPeStatus st = at_rva(b, n, image, image->import_rva, image->import_size, &table);
-    if (st != DOOR_PE_OK) return st;
-    enum { DESCRIPTOR = 20, MAX_DLLS = 16, MAX_SYMBOLS = 64 };
-    for (unsigned i = 0; i <= MAX_DLLS; ++i) {
-        if (!fits(i*DESCRIPTOR, DESCRIPTOR, image->import_size)) return DOOR_PE_FORMAT;
-        const unsigned char *d = table + i*DESCRIPTOR;
-        uint32_t lookup = le32(d), name_rva = le32(d + 12), iat = le32(d + 16);
-        if (!(lookup | le32(d + 4) | le32(d + 8) | name_rva | iat))
-            return DOOR_PE_OK;
-        if (i == MAX_DLLS) return DOOR_PE_LIMIT;
-        if (!name_rva || !iat) return DOOR_PE_FORMAT;
+    uint32_t table;
+    if (!file_offset(s->headers, image, image->import_rva, image->import_size, &table))
+        return DOOR_PE_FORMAT;
+    for (unsigned i = 0; i <= DOOR_PE_MAX_DLLS; ++i) {
+        if (!fits(i*PE_DESCRIPTOR, PE_DESCRIPTOR, image->import_size)) return DOOR_PE_FORMAT;
+        unsigned char d[PE_DESCRIPTOR];
+        DoorPeStatus st = s->read(s->ctx, table + i*PE_DESCRIPTOR, d, sizeof d);
+        if (st != DOOR_PE_OK) return st;
+        uint32_t lookup = le32(d), name = le32(d + 12), iat = le32(d + 16);
+        if (!(lookup | le32(d + 4) | le32(d + 8) | name | iat)) return DOOR_PE_OK;
+        if (i == DOOR_PE_MAX_DLLS) return DOOR_PE_LIMIT;
+        if (!name || !iat) return DOOR_PE_FORMAT;
         if (!lookup) {
-            if (le32(d + 4)) return DOOR_PE_FORMAT; /* Don't treat a bound IAT as RVAs. */
+            if (le32(d + 4)) return DOOR_PE_FORMAT; /* Unbound IAT only. */
             lookup = iat;
         }
-        char dll[64];
-        st = name_at(b, n, image, name_rva, dll);
+        st = read_name(s, name, list->dll[i]);
         if (st != DOOR_PE_OK) return st;
         for (unsigned j = 0;; ++j) {
-            const unsigned char *t;
             if (lookup > UINT32_MAX - j*8) return DOOR_PE_FORMAT;
-            st = at_rva(b, n, image, lookup + j*8, 8, &t);
+            unsigned char t[8];
+            st = read_rva(s, lookup + j*8, sizeof t, t);
             if (st != DOOR_PE_OK) return st;
             const uint64_t slot = le32(t) | (uint64_t)le32(t + 4) << 32;
             if (!slot) break;
-            if (*count == MAX_SYMBOLS) return DOOR_PE_LIMIT;
-            ++*count;
+            if (list->count == DOOR_PE_MAX_SYMBOLS) return DOOR_PE_LIMIT;
+            DoorPeImported *entry = &list->symbols[list->count++];
+            entry->dll = i;
+            entry->ordinal = 0;
             if (slot >> 63) {
                 if ((slot & UINT64_C(0x7fffffffffff0000)) || !(uint16_t)slot)
                     return DOOR_PE_FORMAT;
-                if (visit) visit(ctx, dll, NULL, (uint16_t)slot);
+                entry->ordinal = (uint16_t)slot;
             } else {
                 if (slot > UINT32_MAX - 2) return DOOR_PE_FORMAT;
-                const unsigned char *hint;
-                st = at_rva(b, n, image, (uint32_t)slot, 2, &hint);
+                unsigned char hint[2];
+                st = read_rva(s, (uint32_t)slot, sizeof hint, hint);
                 if (st != DOOR_PE_OK) return st;
-                char symbol[64];
-                st = name_at(b, n, image, (uint32_t)slot + 2, symbol);
+                st = read_name(s, (uint32_t)slot + 2, entry->name);
                 if (st != DOOR_PE_OK) return st;
-                if (visit) visit(ctx, dll, symbol, 0);
             }
         }
     }
     return DOOR_PE_LIMIT;
 }
 
-DoorPeStatus door_pe_imports(const unsigned char *b, size_t n, uint32_t file,
-                              DoorPeImportVisit visit, void *ctx, unsigned *count) {
-    if (!count || n > DOOR_PE_IMPORT_PREFIX || n > file) return DOOR_PE_FORMAT;
+DoorPeStatus door_pe_imports_at(const unsigned char *b, size_t n, uint32_t file,
+                                DoorPeReadAt read, void *read_ctx, DoorPeImportList *imports,
+                                DoorPeImportVisit visit, void *visit_ctx, unsigned *count) {
+    if (!count || !read || !imports) return DOOR_PE_FORMAT;
     *count = 0;
     DoorPeInfo image;
-    DoorPeStatus st = door_pe_info(b, n < DOOR_PE_PREFIX ? n : DOOR_PE_PREFIX, file, &image);
-    if (st != DOOR_PE_OK) return st;
-    unsigned total = 0;
-    st = walk_imports(b, (uint32_t)n, &image, NULL, NULL, &total);
-    if (st == DOOR_PE_OK && visit)
-        st = walk_imports(b, (uint32_t)n, &image, visit, ctx, &total);
-    if (st == DOOR_PE_OK) *count = total;
-    return st;
+    const DoorPeStatus header = door_pe_info(b, n, file, &image);
+    if (header != DOOR_PE_OK) return header;
+    const PeSource source = {b, &image, read, read_ctx};
+    const DoorPeStatus status = collect_imports(&source, imports);
+    if (status != DOOR_PE_OK) return status;
+    for (unsigned i = 0; visit && i < imports->count; ++i) {
+        const DoorPeImported *symbol = &imports->symbols[i];
+        visit(visit_ctx, imports->dll[symbol->dll], symbol->ordinal ? NULL : symbol->name,
+              symbol->ordinal);
+    }
+    *count = imports->count;
+    return DOOR_PE_OK;
 }
 
 static bool exact_bytes(const unsigned char *data, const char *expected,
