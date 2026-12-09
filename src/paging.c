@@ -230,7 +230,7 @@ static bool enable_nx(void) {
 enum { TASK_LEAF_LIMIT = 6, ROOT = 0, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
        DATA_FRAME = FRAME_COUNT,
        FRAME_CAPACITY = FRAME_COUNT + DOOR_PE_LAB_TEXT_PAGES +
-                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 2 + TASK_LEAF_LIMIT - 1 };
+                        DOOR_PE_LAB_RDATA_PAGES + 2 + TASK_LEAF_LIMIT - 1 };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -399,7 +399,7 @@ enum {
     PE_HEAP_SLOT = (DOOR_USER_PE_HEAP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1
 };
-_Static_assert(PE_GLUE_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
+_Static_assert(PE_GLUE_SLOT > (2 * DOOR_PE_LAB_STRIDE + DOOR_PE_LAB_DATA_BYTES) / DOOR_PAGE_SIZE &&
                PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_HEAP_SLOT &&
                PE_HEAP_SLOT < PE_STACK_SLOT - 1 &&
                PE_STACK_SLOT < TASK_LEAF_LIMIT * TABLE_ENTRIES - 1,
@@ -469,25 +469,72 @@ static void patch_pe_qword(TaskImage *image, unsigned first, size_t offset, uint
     for (unsigned k = 0; k < 8; ++k) p[offset % DOOR_PAGE_SIZE + k] = (unsigned char)(value >> (8*k));
 }
 
-static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned code) {
+typedef struct { unsigned slot, mapped; } PeDataRun;
+
+/* Track large data runs by virtual slots instead of growing TaskImage or the
+ * kernel stack with a frame pointer for every BSS page. */
+static bool release_pe_data(TaskImage *image, PagePool *pool, PeDataRun *run) {
+    bool ok = true;
+    while (run->mapped) {
+        const unsigned slot = run->slot + --run->mapped;
+        volatile uint64_t *leaf = task_leaf(image, NULL, slot);
+        if (!leaf || !(leaf[slot % TABLE_ENTRIES] & PAGE_PRESENT)) {
+            ok = false;
+            continue;
+        }
+        const uintptr_t frame = leaf[slot % TABLE_ENTRIES] & PHYSICAL_FRAME_MASK;
+        leaf[slot % TABLE_ENTRIES] = 0;
+        volatile uint64_t *page = (volatile uint64_t *)frame;
+        for (unsigned i = 0; i < TABLE_ENTRIES; ++i) page[i] = 0;
+        if (!pool_free(pool, frame)) ok = false;
+    }
+    return ok;
+}
+
+static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
+                         unsigned code, PeDataRun *run) {
     if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
-    if (pe->data_size > DOOR_PE_LAB_DATA_PAGES * DOOR_PAGE_SIZE ||
+    if (pe->data_size > DOOR_PE_LAB_DATA_BYTES || pe->data_init > pe->data_size ||
+        (pe->data_init && !pe->data) ||
         pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS || pe->data_rva < pe->section_alignment ||
         pe->data_rva % DOOR_PAGE_SIZE) return false;
-    const unsigned slot = code + (pe->data_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
-    unsigned first;
-    if (!map_pe_pages(image, pool, slot, pe->data, pe->data_init, pe->data_size,
-                      PAGE_WRITE | PAGE_NX, &first)) return false;
+    const unsigned start = code + (pe->data_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
+    const unsigned pages = (pe->data_size + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
+    if (start >= PE_GLUE_SLOT - 1 || pages > PE_GLUE_SLOT - 1 - start) return false;
+    run->slot = start;
+    for (unsigned p = 0; p < pages; ++p) {
+        const unsigned slot = start + p;
+        volatile uint64_t *leaf = task_leaf(image, pool, slot);
+        if (!leaf || (leaf[slot % TABLE_ENTRIES] & PAGE_PRESENT)) return false;
+        const uintptr_t phys = pool_alloc(pool);
+        if (!phys) return false;
+        volatile uint64_t *words = (volatile uint64_t *)phys;
+        for (unsigned i = 0; i < TABLE_ENTRIES; ++i) words[i] = 0;
+        const size_t from = p * DOOR_PAGE_SIZE;
+        if (from < pe->data_init) {
+            const size_t remaining = pe->data_init - from;
+            const size_t chunk = remaining < DOOR_PAGE_SIZE ? remaining : DOOR_PAGE_SIZE;
+            volatile unsigned char *bytes = (volatile unsigned char *)phys;
+            for (size_t i = 0; i < chunk; ++i) bytes[i] = pe->data[from + i];
+        }
+        leaf[slot % TABLE_ENTRIES] = phys | PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
+        ++run->mapped;
+    }
     for (unsigned j = 0; j < pe->reloc_count; ++j) {
         const unsigned offset = pe->reloc[j].offset;
         if ((offset & 7u) || offset > pe->data_init || 8 > pe->data_init - offset) return false;
-        patch_pe_qword(image, first, offset, DOOR_USER_TEXT + pe->reloc[j].rva);
+        const unsigned slot = start + offset / DOOR_PAGE_SIZE;
+        volatile uint64_t *leaf = task_leaf(image, NULL, slot);
+        if (!leaf || !(leaf[slot % TABLE_ENTRIES] & PAGE_PRESENT)) return false;
+        const uintptr_t phys = leaf[slot % TABLE_ENTRIES] & PHYSICAL_FRAME_MASK;
+        volatile uint64_t *dest = (volatile uint64_t *)(phys + offset % DOOR_PAGE_SIZE);
+        *dest = DOOR_USER_TEXT + pe->reloc[j].rva;
     }
     return true;
 }
 
 static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
-                            const uint16_t *line, size_t units, unsigned *code_slot) {
+                            const uint16_t *line, size_t units, unsigned *code_slot, PeDataRun *run) {
     const bool compact = pe->section_alignment == DOOR_PE_STANDARD_STRIDE;
     if (!compact && pe->section_alignment != DOOR_PE_LAB_STRIDE) return false;
     const unsigned code = compact ? 1 : 0;
@@ -541,7 +588,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
                        DOOR_USER_PE_GLUE + offset);
     }
     *code_slot = code;
-    return map_pe_data(image, pool, pe, code) &&
+    return map_pe_data(image, pool, pe, code, run) &&
            map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
                         units * sizeof *line, units * sizeof *line, PAGE_NX, &first) &&
            map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
@@ -572,9 +619,10 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     PagePoolBitmap before;
     pool_snapshot(pool, &before);
     unsigned code_slot = 0;
+    PeDataRun run = {0};
     const size_t first_page = app->size < DOOR_PAGE_SIZE ? app->size : DOOR_PAGE_SIZE;
     if (prepare_task_image(&image, pool, root, app->code, app->code + first_page) &&
-        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe, line, units, &code_slot) : map_app_data(&image, pool, app))) {
+        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe, line, units, &code_slot, &run) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         const uint64_t code = DOOR_USER_TEXT + code_slot * DOOR_PAGE_SIZE;
         const uint64_t top = win ? DOOR_USER_PE_STACK_TOP : DOOR_USER_STACK_TOP;
@@ -591,7 +639,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         door_app_output_active = 0;
         door_app_exit_text = door_app_exit_top = 0;
     }
-    if (!release_task_image(&image, pool) || !pool_unchanged(pool, &before))
+    const bool data_released = release_pe_data(&image, pool, &run);
+    if (!release_task_image(&image, pool) || !data_released || !pool_unchanged(pool, &before))
         result = DOOR_PROBE_FAILED;
     const uint32_t count = door_app_output_count;
     if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) {

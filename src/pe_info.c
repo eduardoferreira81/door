@@ -321,13 +321,13 @@ static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
         for (unsigned j = 0; j < lab->reloc_count; ++j)
             if (lab->reloc[j].offset == at) return false;
         const uint64_t value = le32(lab->data + at) | (uint64_t)le32(lab->data + at + 4) << 32;
-        if (value < preferred || value - preferred >= UINT16_MAX) return false;
+        if (value < preferred || value - preferred > UINT32_MAX) return false;
         const uint32_t rva = (uint32_t)(value - preferred);
         const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
         if (!((rva >= stride && rva - stride < lab->size) ||
               (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
               (rva >= page && rva - page < lab->data_size))) return false;
-        lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, (uint16_t)rva};
+        lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, rva};
     }
     return lab->reloc_count != 0;
 }
@@ -410,8 +410,8 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             if (!exact_bytes(w, ".data\0\0", 8, false) ||
                 le32(w + 12) != image_end ||
                 (le32(w + 36) & UINT32_C(0xe0000000)) != UINT32_C(0xc0000000) ||
-                !wlen || wlen > DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
-                wraw > DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
+                !wlen || wlen > DOOR_PE_LAB_DATA_BYTES ||
+                wraw > DOOR_PE_LAB_DATA_INIT_PAGES * DOOR_PE_STANDARD_STRIDE ||
                 (!wraw && woff) ||
                 (wraw && ((off < woff + wraw && woff < off + raw) ||
                           (roff < woff + wraw && woff < roff + rraw))))

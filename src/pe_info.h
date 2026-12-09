@@ -42,7 +42,7 @@ typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
                DOOR_WIN_PROCESS_HEAP, DOOR_WIN_ALLOC, DOOR_WIN_FREE,
                DOOR_WIN_GET_ERROR, DOOR_WIN_SET_ERROR, DOOR_WIN_API_COUNT } DoorWinApi;
 enum { DOOR_PE_LAB_MAX_RELOCS = 16 };
-typedef struct { uint16_t offset, rva; } DoorPeLabReloc;
+typedef struct { uint16_t offset; uint32_t rva; } DoorPeLabReloc;
 typedef struct {
     const unsigned char *code, *rdata, *data;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
@@ -53,7 +53,7 @@ typedef struct {
 typedef struct {
     unsigned char code[DOOR_PE_LAB_TEXT_PAGES * DOOR_PE_STANDARD_STRIDE];
     unsigned char rdata[DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE];
-    unsigned char data[DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE];
+    unsigned char data[DOOR_PE_LAB_DATA_INIT_PAGES * DOOR_PE_STANDARD_STRIDE];
 } DoorPeLabWorkspace;
 /* Loads section bytes on demand; output pointers borrow the provided workspace. */
 DoorPeStatus door_pe_lab_at(const unsigned char *headers, size_t header_size, uint32_t file_size,

@@ -380,10 +380,14 @@ def main():
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/WINFAR.EXE"], check=True)
             text.write_bytes(writable + bytes(8 * 1024 * 1024 + 1 - len(writable)))
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/HUGE.EXE"], check=True)
-            assert int.from_bytes(writable[data + 8:data + 12], "little") > 8192
+            assert int.from_bytes(writable[data + 8:data + 12], "little") > 2 * 1024 * 1024
             assert int.from_bytes(writable[data + 16:data + 20], "little") < 4096
             changed = bytearray(writable)
-            changed[data+8:data+12] = (5 * 4096).to_bytes(4, "little")
+            too_big = 4 * 1024 * 1024 + 1
+            changed[data+8:data+12] = too_big.to_bytes(4, "little")
+            data_rva = int.from_bytes(writable[data+12:data+16], "little")
+            end = data_rva + ((too_big + 65535) // 65536) * 65536
+            changed[h+80:h+84] = end.to_bytes(4, "little")
             text.write_bytes(changed)
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BIGDATA.EXE"], check=True)
             changed = bytearray(writable)
@@ -418,7 +422,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 code, arguments and heap passed in three separate 2 MiB page-table regions.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 writable data crossed a 2 MiB boundary and passed rebasing and cleanup.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

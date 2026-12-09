@@ -14,10 +14,11 @@ __declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
-static volatile unsigned char zero_tail[9000];
+enum { ZERO_TAIL_BYTES = 2 * 1024 * 1024 + 1 };
+static volatile unsigned char zero_tail[ZERO_TAIL_BYTES];
 #ifdef DOOR_WIN_RELOC_TEST
 static volatile uint32 *volatile relocated = &initialized;
-static volatile unsigned char *volatile relocated_tail = &zero_tail[8999];
+static volatile unsigned char *volatile relocated_tail = &zero_tail[ZERO_TAIL_BYTES - 1];
 #endif
 
 extern const unsigned char door_win_ro[9000];
@@ -79,9 +80,11 @@ void win_print(void) {
     if (door_win_ro[0] != 33 || door_win_ro[8999] != door_win_text_tail()) ExitProcess(10);
     static const char message[] = "OLA PELA INTERFACE WIN32\n";
     static const char bad[] = "NAO IMPRIMIR\t\n";
-    if (initialized != 12345 || zero_tail[0] || zero_tail[8999]) ExitProcess(7);
+    if (initialized != 12345 || zero_tail[0] || zero_tail[ZERO_TAIL_BYTES - 1] ||
+        ((unsigned long long)&zero_tail[ZERO_TAIL_BYTES - 1] >> 21) <=
+        ((unsigned long long)&zero_tail[0] >> 21)) ExitProcess(7);
 #ifdef DOOR_WIN_RELOC_TEST
-    if (relocated != &initialized || relocated_tail != &zero_tail[8999]) ExitProcess(9);
+    if (relocated != &initialized || relocated_tail != &zero_tail[ZERO_TAIL_BYTES - 1]) ExitProcess(9);
     *relocated += 1;
 #else
     initialized += 1;
@@ -90,9 +93,9 @@ void win_print(void) {
 #ifdef DOOR_WIN_RELOC_TEST
     *relocated_tail = 99;
 #else
-    zero_tail[8999] = 99;
+    zero_tail[ZERO_TAIL_BYTES - 1] = 99;
 #endif
-    if (initialized != 12346 || zero_tail[0] != 13 || zero_tail[8999] != 99)
+    if (initialized != 12346 || zero_tail[0] != 13 || zero_tail[ZERO_TAIL_BYTES - 1] != 99)
         ExitProcess(8);
     uint32 n = 9;
     void *const handle = GetStdHandle((uint32)-11);
