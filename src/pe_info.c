@@ -301,7 +301,7 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
  * fixups in one block; no relocation changes executable or import bytes. */
 static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
                        DoorPeLab *lab) {
-    const uint32_t page = 3 * DOOR_PE_STANDARD_STRIDE;
+    const uint32_t page = lab->data_rva;
     if (len < 12 || len % 4 || len > 8 + 4 * DOOR_PE_LAB_MAX_RELOCS ||
         le32(p) != page || le32(p + 4) != len || !lab->data)
         return false;
@@ -317,10 +317,9 @@ static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
         const uint64_t value = le32(lab->data + at) | (uint64_t)le32(lab->data + at + 4) << 32;
         if (value < preferred || value - preferred >= UINT16_MAX) return false;
         const uint32_t rva = (uint32_t)(value - preferred);
-        const unsigned section = rva / DOOR_PE_STANDARD_STRIDE;
-        const size_t offset = rva % DOOR_PE_STANDARD_STRIDE;
-        if (!((section == 1 && offset < lab->size) ||
-              (section == 2 && offset < lab->rdata_size) ||
+        const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
+        if (!((rva >= stride && rva - stride < lab->size) ||
+              (rva >= 2 * stride && rva - 2 * stride < lab->rdata_size) ||
               (rva >= page && rva - page < lab->data_size))) return false;
         lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, (uint16_t)rva};
     }
@@ -328,9 +327,9 @@ static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
 }
 
 DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
-    if (!lab || n > DOOR_PE_PREFIX) return DOOR_PE_FORMAT;
+    if (!lab || n > DOOR_PE_LAB_FILE_MAX) return DOOR_PE_FORMAT;
     DoorPeInfo info;
-    const DoorPeStatus st = door_pe_info(b, n, (uint32_t)n, &info);
+    const DoorPeStatus st = door_pe_info(b, n < DOOR_PE_PREFIX ? n : DOOR_PE_PREFIX, (uint32_t)n, &info);
     if (st != DOOR_PE_OK) return st;
 
     const unsigned char *coff = b + le32(b + 60);
@@ -380,25 +379,28 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
         if (!exact_bytes(r, ".rdata\0", 8, false) ||
             le32(r + 12) != (2 * align) ||
             (le32(r + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
-            !len || len > 4096 || len > rraw || !fits(roff, len, (uint32_t)n) ||
+            !len || len > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
+            len > rraw || rraw > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE || !fits(roff, len, (uint32_t)n) ||
             (off < roff + rraw && roff < off + raw) ||
             !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva) ||
             !lab_imports(b + roff, len, 2 * align, &info, iat_rva, iat_size, &result))
             return DOOR_PE_FORMAT;
         result.rdata = b + roff;
         result.rdata_size = len;
-        image_end = 3 * align;
+        image_end += ((rraw + align - 1u) / align) * align;
         if (info.sections >= 3) {
             const unsigned char *w = r + 40;
             const uint32_t wlen = le32(w + 8), woff = le32(w + 20), wraw = le32(w + 16);
             if (!exact_bytes(w, ".data\0\0", 8, false) ||
-                le32(w + 12) != (3 * align) ||
+                le32(w + 12) != image_end ||
                 (le32(w + 36) & UINT32_C(0xe0000000)) != UINT32_C(0xc0000000) ||
                 !wlen || wlen > DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
+                wraw > DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
                 (!wraw && woff) ||
                 (wraw && ((off < woff + wraw && woff < off + raw) ||
                           (roff < woff + wraw && woff < roff + rraw))))
                 return DOOR_PE_FORMAT;
+            result.data_rva = image_end;
             result.data_size = wlen;
             result.data_init = wraw < wlen ? wraw : wlen;
             result.data = wraw ? b + woff : NULL;
@@ -434,6 +436,7 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
     lab->iat_offset = result.iat_offset;
     lab->data_init = result.data_init;
     lab->data_size = result.data_size;
+    lab->data_rva = result.data_rva;
     lab->section_alignment = result.section_alignment;
     lab->import_count = result.import_count;
     lab->reloc_count = result.reloc_count;

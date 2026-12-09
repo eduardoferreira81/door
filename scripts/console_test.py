@@ -101,6 +101,7 @@ def exercise(client, transcript, fat, user_file):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
+        assert b"PE excede o limite do laboratorio." in command(b"runpe APPS/HUGE.EXE\r")
         for name in (b"WINPRINT", b"WIN4K", b"WINRELOC"):
             for _ in range(2):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
@@ -300,6 +301,9 @@ def main():
                            check=True)
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
             stdlib, stdobj, stdexe = work / "stdio.lib", work / "stdio.obj", work / "stdio.exe"
+            ro_obj = work / "win-ro.obj"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c",
+                            ROOT / "apps/win_ro_fixture.S", "-o", ro_obj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
@@ -309,13 +313,13 @@ def main():
                             "-o", stdobj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f7fffff0000",
-                            "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, stdlib],
+                            "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, ro_obj, stdlib],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, stdexe, "::APPS/WINPRINT.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
-                            f"/out:{compact}", stdobj, stdlib], check=True)
+                            f"/out:{compact}", stdobj, ro_obj, stdlib], check=True)
             compact_header = compact.read_bytes()
             nt = int.from_bytes(compact_header[60:64], "little")
             assert int.from_bytes(compact_header[nt + 56:nt + 60], "little") == 4096
@@ -326,7 +330,7 @@ def main():
                             "-fno-unwind-tables", "-DDOOR_WIN_RELOC_TEST", "-c",
                             ROOT / "apps/win_stdout_fixture.c", "-o", relocobj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
-                            "/nodefaultlib", f"/out:{relocexe}", relocobj, stdlib],
+                            "/nodefaultlib", f"/out:{relocexe}", relocobj, ro_obj, stdlib],
                            check=True)
             reloc_image = relocexe.read_bytes()
             nt = int.from_bytes(reloc_image[60:64], "little")
@@ -334,7 +338,8 @@ def main():
             assert int.from_bytes(reloc_image[nt+48:nt+56], "little") == 0x140000000
             assert reloc_image[table + 120:table + 126] == b".reloc"
             loc = int.from_bytes(reloc_image[table + 140:table + 144], "little")
-            assert int.from_bytes(reloc_image[loc:loc+4], "little") == 0x3000
+            assert int.from_bytes(reloc_image[loc:loc+4], "little") == int.from_bytes(
+                reloc_image[table+92:table+96], "little")
             assert reloc_image[loc + 9] >> 4 == 10
             subprocess.run(["mcopy", "-i", disk, relocexe, "::APPS/WINRELOC.EXE"], check=True)
             changed = bytearray(reloc_image)
@@ -350,6 +355,12 @@ def main():
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
             data = table + 80
             assert writable[data:data + 5] == b".data"
+            ro_rva = int.from_bytes(writable[table+52:table+56], "little")
+            iat_rva = int.from_bytes(writable[h+24+112+12*8:h+24+116+12*8], "little")
+            assert iat_rva - ro_rva >= 8192
+            assert 4096 < len(writable) <= 32768
+            text.write_bytes(writable + bytes(32769 - len(writable)))
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/HUGE.EXE"], check=True)
             assert int.from_bytes(writable[data + 8:data + 12], "little") > 8192
             assert int.from_bytes(writable[data + 16:data + 20], "little") < 4096
             changed = bytearray(writable)
@@ -388,7 +399,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and three-page writable data passed in fixed layouts and after DIR64 rebasing.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout, third-page imports and writable data passed in fixed layouts and after DIR64 rebasing.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

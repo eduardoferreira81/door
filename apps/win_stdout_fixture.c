@@ -14,7 +14,10 @@ static volatile uint32 *volatile relocated = &initialized;
 static volatile unsigned char *volatile relocated_tail = &zero_tail[8999];
 #endif
 
+extern const unsigned char door_win_ro[9000];
+
 void win_print(void) {
+    if (door_win_ro[0] != 33 || door_win_ro[8999] != 91) ExitProcess(10);
     static const char message[] = "OLA PELA INTERFACE WIN32\n";
     static const char bad[] = "NAO IMPRIMIR\t\n";
     if (initialized != 12345 || zero_tail[0] || zero_tail[8999]) ExitProcess(7);

@@ -228,7 +228,8 @@ static bool enable_nx(void) {
 
 
 enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
-       DATA_FRAME = FRAME_COUNT, PE_WRITE_FRAME, FRAME_CAPACITY = PE_WRITE_FRAME + DOOR_PE_LAB_DATA_PAGES };
+       DATA_FRAME = FRAME_COUNT,
+       FRAME_CAPACITY = FRAME_COUNT + DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -393,32 +394,50 @@ enum { PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZ
 _Static_assert(PE_STACK_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
                PE_STACK_SLOT < TABLE_ENTRIES - 1, "PE stack slot");
 
-static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned slot) {
-    if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
-    if (pe->data_size > DOOR_PE_LAB_DATA_PAGES * DOOR_PAGE_SIZE ||
-        pe->data_init > pe->data_size || pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS ||
-        (pe->data_init && !pe->data) || image->allocated != PE_WRITE_FRAME)
+/* The task page table is inactive until all validation and fixups complete. */
+static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
+                         const unsigned char *source, size_t init, size_t extent,
+                         uint64_t flags, unsigned *first) {
+    if (!extent || extent > FRAME_CAPACITY * DOOR_PAGE_SIZE ||
+        init > extent || (init && !source)) return false;
+    const unsigned pages = (extent + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
+    if (slot >= PE_STACK_SLOT - 1 || pages > PE_STACK_SLOT - 1 - slot ||
+        image->allocated >= FRAME_CAPACITY || pages > FRAME_CAPACITY - image->allocated)
         return false;
-    const unsigned pages = (pe->data_size + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
-    if (slot >= PE_STACK_SLOT - 1 || pages > PE_STACK_SLOT - 1 - slot) return false;
+    *first = image->allocated;
     for (unsigned page = 0; page < pages; ++page) {
+        if (image->frames[TABLE][slot + page] & PAGE_PRESENT) return false;
         const uintptr_t phys = pool_alloc(pool);
         if (!phys) return false;
         image->frames[image->allocated++] = (volatile uint64_t *)phys;
         volatile unsigned char *bytes = (volatile unsigned char *)phys;
         const size_t start = page * DOOR_PAGE_SIZE;
         for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
-            bytes[i] = start + i < pe->data_init ? pe->data[start + i] : 0;
-        image->frames[TABLE][slot + page] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
+            bytes[i] = start + i < init ? source[start + i] : 0;
+        image->frames[TABLE][slot + page] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX | flags;
     }
+    return true;
+}
+
+static void patch_pe_qword(TaskImage *image, unsigned first, size_t offset, uint64_t value) {
+    volatile unsigned char *p =
+        (volatile unsigned char *)image->frames[first + offset / DOOR_PAGE_SIZE];
+    for (unsigned k = 0; k < 8; ++k) p[offset % DOOR_PAGE_SIZE + k] = (unsigned char)(value >> (8*k));
+}
+
+static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned code) {
+    if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
+    if (pe->data_size > DOOR_PE_LAB_DATA_PAGES * DOOR_PAGE_SIZE ||
+        pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS || pe->data_rva < pe->section_alignment ||
+        pe->data_rva % DOOR_PAGE_SIZE) return false;
+    const unsigned slot = code + (pe->data_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
+    unsigned first;
+    if (!map_pe_pages(image, pool, slot, pe->data, pe->data_init, pe->data_size,
+                      PAGE_WRITE, &first)) return false;
     for (unsigned j = 0; j < pe->reloc_count; ++j) {
         const unsigned offset = pe->reloc[j].offset;
         if ((offset & 7u) || offset > pe->data_init || 8 > pe->data_init - offset) return false;
-        volatile unsigned char *bytes =
-            (volatile unsigned char *)image->frames[PE_WRITE_FRAME + offset / DOOR_PAGE_SIZE];
-        const uint64_t address = DOOR_USER_TEXT + pe->reloc[j].rva;
-        for (unsigned k = 0; k < 8; ++k)
-            bytes[offset % DOOR_PAGE_SIZE + k] = (unsigned char)(address >> (8*k));
+        patch_pe_qword(image, first, offset, DOOR_USER_TEXT + pe->reloc[j].rva);
     }
     return true;
 }
@@ -434,30 +453,12 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_STDOUT] = door_win_stdout_blob,
         [DOOR_WIN_WRITE] = door_win_write_blob
     };
-    if (!pe->rdata || pe->rdata_size > DOOR_PAGE_SIZE ||
+    if (!pe->rdata || pe->rdata_size > DOOR_PE_LAB_RDATA_PAGES * DOOR_PAGE_SIZE ||
         !pe->import_count || pe->import_count > DOOR_WIN_API_COUNT ||
-        pe->iat_offset > pe->rdata_size ||
+        (pe->iat_offset & 7u) || pe->iat_offset > pe->rdata_size ||
         8 * pe->import_count > pe->rdata_size - pe->iat_offset ||
         pe->size >= DOOR_PAGE_SIZE || !len || len > DOOR_PAGE_SIZE - pe->size)
         return false;
-    const uintptr_t phys = pool_alloc(pool);
-    if (!phys) return false;
-    image->frames[DATA_FRAME] = (volatile uint64_t *)phys;
-    ++image->allocated;
-    volatile unsigned char *bytes = (volatile unsigned char *)phys;
-    for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
-        bytes[i] = i < pe->rdata_size ? pe->rdata[i] : 0;
-    volatile unsigned char *text = (volatile unsigned char *)image->frames[TEXT];
-    for (size_t i = 0; i < len; ++i) text[pe->size + i] = door_win_exit_blob[i];
-    for (unsigned j = 0; j < pe->import_count; ++j) {
-        const unsigned id = pe->imports[j];
-        if (id >= DOOR_WIN_API_COUNT) return false;
-        const size_t offset = (uintptr_t)targets[id] - (uintptr_t)door_win_exit_blob;
-        if (offset >= len) return false;
-        const uint64_t target = DOOR_USER_TEXT + code * DOOR_PAGE_SIZE + pe->size + offset;
-        for (unsigned i = 0; i < 8; ++i)
-            bytes[pe->iat_offset + j*8 + i] = (unsigned char)(target >> (8 * i));
-    }
     volatile uint64_t *table = image->frames[TABLE];
     table[PE_STACK_SLOT] = table[1];
     table[1] = 0;
@@ -465,9 +466,21 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         table[1] = table[0];
         table[0] = 0;
     }
-    table[code + stride] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
+    unsigned first;
+    if (!map_pe_pages(image, pool, code + stride, pe->rdata, pe->rdata_size, pe->rdata_size,
+                      0, &first)) return false;
+    volatile unsigned char *text = (volatile unsigned char *)image->frames[TEXT];
+    for (size_t i = 0; i < len; ++i) text[pe->size + i] = door_win_exit_blob[i];
+    for (unsigned j = 0; j < pe->import_count; ++j) {
+        const unsigned id = pe->imports[j];
+        if (id >= DOOR_WIN_API_COUNT) return false;
+        const size_t offset = (uintptr_t)targets[id] - (uintptr_t)door_win_exit_blob;
+        if (offset >= len) return false;
+        patch_pe_qword(image, first, pe->iat_offset + j*8,
+                       DOOR_USER_TEXT + code * DOOR_PAGE_SIZE + pe->size + offset);
+    }
     *code_slot = code;
-    return map_pe_data(image, pool, pe, code + 2 * stride);
+    return map_pe_data(image, pool, pe, code);
 }
 
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */

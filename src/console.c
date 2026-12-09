@@ -150,15 +150,26 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
 #ifdef DOOR_VM_USER_FILE
 static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *path, bool pe_format) {
-    static unsigned char bytes[DOOR_APP_MAX_FILE];
+    static unsigned char bytes[DOOR_PE_LAB_FILE_MAX];
+    _Static_assert(DOOR_PE_LAB_FILE_MAX <= DOOR_FAT_INSPECT_LIMIT &&
+                   DOOR_PE_LAB_FILE_MAX >= DOOR_APP_MAX_FILE, "program buffer bounds");
     DoorFat16 fs;
     DoorApp app;
     DoorPeLab program;
     size_t size;
     const DoorFatStatus mounted = door_fat_mount(&fs, fat_sector, info->pool);
-    const DoorFatStatus loaded = mounted == DOOR_FAT_OK ?
-        door_fat_read(&fs, path, bytes, sizeof bytes, &size) : mounted;
+    DoorFatStatus loaded = mounted;
+    if (mounted == DOOR_FAT_OK) {
+        if (pe_format) {
+            uint32_t file_size;
+            loaded = door_fat_prefix(&fs, path, bytes, sizeof bytes, &size, &file_size);
+            if (loaded == DOOR_FAT_OK && size != file_size) loaded = DOOR_FAT_TOO_BIG;
+        } else {
+            loaded = door_fat_read(&fs, path, bytes, DOOR_APP_MAX_FILE, &size);
+        }
+    }
     if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
+    if (pe_format && loaded == DOOR_FAT_TOO_BIG) { write("PE excede o limite do laboratorio.\r\n"); return; }
     if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
     if (pe_format) {
         if (door_pe_lab(bytes, size, &program) != DOOR_PE_OK) {
