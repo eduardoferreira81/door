@@ -228,7 +228,8 @@ static bool exact_bytes(const unsigned char *data, const char *expected,
     return true;
 }
 
-enum { LAB_TEXT_RVA = DOOR_PE_LAB_STRIDE, LAB_DATA_RVA = 2 * DOOR_PE_LAB_STRIDE };
+enum { LAB_TEXT_RVA = DOOR_PE_LAB_STRIDE, LAB_DATA_RVA = 2 * DOOR_PE_LAB_STRIDE,
+       LAB_WRITABLE_RVA = 3 * DOOR_PE_LAB_STRIDE };
 
 static const unsigned char *in_lab_data(const unsigned char *data, uint32_t size,
                                          uint32_t rva, uint32_t count) {
@@ -307,10 +308,10 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
 
     const unsigned char *coff = b + le32(b + 60);
     const unsigned char *opt = coff + 24, *sec = b + info.section_table;
-    const bool win = info.sections == 2;
-    if ((!win && info.sections != 1) || info.subsystem != 3 ||
+    const bool win = info.sections >= 2;
+    if (info.sections > 3 || info.subsystem != 3 ||
         info.image_base != DOOR_USER_TEXT - LAB_TEXT_RVA ||
-        info.image_size != (win ? 3u : 2u) * LAB_TEXT_RVA ||
+        info.image_size != (info.sections + 1u) * LAB_TEXT_RVA ||
         le32(opt + 32) != LAB_TEXT_RVA || (le16(coff + 22) & 0x2000))
         return DOOR_PE_FORMAT;
 
@@ -347,6 +348,21 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
             return DOOR_PE_FORMAT;
         result.rdata = b + roff;
         result.rdata_size = len;
+        if (info.sections == 3) {
+            const unsigned char *w = r + 40;
+            const uint32_t wlen = le32(w + 8), woff = le32(w + 20), wraw = le32(w + 16);
+            if (!exact_bytes(w, ".data\0\0", 8, false) ||
+                le32(w + 12) != LAB_WRITABLE_RVA ||
+                (le32(w + 36) & UINT32_C(0xe0000000)) != UINT32_C(0xc0000000) ||
+                !wlen || wlen > 4096 ||
+                (!wraw && woff) ||
+                (wraw && ((off < woff + wraw && woff < off + raw) ||
+                          (roff < woff + wraw && woff < roff + rraw))))
+                return DOOR_PE_FORMAT;
+            result.data_size = wlen;
+            result.data_init = wraw < wlen ? wraw : wlen;
+            result.data = wraw ? b + woff : NULL;
+        }
     }
     *lab = result;
     return DOOR_PE_OK;

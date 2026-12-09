@@ -228,7 +228,7 @@ static bool enable_nx(void) {
 
 
 enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
-       DATA_FRAME = FRAME_COUNT, FRAME_CAPACITY };
+       DATA_FRAME = FRAME_COUNT, PE_WRITE_FRAME, FRAME_CAPACITY };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -389,8 +389,28 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[];
-enum { PE_RDATA_SLOT = (DOOR_USER_PE_RDATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE };
-_Static_assert(PE_RDATA_SLOT > 3 && PE_RDATA_SLOT < TABLE_ENTRIES, "PE data slot");
+enum {
+    PE_RDATA_SLOT = (DOOR_USER_PE_RDATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
+    PE_WRITE_SLOT = (DOOR_USER_PE_DATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE
+};
+_Static_assert(PE_RDATA_SLOT > 3 && PE_RDATA_SLOT < PE_WRITE_SLOT &&
+               PE_WRITE_SLOT < TABLE_ENTRIES, "PE data slots");
+
+static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
+    if (!pe->data_size) return !pe->data_init;
+    if (pe->data_size > DOOR_PAGE_SIZE || pe->data_init > pe->data_size ||
+        (pe->data_init && !pe->data) || image->allocated != PE_WRITE_FRAME)
+        return false;
+    const uintptr_t phys = pool_alloc(pool);
+    if (!phys) return false;
+    image->frames[PE_WRITE_FRAME] = (volatile uint64_t *)phys;
+    ++image->allocated;
+    volatile unsigned char *bytes = (volatile unsigned char *)phys;
+    for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
+        bytes[i] = i < pe->data_init ? pe->data[i] : 0;
+    image->frames[TABLE][PE_WRITE_SLOT] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
+    return true;
+}
 
 static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
     const size_t len = (uintptr_t)door_win_exit_blob_end - (uintptr_t)door_win_exit_blob;
@@ -424,7 +444,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
             bytes[pe->iat_offset + j*8 + i] = (unsigned char)(target >> (8 * i));
     }
     image->frames[TABLE][PE_RDATA_SLOT] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
-    return true;
+    return map_pe_data(image, pool, pe);
 }
 
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */
