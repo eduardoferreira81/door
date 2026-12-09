@@ -319,7 +319,7 @@ static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
         const uint32_t rva = (uint32_t)(value - preferred);
         const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
         if (!((rva >= stride && rva - stride < lab->size) ||
-              (rva >= 2 * stride && rva - 2 * stride < lab->rdata_size) ||
+              (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
               (rva >= page && rva - page < lab->data_size))) return false;
         lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, (uint16_t)rva};
     }
@@ -359,15 +359,17 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
     }
 
     const uint32_t bytes = le32(sec + 8), raw = le32(sec + 16), off = le32(sec + 20);
+    const uint32_t text_limit = win ? DOOR_PE_LAB_TEXT_PAGES * DOOR_PE_STANDARD_STRIDE :
+                                     DOOR_PE_STANDARD_STRIDE;
     if (!exact_bytes(sec, ".text\0\0", 8, false) ||
         le32(sec + 12) != align ||
         (le32(sec + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x60000000) ||
-        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < align ||
+        !bytes || bytes > raw || raw > text_limit || info.entry_rva < align ||
         info.entry_rva - align >= bytes || !fits(off, bytes, (uint32_t)n))
         return DOOR_PE_FORMAT;
 
     DoorPeLab result = {0};
-    uint32_t image_end = 2 * align;
+    uint32_t image_end = align + ((raw + align - 1u) / align) * align;
     result.code = b + off;
     result.size = bytes;
     result.entry = info.entry_rva - align;
@@ -377,16 +379,17 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
         const uint32_t len = le32(r + 8), roff = le32(r + 20), rraw = le32(r + 16);
         uint32_t iat_size, iat_rva;
         if (!exact_bytes(r, ".rdata\0", 8, false) ||
-            le32(r + 12) != (2 * align) ||
+            le32(r + 12) != image_end ||
             (le32(r + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
             !len || len > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
             len > rraw || rraw > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE || !fits(roff, len, (uint32_t)n) ||
             (off < roff + rraw && roff < off + raw) ||
             !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva) ||
-            !lab_imports(b + roff, len, 2 * align, &info, iat_rva, iat_size, &result))
+            !lab_imports(b + roff, len, image_end, &info, iat_rva, iat_size, &result))
             return DOOR_PE_FORMAT;
         result.rdata = b + roff;
         result.rdata_size = len;
+        result.rdata_rva = image_end;
         image_end += ((rraw + align - 1u) / align) * align;
         if (info.sections >= 3) {
             const unsigned char *w = r + 40;
@@ -433,6 +436,7 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
     lab->size = result.size;
     lab->entry = result.entry;
     lab->rdata_size = result.rdata_size;
+    lab->rdata_rva = result.rdata_rva;
     lab->iat_offset = result.iat_offset;
     lab->data_init = result.data_init;
     lab->data_size = result.data_size;

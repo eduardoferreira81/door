@@ -43,7 +43,7 @@ typedef struct { uint16_t offset, rva; } DoorPeLabReloc;
 typedef struct {
     const unsigned char *code, *rdata, *data;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
-    unsigned import_count, section_alignment, reloc_count, data_rva;
+    unsigned import_count, section_alignment, reloc_count, data_rva, rdata_rva;
     DoorPeLabReloc reloc[DOOR_PE_LAB_MAX_RELOCS];
     DoorWinApi imports[DOOR_WIN_API_COUNT];
 } DoorPeLab;

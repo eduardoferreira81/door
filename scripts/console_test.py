@@ -355,6 +355,7 @@ def main():
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
             data = table + 80
             assert writable[data:data + 5] == b".data"
+            assert int.from_bytes(writable[table+8:table+12], "little") > 8192
             ro_rva = int.from_bytes(writable[table+52:table+56], "little")
             iat_rva = int.from_bytes(writable[h+24+112+12*8:h+24+116+12*8], "little")
             assert iat_rva - ro_rva >= 8192
@@ -399,7 +400,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout, third-page imports and writable data passed in fixed layouts and after DIR64 rebasing.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout, third-page code, imports and writable data passed in fixed layouts and after DIR64 rebasing.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
