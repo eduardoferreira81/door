@@ -418,7 +418,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 heap and last-error behavior passed with the 2048-page VM pool.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 code, arguments and heap passed in three separate 2 MiB page-table regions.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

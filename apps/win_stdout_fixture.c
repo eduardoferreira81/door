@@ -30,7 +30,8 @@ static void check_heap(void) {
         HeapAlloc(heap, 4, 1) || HeapAlloc(heap, 0, ~0ULL) || GetLastError() != 711)
         ExitProcess(15);
     volatile unsigned char *block = HeapAlloc(heap, 0, 256);
-    if (!block || ((unsigned long long)block & 15) || block[0] || block[255])
+    if (!block || ((unsigned long long)block & 15) || block[0] || block[255] ||
+        ((unsigned long long)block >> 21) <= ((unsigned long long)GetCommandLineW() >> 21))
         ExitProcess(16);
     block[0] = 119;
     block[255] = 77;
@@ -58,7 +59,9 @@ void win_print(void) {
     if (GetLastError()) ExitProcess(22);
     check_heap();
     const unsigned short *line = GetCommandLineW();
-    if (!line || line != GetCommandLineW()) ExitProcess(11);
+    if (!line || line != GetCommandLineW() ||
+        ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))
+        ExitProcess(11);
     static const char prefix[] = "APPS\\WIN";
     unsigned pos = 0;
     for (; prefix[pos]; ++pos)

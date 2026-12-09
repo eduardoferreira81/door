@@ -227,10 +227,10 @@ static bool enable_nx(void) {
 }
 
 
-enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
+enum { TASK_LEAF_LIMIT = 6, ROOT = 0, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
        DATA_FRAME = FRAME_COUNT,
        FRAME_CAPACITY = FRAME_COUNT + DOOR_PE_LAB_TEXT_PAGES +
-                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 2 };
+                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 2 + TASK_LEAF_LIMIT - 1 };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -402,7 +402,7 @@ enum {
 _Static_assert(PE_GLUE_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
                PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_HEAP_SLOT &&
                PE_HEAP_SLOT < PE_STACK_SLOT - 1 &&
-               PE_STACK_SLOT < TABLE_ENTRIES - 1,
+               PE_STACK_SLOT < TASK_LEAF_LIMIT * TABLE_ENTRIES - 1,
                "PE sections, glue and stack must have distinct ranges");
 _Static_assert(DOOR_WIN_HEAP_BLOCK == (1u << DOOR_WIN_HEAP_BLOCK_SHIFT) &&
                DOOR_WIN_HEAP_BLOCK * 16 == DOOR_PAGE_SIZE && (DOOR_WIN_HEAP_MASK + 1) == (1u << 15),
@@ -410,6 +410,27 @@ _Static_assert(DOOR_WIN_HEAP_BLOCK == (1u << DOOR_WIN_HEAP_BLOCK_SHIFT) &&
 _Static_assert(DOOR_USER_PE_LASTERR >= DOOR_USER_PE_HEAP + sizeof(uint32_t) &&
                DOOR_USER_PE_LASTERR + sizeof(uint32_t) <= DOOR_USER_PE_HEAP + DOOR_WIN_HEAP_BLOCK,
                "last error must not overlap the heap bitmap or blocks");
+
+/* Resolve a leaf table inside the task's private directory. It is not shared
+ * with boot paging or with another task, and joins ordinary frame cleanup. */
+static volatile uint64_t *task_leaf(TaskImage *image, PagePool *pool, unsigned slot) {
+    const unsigned directory = slot / TABLE_ENTRIES;
+    if (directory >= TASK_LEAF_LIMIT) return NULL;
+    volatile uint64_t *dir = image->frames[DIRECTORY];
+    const uint64_t existing = dir[directory];
+    if (existing & PAGE_PRESENT) {
+        if ((existing & (PAGE_USER | PAGE_LARGE)) != PAGE_USER) return NULL;
+        return (volatile uint64_t *)(uintptr_t)(existing & PHYSICAL_FRAME_MASK);
+    }
+    if (!pool || image->allocated >= FRAME_CAPACITY) return NULL;
+    const uintptr_t phys = pool_alloc(pool);
+    if (!phys) return NULL;
+    volatile uint64_t *leaf = (volatile uint64_t *)phys;
+    image->frames[image->allocated++] = leaf;
+    for (unsigned i = 0; i < TABLE_ENTRIES; ++i) leaf[i] = 0;
+    dir[directory] = entry(leaf) | PAGE_USER;
+    return leaf;
+}
 
 /* The task page table is inactive until all validation and fixups complete. */
 static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
@@ -419,12 +440,17 @@ static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
         init > extent || (init && !source) || ((flags & PAGE_WRITE) && !(flags & PAGE_NX)))
         return false;
     const unsigned pages = (extent + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
-    if (slot >= PE_STACK_SLOT - 1 || pages > PE_STACK_SLOT - 1 - slot ||
-        image->allocated >= FRAME_CAPACITY || pages > FRAME_CAPACITY - image->allocated)
-        return false;
+    if (slot >= PE_STACK_SLOT - 1 || pages > PE_STACK_SLOT - 1 - slot) return false;
+    /* Allocate needed tables before data frames so fixups index only data. */
+    for (unsigned page = 0; page < pages; ++page) {
+        volatile uint64_t *leaf = task_leaf(image, pool, slot + page);
+        if (!leaf || (leaf[(slot + page) % TABLE_ENTRIES] & PAGE_PRESENT)) return false;
+    }
+    if (pages > FRAME_CAPACITY - image->allocated) return false;
     *first = image->allocated;
     for (unsigned page = 0; page < pages; ++page) {
-        if (image->frames[TABLE][slot + page] & PAGE_PRESENT) return false;
+        volatile uint64_t *leaf = task_leaf(image, NULL, slot + page);
+        if (!leaf) return false;
         const uintptr_t phys = pool_alloc(pool);
         if (!phys) return false;
         image->frames[image->allocated++] = (volatile uint64_t *)phys;
@@ -432,7 +458,7 @@ static bool map_pe_pages(TaskImage *image, PagePool *pool, unsigned slot,
         const size_t start = page * DOOR_PAGE_SIZE;
         for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
             bytes[i] = start + i < init ? source[start + i] : 0;
-        image->frames[TABLE][slot + page] = phys | PAGE_PRESENT | PAGE_USER | flags;
+        leaf[(slot + page) % TABLE_ENTRIES] = phys | PAGE_PRESENT | PAGE_USER | flags;
     }
     return true;
 }
@@ -486,7 +512,10 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         pe->size > DOOR_PE_LAB_TEXT_PAGES * DOOR_PAGE_SIZE || !len || len > DOOR_PAGE_SIZE)
         return false;
     volatile uint64_t *table = image->frames[TABLE];
-    table[PE_STACK_SLOT] = table[1];
+    volatile uint64_t *stack_leaf = task_leaf(image, pool, PE_STACK_SLOT);
+    const unsigned stack_index = PE_STACK_SLOT % TABLE_ENTRIES;
+    if (!stack_leaf || (stack_leaf[stack_index] & PAGE_PRESENT)) return false;
+    stack_leaf[stack_index] = table[1];
     table[1] = 0;
     if (compact) {
         table[1] = table[0];
