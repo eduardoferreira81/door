@@ -228,7 +228,7 @@ static bool enable_nx(void) {
 
 
 enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
-       DATA_FRAME = FRAME_COUNT, PE_WRITE_FRAME, FRAME_CAPACITY };
+       DATA_FRAME = FRAME_COUNT, PE_WRITE_FRAME, FRAME_CAPACITY = PE_WRITE_FRAME + DOOR_PE_LAB_DATA_PAGES };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -390,29 +390,36 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[];
 enum { PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1 };
-_Static_assert(PE_STACK_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + 1 &&
+_Static_assert(PE_STACK_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
                PE_STACK_SLOT < TABLE_ENTRIES - 1, "PE stack slot");
 
 static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned slot) {
-    if (!pe->data_size) return !pe->data_init;
-    if (pe->data_size > DOOR_PAGE_SIZE || pe->data_init > pe->data_size ||
+    if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
+    if (pe->data_size > DOOR_PE_LAB_DATA_PAGES * DOOR_PAGE_SIZE ||
+        pe->data_init > pe->data_size || pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS ||
         (pe->data_init && !pe->data) || image->allocated != PE_WRITE_FRAME)
         return false;
-    const uintptr_t phys = pool_alloc(pool);
-    if (!phys) return false;
-    image->frames[PE_WRITE_FRAME] = (volatile uint64_t *)phys;
-    ++image->allocated;
-    volatile unsigned char *bytes = (volatile unsigned char *)phys;
-    for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
-        bytes[i] = i < pe->data_init ? pe->data[i] : 0;
-    if (pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS) return false;
+    const unsigned pages = (pe->data_size + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
+    if (slot >= PE_STACK_SLOT - 1 || pages > PE_STACK_SLOT - 1 - slot) return false;
+    for (unsigned page = 0; page < pages; ++page) {
+        const uintptr_t phys = pool_alloc(pool);
+        if (!phys) return false;
+        image->frames[image->allocated++] = (volatile uint64_t *)phys;
+        volatile unsigned char *bytes = (volatile unsigned char *)phys;
+        const size_t start = page * DOOR_PAGE_SIZE;
+        for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
+            bytes[i] = start + i < pe->data_init ? pe->data[start + i] : 0;
+        image->frames[TABLE][slot + page] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
+    }
     for (unsigned j = 0; j < pe->reloc_count; ++j) {
         const unsigned offset = pe->reloc[j].offset;
-        if (offset > pe->data_init || 8 > pe->data_init - offset) return false;
+        if ((offset & 7u) || offset > pe->data_init || 8 > pe->data_init - offset) return false;
+        volatile unsigned char *bytes =
+            (volatile unsigned char *)image->frames[PE_WRITE_FRAME + offset / DOOR_PAGE_SIZE];
         const uint64_t address = DOOR_USER_TEXT + pe->reloc[j].rva;
-        for (unsigned k = 0; k < 8; ++k) bytes[offset + k] = (unsigned char)(address >> (8*k));
+        for (unsigned k = 0; k < 8; ++k)
+            bytes[offset % DOOR_PAGE_SIZE + k] = (unsigned char)(address >> (8*k));
     }
-    image->frames[TABLE][slot] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
     return true;
 }
 

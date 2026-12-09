@@ -8,24 +8,29 @@ __declspec(dllimport) int WriteFile(void *handle, const void *buffer, uint32 cou
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
-static volatile unsigned char zero_tail[768];
+static volatile unsigned char zero_tail[9000];
 #ifdef DOOR_WIN_RELOC_TEST
 static volatile uint32 *volatile relocated = &initialized;
+static volatile unsigned char *volatile relocated_tail = &zero_tail[8999];
 #endif
 
 void win_print(void) {
     static const char message[] = "OLA PELA INTERFACE WIN32\n";
     static const char bad[] = "NAO IMPRIMIR\t\n";
-    if (initialized != 12345 || zero_tail[0] || zero_tail[767]) ExitProcess(7);
+    if (initialized != 12345 || zero_tail[0] || zero_tail[8999]) ExitProcess(7);
 #ifdef DOOR_WIN_RELOC_TEST
-    if (relocated != &initialized) ExitProcess(9);
+    if (relocated != &initialized || relocated_tail != &zero_tail[8999]) ExitProcess(9);
     *relocated += 1;
 #else
     initialized += 1;
 #endif
     zero_tail[0] = 13;
-    zero_tail[767] = 99;
-    if (initialized != 12346 || zero_tail[0] != 13 || zero_tail[767] != 99)
+#ifdef DOOR_WIN_RELOC_TEST
+    *relocated_tail = 99;
+#else
+    zero_tail[8999] = 99;
+#endif
+    if (initialized != 12346 || zero_tail[0] != 13 || zero_tail[8999] != 99)
         ExitProcess(8);
     uint32 n = 9;
     void *const handle = GetStdHandle((uint32)-11);

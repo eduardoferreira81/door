@@ -106,7 +106,7 @@ def exercise(client, transcript, fat, user_file):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
                 assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
                 assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
-        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE"):
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BIGDATA"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
@@ -350,8 +350,12 @@ def main():
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
             data = table + 80
             assert writable[data:data + 5] == b".data"
-            assert int.from_bytes(writable[data + 8:data + 12], "little") > int.from_bytes(
-                writable[data + 16:data + 20], "little")
+            assert int.from_bytes(writable[data + 8:data + 12], "little") > 8192
+            assert int.from_bytes(writable[data + 16:data + 20], "little") < 4096
+            changed = bytearray(writable)
+            changed[data+8:data+12] = (5 * 4096).to_bytes(4, "little")
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BIGDATA.EXE"], check=True)
             changed = bytearray(writable)
             changed[data + 39] |= 0x20  # Never map writable bytes as executable.
             text.write_bytes(changed)
@@ -384,7 +388,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and writable data passed in fixed layouts and after DIR64 rebasing.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and three-page writable data passed in fixed layouts and after DIR64 rebasing.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
