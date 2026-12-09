@@ -318,31 +318,42 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
     return false;
 }
 
-/* One data page can hold initialized internal pointers. The linker describes
- * fixups in one block; no relocation changes executable or import bytes. */
+/* Apply only aligned internal DIR64 values in initialized writable data.
+ * Each block owns a distinct page; execute and import bytes remain unchanged. */
 static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
                        DoorPeLab *lab) {
-    const uint32_t page = lab->data_rva;
-    if (len < 12 || len % 4 || len > 8 + 4 * DOOR_PE_LAB_MAX_RELOCS ||
-        le32(p) != page || le32(p + 4) != len || !lab->data)
-        return false;
-    for (uint32_t i = 8; i < len; i += 2) {
-        const uint16_t entry = le16(p + i);
-        if (!entry) continue; /* ABSOLUTE padding. */
-        const uint16_t at = entry & 0xfffu;
-        if ((entry >> 12) != 10 || (at & 7u) ||
-            !fits(at, 8, (uint32_t)lab->data_init) ||
-            lab->reloc_count == DOOR_PE_LAB_MAX_RELOCS) return false;
-        for (unsigned j = 0; j < lab->reloc_count; ++j)
-            if (lab->reloc[j].offset == at) return false;
-        const uint64_t value = le32(lab->data + at) | (uint64_t)le32(lab->data + at + 4) << 32;
-        if (value < preferred || value - preferred > UINT32_MAX) return false;
-        const uint32_t rva = (uint32_t)(value - preferred);
-        const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
-        if (!((rva >= stride && rva - stride < lab->size) ||
-              (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
-              (rva >= page && rva - page < lab->data_size))) return false;
-        lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, rva};
+    if (!lab->data || len < 12 || len % 4) return false;
+    const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
+    uint32_t previous = 0;
+    for (uint32_t pos = 0; pos < len;) {
+        if (!fits(pos, 8, len)) return false;
+        const uint32_t page = le32(p + pos), block = le32(p + pos + 4);
+        if (page <= previous || (page & (stride - 1u)) || page < lab->data_rva ||
+            page - lab->data_rva >= lab->data_init ||
+            block < 12 || block % 4 || !fits(pos, block, len)) return false;
+        const uint32_t before = lab->reloc_count;
+        for (unsigned i = 8; i < block; i += 2) {
+            const uint16_t entry = le16(p + pos + i);
+            if (!entry) continue; /* ABSOLUTE padding. */
+            const uint32_t at = (page - lab->data_rva) + (entry & 0xfffu);
+            if ((entry >> 12) != 10 || (at & 7u) ||
+                !fits(at, 8, (uint32_t)lab->data_init) ||
+                lab->reloc_count == DOOR_PE_LAB_MAX_RELOCS) return false;
+            for (unsigned j = before; j < lab->reloc_count; ++j)
+                if (lab->reloc[j].offset == at) return false;
+            const uint64_t value = le32(lab->data + at) |
+                (uint64_t)le32(lab->data + at + 4) << 32;
+            if (value < preferred || value - preferred > UINT32_MAX) return false;
+            const uint32_t rva = (uint32_t)(value - preferred);
+            if (!((rva >= stride && rva - stride < lab->size) ||
+                  (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
+                  (rva >= lab->data_rva && rva - lab->data_rva < lab->data_size)))
+                return false;
+            lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){(uint16_t)at, rva};
+        }
+        if (lab->reloc_count == before) return false;
+        previous = page;
+        pos += block;
     }
     return lab->reloc_count != 0;
 }
@@ -452,7 +463,9 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
                 const unsigned char *l = w + 40;
                 const uint32_t llen = le32(l + 8), loff = le32(l + 20), lraw = le32(l + 16);
                 uint32_t dir_size, dir_rva;
-                unsigned char reloc_block[8 + 4 * DOOR_PE_LAB_MAX_RELOCS];
+                /* Per page: eight-byte header and at most one padding word. */
+                unsigned char reloc_block[10 * DOOR_PE_LAB_DATA_INIT_PAGES +
+                                          2 * DOOR_PE_LAB_MAX_RELOCS];
                 if (!exact_bytes(l, ".reloc\0", 8, false) ||
                     le32(l + 12) != image_end ||
                     (le32(l + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||

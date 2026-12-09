@@ -115,7 +115,7 @@ def exercise(client, transcript, fat, user_file):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert b"Codigo de saida: 74\r\n" in big, big
-        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BIGDATA"):
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BADDUP", b"BIGDATA"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
@@ -371,6 +371,13 @@ def main():
             assert int.from_bytes(reloc_image[loc:loc+4], "little") == int.from_bytes(
                 reloc_image[table+92:table+96], "little")
             assert reloc_image[loc + 9] >> 4 == 10
+            first_block_size = int.from_bytes(reloc_image[loc+4:loc+8], "little")
+            second_block = loc + first_block_size
+            assert first_block_size == 12
+            first_page = int.from_bytes(reloc_image[loc:loc+4], "little")
+            second_page = int.from_bytes(reloc_image[second_block:second_block+4], "little")
+            assert second_page == first_page + 4096
+            assert reloc_image[second_block + 9] >> 4 == 10
             subprocess.run(["mcopy", "-i", disk, relocexe, "::APPS/WINRELOC.EXE"], check=True)
             changed = bytearray(reloc_image)
             changed[loc + 9] = (changed[loc + 9] & 15) | 0x30
@@ -380,6 +387,10 @@ def main():
             changed[loc:loc+4] = (0x1000).to_bytes(4, "little")
             text.write_bytes(changed)
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADPAGE.EXE"], check=True)
+            changed[loc:loc+4] = first_page.to_bytes(4, "little")
+            changed[second_block:second_block+4] = first_page.to_bytes(4, "little")
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADDUP.EXE"], check=True)
             writable = stdexe.read_bytes()
             h = int.from_bytes(writable[60:64], "little")
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
@@ -445,7 +456,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, and cleaned up both runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

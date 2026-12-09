@@ -18,6 +18,8 @@ enum { ZERO_TAIL_BYTES = 2 * 1024 * 1024 + 1 };
 static volatile unsigned char zero_tail[ZERO_TAIL_BYTES];
 #ifdef DOOR_WIN_RELOC_TEST
 static volatile uint32 *volatile relocated = &initialized;
+#pragma section(".data$z", read, write)
+__declspec(allocate(".data$z")) __declspec(align(4096))
 static volatile unsigned char *volatile relocated_tail = &zero_tail[ZERO_TAIL_BYTES - 1];
 #endif
 
