@@ -572,7 +572,7 @@ static bool map_pe_file_run(TaskImage *image, PagePool *pool, const DoorPeLab *p
 
 static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                             const uint16_t *line, size_t units, unsigned *code_slot, PePageRun *run,
-                            PePageRun *text_run, PePageRun *ro_run) {
+                            PePageRun *text_run, PePageRun *ro_run, PePageRun *meta_run) {
     const bool compact = pe->section_alignment == DOOR_PE_STANDARD_STRIDE;
     if (!compact && pe->section_alignment != DOOR_PE_LAB_STRIDE) return false;
     const unsigned code = compact ? 1 : 0;
@@ -624,6 +624,13 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (!patch_pe_iat(image, ro_slot, pe->iat_offset + j*8,
                           DOOR_USER_PE_GLUE + offset)) return false;
     }
+    if (pe->pdata_size) {
+        if (!compact || pe->pdata_size > DOOR_PE_LAB_PDATA_BYTES ||
+            pe->pdata_rva <= pe->rdata_rva || pe->pdata_rva % DOOR_PAGE_SIZE) return false;
+        const unsigned slot = code + (pe->pdata_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
+        if (!map_pe_file_run(image, pool, pe, slot, 0, pe->pdata_offset, pe->pdata_size,
+                             PAGE_NX, meta_run)) return false;
+    }
     *code_slot = code;
     return map_pe_data(image, pool, pe, code, run) &&
            map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
@@ -656,10 +663,10 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     PagePoolBitmap before;
     pool_snapshot(pool, &before);
     unsigned code_slot = 0;
-    PePageRun run = {0}, text_run = {0}, ro_run = {0};
+    PePageRun run = {0}, text_run = {0}, ro_run = {0}, meta_run = {0};
     const size_t first_page = app->size < DOOR_PAGE_SIZE ? app->size : DOOR_PAGE_SIZE;
     if (prepare_task_image(&image, pool, root, app->code, app->code + first_page) &&
-        (win ? bind_pe_imports(&image, pool, pe, line, units, &code_slot, &run, &text_run, &ro_run) :
+        (win ? bind_pe_imports(&image, pool, pe, line, units, &code_slot, &run, &text_run, &ro_run, &meta_run) :
                map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         const uint64_t code = DOOR_USER_TEXT + code_slot * DOOR_PAGE_SIZE;
@@ -680,7 +687,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     const bool data_released = release_pe_run(&image, pool, &run);
     const bool text_released = release_pe_run(&image, pool, &text_run);
     const bool ro_released = release_pe_run(&image, pool, &ro_run);
-    if (!release_task_image(&image, pool) || !data_released || !text_released || !ro_released ||
+    const bool meta_released = release_pe_run(&image, pool, &meta_run);
+    if (!release_task_image(&image, pool) || !data_released || !text_released || !ro_released || !meta_released ||
         !pool_unchanged(pool, &before))
         result = DOOR_PROBE_FAILED;
     const uint32_t count = door_app_output_count;

@@ -18,6 +18,20 @@ door_win_ro:
     .space 8999, 0x90
 #endif
     .globl door_win_text_tail
+#ifdef DOOR_WIN_PDATA
+    .seh_proc door_win_text_tail
+#endif
 door_win_text_tail:
+#ifdef DOOR_WIN_PDATA
+    subq $8, %rsp
+    .seh_stackalloc 8
+    .seh_endprologue
+#endif
     movl $91, %eax
+#ifdef DOOR_WIN_PDATA
+    addq $8, %rsp
+#endif
     ret
+#ifdef DOOR_WIN_PDATA
+    .seh_endproc
+#endif

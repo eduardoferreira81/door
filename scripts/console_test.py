@@ -113,7 +113,7 @@ def exercise(client, transcript, fat, user_file):
         assert b"PE excede o limite do laboratorio." in command(b"runpe APPS/HUGE.EXE\r")
         with_args = command(b'runpe APPS/WINPRINT.EXE  :memory: "SELECT 1;"\r')
         assert b"Codigo de saida: 75\r\n" in with_args, with_args
-        for name in (b"WINPRINT", b"WIN4K", b"WINRELOC", b"WINFAR"):
+        for name in (b"WINPRINT", b"WIN4K", b"WINRELOC", b"WINMETA", b"WINFAR"):
             for _ in range(2):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
                 assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
@@ -122,7 +122,7 @@ def exercise(client, transcript, fat, user_file):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert b"Codigo de saida: 74\r\n" in big, big
-        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BADDUP", b"BIGDATA"):
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BADDUP", b"BADMETA", b"BIGDATA"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
@@ -432,6 +432,27 @@ def main():
             changed[second_block:second_block+4] = first_page.to_bytes(4, "little")
             text.write_bytes(changed)
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADDUP.EXE"], check=True)
+            metaobj, metaexe = work / "win-meta.obj", work / "win-meta.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-DDOOR_WIN_PDATA", "-c",
+                            ROOT / "apps/win_ro_fixture.S", "-o", metaobj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
+                            "/nodefaultlib", f"/out:{metaexe}", relocobj, metaobj, stdlib], check=True)
+            meta = metaexe.read_bytes()
+            nt = int.from_bytes(meta[60:64], "little")
+            opt = nt + 24
+            table = opt + int.from_bytes(meta[nt+20:nt+22], "little")
+            pdata = table + 3 * 40
+            assert meta[pdata:pdata+6] == b".pdata" and meta[pdata+40:pdata+46] == b".reloc"
+            size = int.from_bytes(meta[pdata+8:pdata+12], "little")
+            raw = int.from_bytes(meta[pdata+20:pdata+24], "little")
+            assert size == 12
+            assert meta[opt+112+3*8:opt+116+3*8] == meta[pdata+12:pdata+16]
+            assert int.from_bytes(meta[raw+4:raw+8], "little") > int.from_bytes(meta[raw:raw+4], "little")
+            subprocess.run(["mcopy", "-i", disk, metaexe, "::APPS/WINMETA.EXE"], check=True)
+            bad = bytearray(meta)
+            bad[raw+4:raw+8] = bad[raw:raw+4]  # Empty function range.
+            text.write_bytes(bad)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADMETA.EXE"], check=True)
             writable = stdexe.read_bytes()
             h = int.from_bytes(writable[60:64], "little")
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
@@ -497,7 +518,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, admitted validated .pdata metadata without unwinding, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 
