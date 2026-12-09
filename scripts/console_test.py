@@ -65,6 +65,7 @@ def exercise(client, transcript, fat, user_file):
     until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
     until(PROMPT)
     if user_file:
+        assert b"Paginas no alocador de RAM: 2048\r\n" in command(b"mem\r")
         assert b"Teste VM: run" in command(b"help\r")
         assert b"Formato DOORAPP invalido." in command(b"run APPS/BAD.APP\r")
         assert b"Programa nao encontrado." in command(b"run APPS/MISSING.APP\r")
@@ -417,7 +418,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 heap and last-error behavior verified across fresh processes.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 heap and last-error behavior passed with the 2048-page VM pool.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

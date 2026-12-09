@@ -539,7 +539,9 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     image.allocated = 0;
     _Alignas(16) UserContext context;
     unsigned result = DOOR_PROBE_FAILED;
-    const uint64_t root = read_cr3(), before = pool->used;
+    const uint64_t root = read_cr3();
+    PagePoolBitmap before;
+    pool_snapshot(pool, &before);
     unsigned code_slot = 0;
     const size_t first_page = app->size < DOOR_PAGE_SIZE ? app->size : DOOR_PAGE_SIZE;
     if (prepare_task_image(&image, pool, root, app->code, app->code + first_page) &&
@@ -560,7 +562,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         door_app_output_active = 0;
         door_app_exit_text = door_app_exit_top = 0;
     }
-    if (!release_task_image(&image, pool) || pool->used != before)
+    if (!release_task_image(&image, pool) || !pool_unchanged(pool, &before))
         result = DOOR_PROBE_FAILED;
     const uint32_t count = door_app_output_count;
     if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) {
@@ -593,7 +595,9 @@ typedef enum { PAIR_COOPERATIVE, PAIR_FAULT, PAIR_MIXED } PairMode;
 static bool test_task_pair(PagePool *pool, PairMode mode) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
-    const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
+    const uint64_t kernel_cr3 = read_cr3();
+    PagePoolBitmap used_before;
+    pool_snapshot(pool, &used_before);
     uint64_t trace = 0;
     unsigned ready = 3, budget = 8;
     bool success = false, preempted = false;
@@ -641,7 +645,7 @@ static bool test_task_pair(PagePool *pool, PairMode mode) {
 done:
     for (unsigned i = 0; i < 2; ++i)
         if (!release_task_image(&image[i], pool)) success = false;
-    return success && pool->used == used_before;
+    return success && pool_unchanged(pool, &used_before);
 }
 
 bool door_scheduler_selftest(PagePool *pool) {
@@ -652,7 +656,9 @@ bool door_scheduler_selftest(PagePool *pool) {
 bool door_preemption_selftest(PagePool *pool) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
-    const uint64_t kernel_cr3 = read_cr3(), used_before = pool->used;
+    const uint64_t kernel_cr3 = read_cr3();
+    PagePoolBitmap used_before;
+    pool_snapshot(pool, &used_before);
     bool success = false;
     if (!enable_nx() || !legacy_fx_ready()) return false;
     for (unsigned i = 0; i < 2; ++i) {
@@ -675,5 +681,5 @@ bool door_preemption_selftest(PagePool *pool) {
 done:
     for (unsigned i = 0; i < 2; ++i)
         if (!release_task_image(&image[i], pool)) success = false;
-    return success && pool->used == used_before && test_task_pair(pool, PAIR_MIXED);
+    return success && pool_unchanged(pool, &used_before) && test_task_pair(pool, PAIR_MIXED);
 }

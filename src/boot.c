@@ -264,14 +264,23 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_PAGING_OWNED frames=");
     serial_hex(table_frames);
     serial_write("\r\n");
+#ifdef DOOR_VM_USER_FILE
+    const unsigned reserve_pages = DOOR_LAB_POOL_PAGES;
+#else
+    const unsigned reserve_pages = DOOR_CONVENTIONAL_POOL_PAGES;
+#endif
     const uintptr_t conventional = door_memory_pick_extent(memory_map, size, stride,
-                                                            DOOR_CONVENTIONAL_POOL_PAGES);
-    if (!door_writable_identity_range(conventional, DOOR_CONVENTIONAL_POOL_PAGES) ||
-        !kernel_pool_selftest(&conventional_pool, conventional, DOOR_CONVENTIONAL_POOL_PAGES)) {
+                                                            reserve_pages);
+    if (!door_writable_identity_range(conventional, reserve_pages) ||
+        !kernel_pool_selftest(&conventional_pool, conventional, reserve_pages)) {
         serial_write("DOOR_BOOT_FAILED conventional page pool\r\n");
         halt();
     }
+#ifdef DOOR_VM_USER_FILE
+    serial_write("DOOR_CONVENTIONAL_POOL_OK 2048x4KiB\r\n");
+#else
     serial_write("DOOR_CONVENTIONAL_POOL_OK 64x4KiB\r\n");
+#endif
     if (!door_timer_selftest()) {
         serial_write("DOOR_BOOT_FAILED APIC timer\r\n");
         halt();
@@ -279,10 +288,11 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
     serial_write("DOOR_USER_START ring3 probe\r\n");
     DoorUserFault user_fault;
-    const uint64_t before_probes = conventional_pool.used;
+    PagePoolBitmap before_probes;
+    pool_snapshot(&conventional_pool, &before_probes);
 #ifdef DOOR_USER_TEST
     if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_FAULT ||
-        conventional_pool.used != before_probes) {
+        !pool_unchanged(&conventional_pool, &before_probes)) {
         serial_write("DOOR_BOOT_FAILED user fault cleanup\r\n");
         halt();
     }
@@ -299,7 +309,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     serial_write("\r\n");
 #endif
     if (door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
-        conventional_pool.used != before_probes) {
+        !pool_unchanged(&conventional_pool, &before_probes)) {
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
     }
