@@ -367,7 +367,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     }
 
     const uint32_t bytes = le32(sec + 8), raw = le32(sec + 16), off = le32(sec + 20);
-    const uint32_t text_limit = win ? DOOR_PE_LAB_TEXT_PAGES * DOOR_PE_STANDARD_STRIDE :
+    const uint32_t text_limit = win ? DOOR_PE_LAB_TEXT_BYTES :
                                      DOOR_PE_STANDARD_STRIDE;
     if (!exact_bytes(sec, ".text\0\0", 8, false) ||
         le32(sec + 12) != align ||
@@ -378,9 +378,13 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
 
     DoorPeLab result = {0};
     uint32_t image_end = align + ((raw + align - 1u) / align) * align;
-    st = read(ctx, off, work->code, bytes);
+    const size_t initial = bytes < sizeof work->code ? bytes : sizeof work->code;
+    st = read(ctx, off, work->code, initial);
     if (st != DOOR_PE_OK) return st;
     result.code = work->code;
+    result.reader = read;
+    result.read_ctx = ctx;
+    result.code_offset = off;
     result.size = bytes;
     result.entry = info.entry_rva - align;
     result.section_alignment = align;
@@ -451,6 +455,9 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     if (info.image_size != image_end) return DOOR_PE_FORMAT;
     /* Copy initialized fields only; no C runtime memcpy in the boot image. */
     lab->code = result.code;
+    lab->reader = result.reader;
+    lab->read_ctx = result.read_ctx;
+    lab->code_offset = result.code_offset;
     lab->rdata = result.rdata;
     lab->data = result.data;
     lab->size = result.size;

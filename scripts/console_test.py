@@ -57,9 +57,9 @@ def exercise(client, transcript, fat, user_file):
             if len(seen) > 65536:
                 raise RuntimeError("serial response exceeded 64 KiB")
 
-    def command(data):
+    def command(data, timeout=5):
         client.sendall(data)
-        return until(PROMPT)
+        return until(PROMPT, timeout=timeout)
 
     client.settimeout(5)
     until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
@@ -111,6 +111,10 @@ def exercise(client, transcript, fat, user_file):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
                 assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
                 assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
+        for _ in range(2):
+            big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
+            assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
+            assert b"Codigo de saida: 74\r\n" in big, big
         for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BIGDATA"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
@@ -217,7 +221,7 @@ def main():
 
         with disk.open("wb") as image:
             image.truncate(16 * 1024 * 1024)
-        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", "-n", "DOOR_TEST", disk], check=True)
+        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-n", "DOOR_TEST", disk], check=True)
         text = Path(directory) / "fixture.txt"
         text.write_bytes(b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
@@ -331,6 +335,18 @@ def main():
             nt = int.from_bytes(compact_header[60:64], "little")
             assert int.from_bytes(compact_header[nt + 56:nt + 60], "little") == 4096
             subprocess.run(["mcopy", "-i", disk, compact, "::APPS/WIN4K.EXE"], check=True)
+            big_obj, big_exe = work / "win-big.obj", work / "win-big.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-DDOOR_WIN_BIG_TEXT", "-c",
+                            ROOT / "apps/win_ro_fixture.S", "-o", big_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{big_exe}", stdobj, big_obj, stdlib], check=True)
+            big_pe = big_exe.read_bytes()
+            nt = int.from_bytes(big_pe[60:64], "little")
+            first = nt + 24 + int.from_bytes(big_pe[nt+20:nt+22], "little")
+            assert big_pe[first:first+5] == b".text"
+            assert int.from_bytes(big_pe[first+8:first+12], "little") > 2 * 1024 * 1024
+            subprocess.run(["mcopy", "-i", disk, big_exe, "::APPS/WINBIG.EXE"], check=True)
             relocobj, relocexe = work / "winrel.obj", work / "winrel.exe"
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -422,7 +438,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 writable data crossed a 2 MiB boundary and passed rebasing and cleanup.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB streamed from FAT16 and cleaned up both runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

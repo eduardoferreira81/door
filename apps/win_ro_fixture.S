@@ -8,7 +8,11 @@ door_win_ro:
 
     /* The calling fixture must fetch instructions from the third code page. */
     .section .text$z,"xr"
+    #ifdef DOOR_WIN_BIG_TEXT
+    .space 2 * 1024 * 1024 + 17, 0x90
+#else
     .space 8999, 0x90
+#endif
     .globl door_win_text_tail
 door_win_text_tail:
     movl $91, %eax
