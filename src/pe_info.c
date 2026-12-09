@@ -431,7 +431,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         return DOOR_PE_FORMAT;
     const bool pdata = standard && exc_size;
     const uint16_t coff_flags = le16(coff + 22);
-    if (info.sections > 3u + reloc + pdata || info.subsystem != 3 ||
+    if (info.sections > 3u + reloc + pdata + standard || info.subsystem != 3 ||
         (coff_flags & 0x2000))
         return DOOR_PE_FORMAT;
     if (!reloc && info.image_base != base) return DOOR_PE_FORMAT;
@@ -460,6 +460,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     DoorPeLab result;
     result.data_offset = 0;
     result.rdata_offset = 0;
+    result.idata_offset = result.idata_rva = result.idata_size = 0;
     result.pdata_offset = result.pdata_rva = result.pdata_size = 0;
     result.rdata_size = result.iat_offset = result.data_init = result.data_size = 0;
     result.import_count = result.reloc_count = result.data_rva = result.rdata_rva = 0;
@@ -487,8 +488,6 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva))
             return DOOR_PE_FORMAT;
         LabRo ro = {read, ctx, roff, image_end, len, DOOR_PE_OK};
-        if (!lab_imports(&ro, &info, iat_rva, iat_size, &result))
-            return ro.status == DOOR_PE_OK ? DOOR_PE_FORMAT : ro.status;
         result.rdata_offset = roff;
         result.rdata_size = len;
         result.rdata_rva = image_end;
@@ -536,6 +535,27 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             result.pdata_size = plen;
             image_end += ((praw + align - 1u) / align) * align;
         }
+        uint32_t ioff = 0, iraw = 0;
+        const unsigned char *id = sec + 40 * next;
+        if (standard && next < info.sections && exact_bytes(id, ".idata\0", 8, false)) {
+            ++next;
+            const uint32_t ilen = le32(id + 8);
+            ioff = le32(id + 20);
+            iraw = le32(id + 16);
+            if (le32(id + 12) != image_end ||
+                (le32(id + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
+                !ilen || ilen > iraw || iraw > DOOR_PE_LAB_IDATA_BYTES ||
+                !fits(ioff, iraw, file) || overlaps(ioff, iraw, off, raw) ||
+                overlaps(ioff, iraw, roff, rraw) || (wraw && overlaps(ioff, iraw, woff, wraw)) ||
+                (praw && overlaps(ioff, iraw, poff, praw)))
+                return DOOR_PE_FORMAT;
+            ro.file_offset = result.idata_offset = ioff;
+            ro.rva = result.idata_rva = image_end;
+            ro.size = result.idata_size = ilen;
+            image_end += ((iraw + align - 1u) / align) * align;
+        }
+        if (!lab_imports(&ro, &info, iat_rva, iat_size, &result))
+            return ro.status == DOOR_PE_OK ? DOOR_PE_FORMAT : ro.status;
         if (reloc) {
             if (next >= info.sections) return DOOR_PE_FORMAT;
             const unsigned char *l = sec + 40 * next++;
@@ -551,6 +571,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
                 (roff < loff + lraw && loff < roff + rraw) ||
                 (wraw && woff < loff + lraw && loff < woff + wraw) ||
                 (praw && overlaps(poff, praw, loff, lraw)) ||
+                (iraw && overlaps(ioff, iraw, loff, lraw)) ||
                 !directory(opt, directories, 5, info.image_size, &dir_size, &dir_rva) ||
                 dir_size != llen || dir_rva != image_end)
                 return DOOR_PE_FORMAT;
@@ -570,6 +591,9 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     lab->read_ctx = result.read_ctx;
     lab->code_offset = result.code_offset;
     lab->rdata_offset = result.rdata_offset;
+    lab->idata_offset = result.idata_offset;
+    lab->idata_rva = result.idata_rva;
+    lab->idata_size = result.idata_size;
     lab->pdata_offset = result.pdata_offset;
     lab->pdata_rva = result.pdata_rva;
     lab->pdata_size = result.pdata_size;

@@ -52,6 +52,7 @@ typedef struct {
     DoorPeReadAt reader;
     void *read_ctx;
     uint32_t code_offset, data_offset, rdata_offset, pdata_offset, pdata_rva, pdata_size;
+    uint32_t idata_offset, idata_rva, idata_size;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
     unsigned import_count, section_alignment, reloc_count, data_rva, rdata_rva;
     DoorPeLabReloc reloc[DOOR_PE_LAB_MAX_RELOCS];
