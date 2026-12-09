@@ -405,6 +405,13 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, u
     volatile unsigned char *bytes = (volatile unsigned char *)phys;
     for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
         bytes[i] = i < pe->data_init ? pe->data[i] : 0;
+    if (pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS) return false;
+    for (unsigned j = 0; j < pe->reloc_count; ++j) {
+        const unsigned offset = pe->reloc[j].offset;
+        if (offset > pe->data_init || 8 > pe->data_init - offset) return false;
+        const uint64_t address = DOOR_USER_TEXT + pe->reloc[j].rva;
+        for (unsigned k = 0; k < 8; ++k) bytes[offset + k] = (unsigned char)(address >> (8*k));
+    }
     image->frames[TABLE][slot] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
     return true;
 }

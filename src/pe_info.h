@@ -31,12 +31,15 @@ DoorPeStatus door_pe_imports_at(const unsigned char *header, size_t header_size,
                                 DoorPeReadAt, void *, DoorPeImportList *, DoorPeImportVisit,
                                 void *, unsigned *count);
 typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_API_COUNT } DoorWinApi;
+enum { DOOR_PE_LAB_MAX_RELOCS = 16 };
+typedef struct { uint16_t offset, rva; } DoorPeLabReloc;
 typedef struct {
     const unsigned char *code, *rdata, *data;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
-    unsigned import_count, section_alignment;
+    unsigned import_count, section_alignment, reloc_count;
+    DoorPeLabReloc reloc[DOOR_PE_LAB_MAX_RELOCS];
     DoorWinApi imports[DOOR_WIN_API_COUNT];
 } DoorPeLab;
-/* Fixed-address lab subset: RX code, optional RO imports, and optional RW/NX data. */
+/* Lab subset: RX code, optional RO imports, RW/NX data, and bounded DIR64 fixups. */
 DoorPeStatus door_pe_lab(const unsigned char *, size_t, DoorPeLab *);
 #endif

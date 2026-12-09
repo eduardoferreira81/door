@@ -101,12 +101,12 @@ def exercise(client, transcript, fat, user_file):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
-        for name in (b"WINPRINT", b"WIN4K"):
+        for name in (b"WINPRINT", b"WIN4K", b"WINRELOC"):
             for _ in range(2):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
                 assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
                 assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
-        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP"):
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
@@ -314,6 +314,31 @@ def main():
             nt = int.from_bytes(compact_header[60:64], "little")
             assert int.from_bytes(compact_header[nt + 56:nt + 60], "little") == 4096
             subprocess.run(["mcopy", "-i", disk, compact, "::APPS/WIN4K.EXE"], check=True)
+            relocobj, relocexe = work / "winrel.obj", work / "winrel.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-DDOOR_WIN_RELOC_TEST", "-c",
+                            ROOT / "apps/win_stdout_fixture.c", "-o", relocobj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
+                            "/nodefaultlib", f"/out:{relocexe}", relocobj, stdlib],
+                           check=True)
+            reloc_image = relocexe.read_bytes()
+            nt = int.from_bytes(reloc_image[60:64], "little")
+            table = nt + 24 + int.from_bytes(reloc_image[nt + 20:nt + 22], "little")
+            assert int.from_bytes(reloc_image[nt+48:nt+56], "little") == 0x140000000
+            assert reloc_image[table + 120:table + 126] == b".reloc"
+            loc = int.from_bytes(reloc_image[table + 140:table + 144], "little")
+            assert int.from_bytes(reloc_image[loc:loc+4], "little") == 0x3000
+            assert reloc_image[loc + 9] >> 4 == 10
+            subprocess.run(["mcopy", "-i", disk, relocexe, "::APPS/WINRELOC.EXE"], check=True)
+            changed = bytearray(reloc_image)
+            changed[loc + 9] = (changed[loc + 9] & 15) | 0x30
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADREL.EXE"], check=True)
+            changed = bytearray(reloc_image)
+            changed[loc:loc+4] = (0x1000).to_bytes(4, "little")
+            text.write_bytes(changed)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADPAGE.EXE"], check=True)
             writable = stdexe.read_bytes()
             h = int.from_bytes(writable[60:64], "little")
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
@@ -353,7 +378,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and fresh writable data passed at 4 KiB and 64 KiB section alignment.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and writable data passed in fixed layouts and after DIR64 rebasing.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
