@@ -4,6 +4,12 @@
     .globl ExitProcess
 ExitProcess:
     ud2
+    .globl GetStdHandle
+GetStdHandle:
+    ud2
+    .globl WriteFile
+WriteFile:
+    ud2
 #else
     .globl win_probe
 win_probe:

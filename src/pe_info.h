@@ -22,10 +22,13 @@ typedef void (*DoorPeImportVisit)(void *, const char *dll, const char *name,
 /* No callback is called for an incomplete/malformed table. Names are printable ASCII. */
 DoorPeStatus door_pe_imports(const unsigned char *, size_t prefix_size, uint32_t file_size,
                               DoorPeImportVisit, void *, unsigned *count);
+typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_API_COUNT } DoorWinApi;
 typedef struct {
     const unsigned char *code, *rdata;
     size_t size, entry, rdata_size, iat_offset;
+    unsigned import_count;
+    DoorWinApi imports[DOOR_WIN_API_COUNT];
 } DoorPeLab;
-/* Fixed-address lab subset: RX code and optional RO data importing only ExitProcess. */
+/* Fixed-address lab subset: RX code and optional RO data importing a small stdout/exit allowlist. */
 DoorPeStatus door_pe_lab(const unsigned char *, size_t, DoorPeLab *);
 #endif

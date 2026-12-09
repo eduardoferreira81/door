@@ -96,6 +96,13 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             win_exit = command(b"runpe APPS/WINEXIT.EXE\r")
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
+        listing = command(b"peimports APPS/WINPRINT.EXE\r")
+        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile"):
+            assert b"KERNEL32.dll!" + symbol in listing, listing
+        for _ in range(2):
+            printed = command(b"runpe APPS/WINPRINT.EXE\r")
+            assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
+            assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
         for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
@@ -264,6 +271,19 @@ def main():
                             "/align:65536", "/filealign:512", f"/out:{win}", imported, library],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
+            stdlib, stdobj, stdexe = work / "stdio.lib", work / "stdio.obj", work / "stdio.exe"
+            subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
+                            "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
+                            f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_stdout_fixture.c",
+                            "-o", stdobj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f7fffff0000",
+                            "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, stdlib],
+                           check=True)
+            subprocess.run(["mcopy", "-i", disk, stdexe, "::APPS/WINPRINT.EXE"], check=True)
             image = win.read_bytes()
             changed = image.replace(b"ExitProcess\x00", b"StopProcess\x00", 1)
             assert changed != image
@@ -288,7 +308,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout printed text and returned 74.")
     else:
         print("Console, read-only FAT16 and PE32+ named and ordinal imports passed.")
 

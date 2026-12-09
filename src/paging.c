@@ -388,13 +388,21 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 }
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
+extern const unsigned char door_win_stdout_blob[], door_win_write_blob[];
 enum { PE_RDATA_SLOT = (DOOR_USER_PE_RDATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE };
 _Static_assert(PE_RDATA_SLOT > 3 && PE_RDATA_SLOT < TABLE_ENTRIES, "PE data slot");
 
-static bool bind_pe_exit(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
+static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
     const size_t len = (uintptr_t)door_win_exit_blob_end - (uintptr_t)door_win_exit_blob;
+    static const unsigned char *const targets[DOOR_WIN_API_COUNT] = {
+        [DOOR_WIN_EXIT] = door_win_exit_blob,
+        [DOOR_WIN_STDOUT] = door_win_stdout_blob,
+        [DOOR_WIN_WRITE] = door_win_write_blob
+    };
     if (!pe->rdata || pe->rdata_size > DOOR_PAGE_SIZE ||
-        pe->iat_offset > pe->rdata_size || 8 > pe->rdata_size - pe->iat_offset ||
+        !pe->import_count || pe->import_count > DOOR_WIN_API_COUNT ||
+        pe->iat_offset > pe->rdata_size ||
+        8 * pe->import_count > pe->rdata_size - pe->iat_offset ||
         pe->size >= DOOR_PAGE_SIZE || !len || len > DOOR_PAGE_SIZE - pe->size)
         return false;
     const uintptr_t phys = pool_alloc(pool);
@@ -406,9 +414,15 @@ static bool bind_pe_exit(TaskImage *image, PagePool *pool, const DoorPeLab *pe) 
         bytes[i] = i < pe->rdata_size ? pe->rdata[i] : 0;
     volatile unsigned char *text = (volatile unsigned char *)image->frames[TEXT];
     for (size_t i = 0; i < len; ++i) text[pe->size + i] = door_win_exit_blob[i];
-    const uint64_t target = DOOR_USER_TEXT + pe->size;
-    for (unsigned i = 0; i < 8; ++i)
-        bytes[pe->iat_offset + i] = (unsigned char)(target >> (8 * i));
+    for (unsigned j = 0; j < pe->import_count; ++j) {
+        const unsigned id = pe->imports[j];
+        if (id >= DOOR_WIN_API_COUNT) return false;
+        const size_t offset = (uintptr_t)targets[id] - (uintptr_t)door_win_exit_blob;
+        if (offset >= len) return false;
+        const uint64_t target = DOOR_USER_TEXT + pe->size + offset;
+        for (unsigned i = 0; i < 8; ++i)
+            bytes[pe->iat_offset + j*8 + i] = (unsigned char)(target >> (8 * i));
+    }
     image->frames[TABLE][PE_RDATA_SLOT] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
     return true;
 }
@@ -432,7 +446,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     unsigned result = DOOR_PROBE_FAILED;
     const uint64_t root = read_cr3(), before = pool->used;
     if (prepare_task_image(&image, pool, root, app->code, app->code + app->size) &&
-        (pe && pe->rdata ? bind_pe_exit(&image, pool, pe) : map_app_data(&image, pool, app))) {
+        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         context.rip += app->entry;
         context.rflags |= USER_IF;

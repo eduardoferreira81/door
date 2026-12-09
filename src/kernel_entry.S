@@ -346,10 +346,15 @@ door_user_syscall_entry:
     cmpq $DOOR_SYSCALL_ECHO64, %rax
     je 6f
 #ifdef DOOR_VM_USER_FILE
-    cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
-    jne .Ldoor_no_syscall
     cmpb $1, door_app_output_active(%rip)
+    jne .Ldoor_no_syscall
+    cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
+    cmpq $DOOR_SYSCALL_OUT_SPACE, %rax
+    jne .Ldoor_no_syscall
+    movl $DOOR_APP_OUTPUT_MAX, %eax
+    subl door_app_output_count(%rip), %eax
+    iretq
 .Ldoor_no_syscall:
 #endif
     movq $DOOR_SYSCALL_ENOSYS, %rax
@@ -638,5 +643,71 @@ door_win_exit_blob:
     movl $DOOR_USER_COOKIE, %eax
     int $DOOR_USER_EXIT_VECTOR
     ud2
+    .globl door_win_stdout_blob
+door_win_stdout_blob:
+    cmp $DOOR_WIN_STD_OUTPUT_HANDLE, %ecx
+    jne .Lbad_win_handle
+    movl $DOOR_WIN_LAB_STDOUT, %eax
+    ret
+.Lbad_win_handle:
+    movq $-1, %rax
+    ret
+
+    .globl door_win_write_blob
+door_win_write_blob:
+    /* All pointer reads/writes happen in ring 3. Never give a pointer to the kernel. */
+    testq %r9, %r9
+    jz .Lbad_win_write
+    movl $0, (%r9)
+    cmpq $DOOR_WIN_LAB_STDOUT, %rcx
+    jne .Lbad_win_write
+    cmpq $0, 40(%rsp)
+    jne .Lbad_win_write
+    testq %rdx, %rdx
+    jz .Lbad_win_write
+    movl $DOOR_SYSCALL_OUT_SPACE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testq %rax, %rax
+    js .Lbad_win_write
+    cmpl %eax, %r8d
+    ja .Lbad_win_write
+    xorl %r10d, %r10d
+.Lscan_win_write:
+    cmpl %r8d, %r10d
+    je .Lstart_win_write
+    movzbl (%rdx,%r10), %r11d
+    incl %r10d
+    cmpb $10, %r11b
+    je .Lscan_win_write
+    cmpb $32, %r11b
+    jb .Lbad_win_write
+    cmpb $126, %r11b
+    jbe .Lscan_win_write
+    jmp .Lbad_win_write
+.Lstart_win_write:
+    pushq %rdi
+    xorl %r10d, %r10d
+.Lnext_win_write:
+    cmpl %r8d, %r10d
+    je .Ldone_win_write
+    movzbl (%rdx,%r10), %edi
+    movl $DOOR_SYSCALL_OUT_BYTE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testq %rax, %rax
+    jne .Lshort_win_write
+    incl %r10d
+    jmp .Lnext_win_write
+.Ldone_win_write:
+    movl $1, %eax
+    jmp .Lreturn_win_write
+.Lshort_win_write:
+    xorl %eax, %eax
+.Lreturn_win_write:
+    movl %r10d, (%r9)
+    popq %rdi
+    ret
+.Lbad_win_write:
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif
