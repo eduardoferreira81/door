@@ -28,6 +28,12 @@ GetLastError:
     .globl SetLastError
 SetLastError:
     ud2
+    .globl GetFileType
+GetFileType:
+    ud2
+    .globl GetConsoleMode
+GetConsoleMode:
+    ud2
 #else
     .globl win_probe
 win_probe:

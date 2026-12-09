@@ -12,7 +12,7 @@ Os números contam importações estáticas diretas do EXE, não DLLs carregadas
 
 ## Primeiro alvo: SQLite CLI
 
-Teste de aceite inicial em VM: `sqlite3.exe :memory: "SELECT 1;"` imprime `1` e sai com código 0, sem rede ou escrita no disco do host. SQLite é a melhor primeira aposta porque não exige interface gráfica nem rede nesse caminho e tem só uma DLL na tabela direta. O tamanho e as 147 entradas ainda o colocam muito além do laboratório atual. `GetStdHandle`, `WriteFile` e `ExitProcess` já têm versões de laboratório, mas assinaturas iguais não garantem comportamento idêntico. Em seguida:
+Teste de aceite inicial em VM: `sqlite3.exe :memory: "SELECT 1;"` imprime `1` e sai com código 0, sem rede ou escrita no disco do host. SQLite é a melhor primeira aposta porque não exige interface gráfica nem rede nesse caminho e tem só uma DLL na tabela direta. O tamanho e as 147 entradas ainda o colocam muito além do laboratório atual. `GetStdHandle`, `WriteFile` e `ExitProcess` já têm versões de laboratório, mas assinaturas iguais não garantem comportamento idêntico. [`GetFileType`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfiletype) e [`GetConsoleMode`](https://learn.microsoft.com/en-us/windows/console/getconsolemode) reconhecem a saída padrão do laboratório como console com modo fixo, sem entrada, arquivos, pipes ou redirecionamento. Em seguida:
 
 1. Mapear imagens com múltiplas páginas por seção, respeitar permissões e cobrir realocações em mais de uma página.
 2. Preparar inicialização de processos e diagnosticar importações ainda não resolvidas. Medir quais APIs o caminho em memória usa, sem presumir que bastam as três atuais.

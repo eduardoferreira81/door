@@ -11,6 +11,8 @@ __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
 __declspec(dllimport) uint32 GetLastError(void);
 __declspec(dllimport) void SetLastError(uint32);
+__declspec(dllimport) uint32 GetFileType(void *);
+__declspec(dllimport) int GetConsoleMode(void *, uint32 *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -103,6 +105,14 @@ void win_print(void) {
     void *const handle = GetStdHandle((uint32)-11);
     void *const unsupported = GetStdHandle((uint32)-12);
     if (!handle || handle == (void *)-1 || unsupported != (void *)-1 || GetLastError() != 87) ExitProcess(1);
+    uint32 mode = 999;
+    SetLastError(713);
+    if (GetFileType(handle) != 2 || GetLastError() != 713 ||
+        !GetConsoleMode(handle, &mode) || mode != 3 || GetLastError() != 713) ExitProcess(23);
+    mode = 999;
+    if (GetFileType(unsupported) != 0 || GetLastError() != 6 ||
+        GetConsoleMode(unsupported, &mode) || mode != 999 || GetLastError() != 6 ||
+        GetConsoleMode(handle, 0) || GetLastError() != 87) ExitProcess(24);
     if (WriteFile(unsupported, message, sizeof message - 1, &n, 0) || n || GetLastError() != 6)
         ExitProcess(2);
     if (WriteFile(handle, message, sizeof message - 1, &n, &n) || n || GetLastError() != 87)

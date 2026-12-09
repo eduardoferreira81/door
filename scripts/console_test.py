@@ -99,10 +99,11 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
-                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError"):
+                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError",
+                       b"GetFileType", b"GetConsoleMode"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 9\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 11\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -356,7 +357,7 @@ def main():
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
                             "/export:HeapAlloc", "/export:HeapFree", "/export:GetLastError",
-                            "/export:SetLastError",
+                            "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -496,7 +497,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

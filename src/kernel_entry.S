@@ -813,5 +813,33 @@ door_win_set_error:
     movabsq $DOOR_USER_PE_LASTERR, %r10
     movl %ecx, (%r10)
     ret
+
+    .globl door_win_file_type
+door_win_file_type:
+    cmpq $DOOR_WIN_LAB_STDOUT, %rcx
+    jne .Lwin_query_handle
+    movl $DOOR_WIN_FILE_TYPE_CHAR, %eax
+    ret
+
+    .globl door_win_console_mode
+door_win_console_mode:
+    cmpq $DOOR_WIN_LAB_STDOUT, %rcx
+    jne .Lwin_query_handle
+    testq %rdx, %rdx
+    jz .Lwin_query_param
+    /* Stores remain in ring 3; no caller pointer crosses into the kernel. */
+    movl $DOOR_WIN_CONSOLE_OUTPUT_MODE, (%rdx)
+    movl $1, %eax
+    ret
+.Lwin_query_handle:
+    movl $DOOR_WIN_ERROR_HANDLE, %r11d
+    jmp .Lwin_query_fail
+.Lwin_query_param:
+    movl $DOOR_WIN_ERROR_PARAM, %r11d
+.Lwin_query_fail:
+    movabsq $DOOR_USER_PE_LASTERR, %r10
+    movl %r11d, (%r10)
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif
