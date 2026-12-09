@@ -448,7 +448,7 @@ def main():
             assert meta[pdata:pdata+6] == b".pdata" and meta[pdata+40:pdata+46] == b".reloc"
             size = int.from_bytes(meta[pdata+8:pdata+12], "little")
             raw = int.from_bytes(meta[pdata+20:pdata+24], "little")
-            assert size == 12
+            assert size == 12501 * 12 and size > 147240
             writable_meta = table + 2 * 40
             assert meta[writable_meta:writable_meta+5] == b".data"
             assert int.from_bytes(meta[writable_meta+16:writable_meta+20], "little") > 128 * 1024
@@ -460,8 +460,13 @@ def main():
             assert far_page - data_rva >= 128 * 1024 and meta[next_fix+9] >> 4 == 10
             assert meta[opt+112+3*8:opt+116+3*8] == meta[pdata+12:pdata+16]
             assert int.from_bytes(meta[raw+4:raw+8], "little") > int.from_bytes(meta[raw:raw+4], "little")
-            subprocess.run(["mcopy", "-i", disk, metaexe, "::APPS/WINMETA.EXE"], check=True)
-            bad = bytearray(meta)
+            # The PE exception directory may be shorter than its section.
+            partial = bytearray(meta)
+            dir_size = opt + 116 + 3 * 8
+            partial[dir_size:dir_size+4] = (size - 12).to_bytes(4, "little")
+            text.write_bytes(partial)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/WINMETA.EXE"], check=True)
+            bad = bytearray(partial)
             bad[raw+4:raw+8] = bad[raw:raw+4]  # Empty function range.
             text.write_bytes(bad)
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADMETA.EXE"], check=True)
@@ -530,7 +535,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, admitted validated .pdata metadata without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

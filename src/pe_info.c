@@ -523,13 +523,13 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             poff = le32(p + 20);
             praw = le32(p + 16);
             if (!exact_bytes(p, ".pdata\0", 8, false) ||
-                le32(p + 12) != image_end || exc_rva != image_end || exc_size != plen ||
+                le32(p + 12) != image_end || exc_rva != image_end || exc_size > plen ||
                 (le32(p + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
-                !plen || plen % 12 || plen > praw || praw > DOOR_PE_LAB_PDATA_BYTES ||
+                exc_size % 12 || plen > praw || praw > DOOR_PE_LAB_PDATA_BYTES ||
                 !fits(poff, praw, file) || overlaps(poff, praw, off, raw) ||
                 overlaps(poff, praw, roff, rraw) || (wraw && overlaps(poff, praw, woff, wraw)))
                 return DOOR_PE_FORMAT;
-            st = lab_pdata(read, ctx, poff, plen, &result);
+            st = lab_pdata(read, ctx, poff, exc_size, &result);
             if (st != DOOR_PE_OK) return st;
             result.pdata_offset = poff;
             result.pdata_rva = image_end;

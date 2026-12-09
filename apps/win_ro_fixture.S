@@ -38,6 +38,18 @@ door_win_text_tail:
 
 
 #ifdef DOOR_WIN_PDATA
+    /* Synthetic table on the scale of SQLite's x64 procedure directory. */
+    .macro meta_sample
+    .seh_proc .Lmeta\@
+.Lmeta\@:
+    .seh_endprologue
+    ret
+    .seh_endproc
+    .endm
+    .rept 12500
+    meta_sample
+    .endr
+
     /* Link a real relocated pointer in .data$z after this file-backed gap. */
     .section .data$y,"dw"
     .zero 128 * 1024
