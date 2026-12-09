@@ -34,6 +34,9 @@ GetFileType:
     .globl GetConsoleMode
 GetConsoleMode:
     ud2
+    .globl WriteConsoleW
+WriteConsoleW:
+    ud2
 #else
     .globl win_probe
 win_probe:

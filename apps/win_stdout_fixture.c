@@ -13,6 +13,7 @@ __declspec(dllimport) uint32 GetLastError(void);
 __declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) uint32 GetFileType(void *);
 __declspec(dllimport) int GetConsoleMode(void *, uint32 *);
+__declspec(dllimport) int WriteConsoleW(void *, const unsigned short *, uint32, uint32 *, void *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -123,5 +124,26 @@ void win_print(void) {
         n != sizeof message - 1 || GetLastError() != 712) ExitProcess(5);
     /* 96 bytes cannot fit after the successful write. The buffer is not read. */
     if (WriteFile(handle, message, 96, &n, 0) || n || GetLastError() != 122) ExitProcess(6);
+    static const unsigned short wide[] = {'O', 'L', 0x00c1, ' ', 0x20ac, ' ', 0xd83d, 0xde00, '\n'};
+    static const unsigned short bad_wide[] = {'Z', 0xd800};
+    static const unsigned short bad_low[] = {0xdc00};
+    static const unsigned short bad_control[] = {'\t'};
+    static const unsigned short too_wide[] = {
+        0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac,
+        0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac,
+        0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac, 0x20ac
+    };
+    n = 99;
+    if (WriteConsoleW(unsupported, wide, 1, &n, 0) || n || GetLastError() != 6 ||
+        WriteConsoleW(handle, wide, 1, &n, &n) || n || GetLastError() != 87 ||
+        WriteConsoleW(handle, bad_wide, 2, &n, 0) || n || GetLastError() != 87 ||
+        WriteConsoleW(handle, bad_low, 1, 0, 0) || GetLastError() != 87 ||
+        WriteConsoleW(handle, bad_control, 1, 0, 0) || GetLastError() != 87) ExitProcess(25);
+    if (WriteConsoleW(handle, too_wide, sizeof too_wide / sizeof *too_wide, &n, 0) ||
+        n || GetLastError() != 122) ExitProcess(26);
+    SetLastError(714);
+    if (!WriteConsoleW(handle, wide, 0, 0, 0) ||
+        !WriteConsoleW(handle, wide, sizeof wide / sizeof *wide, &n, 0) ||
+        n != sizeof wide / sizeof *wide || GetLastError() != 714) ExitProcess(27);
     ExitProcess(status);
 }

@@ -358,6 +358,8 @@ door_user_syscall_entry:
     jne .Ldoor_no_syscall
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
+    cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
+    je .Ldoor_output_scalar
     cmpq $DOOR_SYSCALL_OUT_SPACE, %rax
     jne .Ldoor_no_syscall
     movl $DOOR_APP_OUTPUT_MAX, %eax
@@ -399,6 +401,86 @@ door_user_syscall_entry:
     iretq
 .Ldoor_output_invalid:
     movq $DOOR_SYSCALL_EINVAL, %rax
+    iretq
+
+.Ldoor_output_scalar:
+    /* RDI: Unicode scalar; RSI: 0 measures, 1 emits UTF-8. No guest pointers. */
+    cmpq $1, %rsi
+    ja .Ldoor_output_invalid
+    movl $1, %eax
+    cmpq $10, %rdi
+    je .Lscalar_width
+    cmpq $32, %rdi
+    jb .Ldoor_output_invalid
+    cmpq $127, %rdi
+    jb .Lscalar_width
+    cmpq $160, %rdi
+    jb .Ldoor_output_invalid
+    movl $2, %eax
+    cmpq $0x7ff, %rdi
+    jbe .Lscalar_width
+    cmpq $0xd800, %rdi
+    jb .Lscalar_three
+    cmpq $0xdfff, %rdi
+    jbe .Ldoor_output_invalid
+    cmpq $0xffff, %rdi
+    jbe .Lscalar_three
+    cmpq $0x10ffff, %rdi
+    ja .Ldoor_output_invalid
+    movl $4, %eax
+    jmp .Lscalar_width
+.Lscalar_three:
+    movl $3, %eax
+.Lscalar_width:
+    testq %rsi, %rsi
+    jz .Lscalar_iret
+    pushq %rcx
+    pushq %rdx
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    movl %eax, %edx
+    movl door_app_output_count(%rip), %r10d
+    addl %edx, %r10d
+    cmpl $DOOR_APP_OUTPUT_MAX, %r10d
+    ja .Lscalar_full
+    movl %edi, %r8d
+    movl %edx, %r9d
+    leaq door_app_output(%rip), %rax
+.Lscalar_tail:
+    decl %r10d
+    decl %r9d
+    jz .Lscalar_lead
+    movl %r8d, %ecx
+    andl $0x3f, %ecx
+    orl $0x80, %ecx
+    movb %cl, (%rax,%r10)
+    shrl $6, %r8d
+    jmp .Lscalar_tail
+.Lscalar_lead:
+    cmpl $1, %edx
+    je .Lscalar_store
+    orl $0xc0, %r8d
+    cmpl $2, %edx
+    je .Lscalar_store
+    orl $0x20, %r8d
+    cmpl $3, %edx
+    je .Lscalar_store
+    orl $0x10, %r8d
+.Lscalar_store:
+    movb %r8b, (%rax,%r10)
+    addl %edx, door_app_output_count(%rip)
+    movl %edx, %eax
+    jmp .Lscalar_release
+.Lscalar_full:
+    movq $DOOR_SYSCALL_ENOSPC, %rax
+.Lscalar_release:
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdx
+    popq %rcx
+.Lscalar_iret:
     iretq
 #endif
 
@@ -840,6 +922,115 @@ door_win_console_mode:
     movabsq $DOOR_USER_PE_LASTERR, %r10
     movl %r11d, (%r10)
     xorl %eax, %eax
+    ret
+
+    .globl door_win_write_wide
+door_win_write_wide:
+    /* Scan UTF-16 in ring 3; the kernel measures and emits only scalar values. */
+    testq %r9, %r9
+    jz .Lwide_handle
+    movl $0, (%r9)
+.Lwide_handle:
+    cmpq $DOOR_WIN_LAB_STDOUT, %rcx
+    jne .Lwide_bad_handle
+    cmpq $0, 40(%rsp)
+    jne .Lwide_invalid
+    testq %rdx, %rdx
+    jz .Lwide_invalid
+    movl $DOOR_SYSCALL_OUT_SPACE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testq %rax, %rax
+    js .Lwide_invalid
+    /* Each valid scalar uses at least as many UTF-8 bytes as UTF-16 units. */
+    cmpl %eax, %r8d
+    ja .Lwide_full
+    pushq %rdi
+    pushq %rsi
+    pushq %r12
+    movl %eax, %r12d
+    xorl %esi, %esi
+    xorl %r10d, %r10d
+.Lwide_measure_loop:
+    cmpl %r8d, %r10d
+    je .Lwide_emit_start
+    call .Lwide_decode
+    jc .Lwide_invalid_saved
+    movl $DOOR_SYSCALL_OUT_SCALAR, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testq %rax, %rax
+    js .Lwide_invalid_saved
+    subl %eax, %r12d
+    jb .Lwide_full_saved
+    jmp .Lwide_measure_loop
+.Lwide_emit_start:
+    movl $1, %esi
+    xorl %r10d, %r10d
+.Lwide_emit_loop:
+    cmpl %r8d, %r10d
+    je .Lwide_success
+    call .Lwide_decode
+    jc .Lwide_invalid_saved
+    movl $DOOR_SYSCALL_OUT_SCALAR, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testq %rax, %rax
+    js .Lwide_full_saved
+    jmp .Lwide_emit_loop
+.Lwide_success:
+    testq %r9, %r9
+    jz .Lwide_true
+    movl %r8d, (%r9)
+.Lwide_true:
+    movl $1, %eax
+    popq %r12
+    popq %rsi
+    popq %rdi
+    ret
+.Lwide_invalid_saved:
+    popq %r12
+    popq %rsi
+    popq %rdi
+.Lwide_invalid:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+.Lwide_full_saved:
+    popq %r12
+    popq %rsi
+    popq %rdi
+.Lwide_full:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+.Lwide_bad_handle:
+    door_last_error DOOR_WIN_ERROR_HANDLE
+    xorl %eax, %eax
+    ret
+
+.Lwide_decode:
+    movzwl (%rdx,%r10,2), %edi
+    incl %r10d
+    cmpl $0xd800, %edi
+    jb .Lwide_decoded
+    cmpl $0xdfff, %edi
+    ja .Lwide_decoded
+    cmpl $0xdbff, %edi
+    ja .Lwide_bad_unit
+    cmpl %r8d, %r10d
+    je .Lwide_bad_unit
+    movzwl (%rdx,%r10,2), %r11d
+    subl $0xdc00, %r11d
+    cmpl $0x3ff, %r11d
+    ja .Lwide_bad_unit
+    incl %r10d
+    subl $0xd800, %edi
+    shll $10, %edi
+    addl %r11d, %edi
+    addl $0x10000, %edi
+.Lwide_decoded:
+    clc
+    ret
+.Lwide_bad_unit:
+    stc
     ret
 door_win_exit_blob_end:
 #endif
