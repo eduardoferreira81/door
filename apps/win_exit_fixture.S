@@ -13,9 +13,15 @@ WriteFile:
 #else
     .globl win_probe
 win_probe:
-    /* Door starts with aligned RSP; reserve Win64 home space before CALL. */
-    subq $32, %rsp
+    /* ABI entry has RSP == 8 mod 16 and writable home slots above it. */
+    movq %rsp, %rax
+    andl $15, %eax
+    cmpl $8, %eax
+    jne .Lwin_bad_entry
+    movq $0, 32(%rsp)
+    subq $40, %rsp
     movl $305419896, %ecx
     callq *__imp_ExitProcess(%rip)
+.Lwin_bad_entry:
     ud2
 #endif

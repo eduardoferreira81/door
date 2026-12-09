@@ -449,6 +449,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         (pe && pe->rdata ? bind_pe_imports(&image, pool, pe) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         context.rip += app->entry;
+        /* Win64 function entry: dummy return address, then 32-byte home area. */
+        if (pe && pe->import_count) context.rsp -= 40;
         context.rflags |= USER_IF;
         door_app_output_count = 0;
         door_app_exit_status = 0;
