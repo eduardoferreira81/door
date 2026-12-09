@@ -228,13 +228,10 @@ static bool exact_bytes(const unsigned char *data, const char *expected,
     return true;
 }
 
-enum { LAB_TEXT_RVA = DOOR_PE_LAB_STRIDE, LAB_DATA_RVA = 2 * DOOR_PE_LAB_STRIDE,
-       LAB_WRITABLE_RVA = 3 * DOOR_PE_LAB_STRIDE };
-
 static const unsigned char *in_lab_data(const unsigned char *data, uint32_t size,
-                                         uint32_t rva, uint32_t count) {
-    return rva >= LAB_DATA_RVA && fits(rva - LAB_DATA_RVA, count, size) ?
-        data + (rva - LAB_DATA_RVA) : NULL;
+                                         uint32_t rdata_rva, uint32_t rva, uint32_t count) {
+    return rva >= rdata_rva && fits(rva - rdata_rva, count, size) ?
+        data + (rva - rdata_rva) : NULL;
 }
 
 static bool overlaps(const unsigned char *a, size_t an,
@@ -244,7 +241,7 @@ static bool overlaps(const unsigned char *a, size_t an,
 
 /* Only one unbound KERNEL32 descriptor. Pass offsets and enum IDs to the binder. */
 static bool lab_imports(const unsigned char *data, uint32_t size,
-                        const DoorPeInfo *image, uint32_t iat_dir,
+                        uint32_t rdata_rva, const DoorPeInfo *image, uint32_t iat_dir,
                         uint32_t iat_size, DoorPeLab *out) {
     static const char dll[] = "kernel32.dll";
     static const struct { const char *name; size_t bytes; } names[DOOR_WIN_API_COUNT] = {
@@ -252,21 +249,21 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
         [DOOR_WIN_STDOUT] = {"GetStdHandle", sizeof "GetStdHandle"},
         [DOOR_WIN_WRITE] = {"WriteFile", sizeof "WriteFile"}
     };
-    const unsigned char *d = in_lab_data(data, size, image->import_rva, 40);
+    const unsigned char *d = in_lab_data(data, size, rdata_rva, image->import_rva, 40);
     if (image->import_size != 40 || !d || le32(d + 4) || le32(d + 8))
         return false;
     for (unsigned i = 20; i < 40; ++i) if (d[i]) return false;
     const uint32_t lookup = le32(d), dll_rva = le32(d + 12), iat = le32(d + 16);
     if ((iat | lookup) & 7u) return false;
-    const unsigned char *name = in_lab_data(data, size, dll_rva, sizeof dll);
+    const unsigned char *name = in_lab_data(data, size, rdata_rva, dll_rva, sizeof dll);
     if (!name || !exact_bytes(name, dll, sizeof dll, true)) return false;
 
     const unsigned char *hints[DOOR_WIN_API_COUNT];
     unsigned seen = 0;
     for (unsigned i = 0; i <= DOOR_WIN_API_COUNT; ++i) {
         const size_t bytes = (i + 1u) * 8;
-        const unsigned char *ilt = in_lab_data(data, size, lookup, bytes);
-        const unsigned char *slots = in_lab_data(data, size, iat, bytes);
+        const unsigned char *ilt = in_lab_data(data, size, rdata_rva, lookup, bytes);
+        const unsigned char *slots = in_lab_data(data, size, rdata_rva, iat, bytes);
         if (!ilt || !slots || !exact_bytes(slots + i*8, (const char *)ilt + i*8, 8, false))
             return false;
         const uint32_t symbol = le32(ilt + i*8);
@@ -280,14 +277,14 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
             for (unsigned j = 0; j < i; ++j)
                 if (overlaps(slots, bytes, hints[j], 2 + names[out->imports[j]].bytes))
                     return false;
-            out->iat_offset = iat - LAB_DATA_RVA;
+            out->iat_offset = iat - rdata_rva;
             out->import_count = i;
             return true;
         }
         if (i == DOOR_WIN_API_COUNT) return false;
         unsigned id = 0;
         for (; id < DOOR_WIN_API_COUNT; ++id) {
-            const unsigned char *hint = in_lab_data(data, size, symbol, 2 + names[id].bytes);
+            const unsigned char *hint = in_lab_data(data, size, rdata_rva, symbol, 2 + names[id].bytes);
             if (hint && exact_bytes(hint + 2, names[id].name, names[id].bytes, false)) {
                 hints[i] = hint;
                 break;
@@ -309,10 +306,13 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
     const unsigned char *coff = b + le32(b + 60);
     const unsigned char *opt = coff + 24, *sec = b + info.section_table;
     const bool win = info.sections >= 2;
-    if (info.sections > 3 || info.subsystem != 3 ||
-        info.image_base != DOOR_USER_TEXT - LAB_TEXT_RVA ||
-        info.image_size != (info.sections + 1u) * LAB_TEXT_RVA ||
-        le32(opt + 32) != LAB_TEXT_RVA || (le16(coff + 22) & 0x2000))
+    const uint32_t align = le32(opt + 32);
+    if (align != DOOR_PE_LAB_STRIDE && !(win && align == DOOR_PE_STANDARD_STRIDE))
+        return DOOR_PE_FORMAT;
+    const uint64_t base = align == DOOR_PE_STANDARD_STRIDE ?
+        DOOR_USER_TEXT : DOOR_USER_TEXT - DOOR_PE_LAB_STRIDE;
+    if (info.sections > 3 || info.subsystem != 3 || info.image_base != base ||
+        info.image_size != (info.sections + 1u) * align || (le16(coff + 22) & 0x2000))
         return DOOR_PE_FORMAT;
 
     const uint32_t directories = le32(opt + 108);
@@ -324,27 +324,28 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
 
     const uint32_t bytes = le32(sec + 8), raw = le32(sec + 16), off = le32(sec + 20);
     if (!exact_bytes(sec, ".text\0\0", 8, false) ||
-        le32(sec + 12) != LAB_TEXT_RVA ||
+        le32(sec + 12) != align ||
         (le32(sec + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x60000000) ||
-        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < LAB_TEXT_RVA ||
-        info.entry_rva - LAB_TEXT_RVA >= bytes || !fits(off, bytes, (uint32_t)n))
+        !bytes || bytes > 4096 || bytes > raw || info.entry_rva < align ||
+        info.entry_rva - align >= bytes || !fits(off, bytes, (uint32_t)n))
         return DOOR_PE_FORMAT;
 
     DoorPeLab result = {0};
     result.code = b + off;
     result.size = bytes;
-    result.entry = info.entry_rva - LAB_TEXT_RVA;
+    result.entry = info.entry_rva - align;
+    result.section_alignment = align;
     if (win) {
         const unsigned char *r = sec + 40;
         const uint32_t len = le32(r + 8), roff = le32(r + 20), rraw = le32(r + 16);
         uint32_t iat_size, iat_rva;
         if (!exact_bytes(r, ".rdata\0", 8, false) ||
-            le32(r + 12) != LAB_DATA_RVA ||
+            le32(r + 12) != (2 * align) ||
             (le32(r + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
             !len || len > 4096 || len > rraw || !fits(roff, len, (uint32_t)n) ||
             (off < roff + rraw && roff < off + raw) ||
             !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva) ||
-            !lab_imports(b + roff, len, &info, iat_rva, iat_size, &result))
+            !lab_imports(b + roff, len, 2 * align, &info, iat_rva, iat_size, &result))
             return DOOR_PE_FORMAT;
         result.rdata = b + roff;
         result.rdata_size = len;
@@ -352,7 +353,7 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
             const unsigned char *w = r + 40;
             const uint32_t wlen = le32(w + 8), woff = le32(w + 20), wraw = le32(w + 16);
             if (!exact_bytes(w, ".data\0\0", 8, false) ||
-                le32(w + 12) != LAB_WRITABLE_RVA ||
+                le32(w + 12) != (3 * align) ||
                 (le32(w + 36) & UINT32_C(0xe0000000)) != UINT32_C(0xc0000000) ||
                 !wlen || wlen > 4096 ||
                 (!wraw && woff) ||

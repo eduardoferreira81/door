@@ -389,14 +389,11 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[];
-enum {
-    PE_RDATA_SLOT = (DOOR_USER_PE_RDATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
-    PE_WRITE_SLOT = (DOOR_USER_PE_DATA - DOOR_USER_TEXT) / DOOR_PAGE_SIZE
-};
-_Static_assert(PE_RDATA_SLOT > 3 && PE_RDATA_SLOT < PE_WRITE_SLOT &&
-               PE_WRITE_SLOT < TABLE_ENTRIES, "PE data slots");
+enum { PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1 };
+_Static_assert(PE_STACK_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + 1 &&
+               PE_STACK_SLOT < TABLE_ENTRIES - 1, "PE stack slot");
 
-static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
+static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned slot) {
     if (!pe->data_size) return !pe->data_init;
     if (pe->data_size > DOOR_PAGE_SIZE || pe->data_init > pe->data_size ||
         (pe->data_init && !pe->data) || image->allocated != PE_WRITE_FRAME)
@@ -408,11 +405,15 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
     volatile unsigned char *bytes = (volatile unsigned char *)phys;
     for (size_t i = 0; i < DOOR_PAGE_SIZE; ++i)
         bytes[i] = i < pe->data_init ? pe->data[i] : 0;
-    image->frames[TABLE][PE_WRITE_SLOT] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
+    image->frames[TABLE][slot] = phys | PAGE_PRESENT | PAGE_WRITE | PAGE_USER | PAGE_NX;
     return true;
 }
 
-static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe) {
+static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned *code_slot) {
+    const bool compact = pe->section_alignment == DOOR_PE_STANDARD_STRIDE;
+    if (!compact && pe->section_alignment != DOOR_PE_LAB_STRIDE) return false;
+    const unsigned code = compact ? 1 : 0;
+    const unsigned stride = pe->section_alignment / DOOR_PAGE_SIZE;
     const size_t len = (uintptr_t)door_win_exit_blob_end - (uintptr_t)door_win_exit_blob;
     static const unsigned char *const targets[DOOR_WIN_API_COUNT] = {
         [DOOR_WIN_EXIT] = door_win_exit_blob,
@@ -439,16 +440,25 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (id >= DOOR_WIN_API_COUNT) return false;
         const size_t offset = (uintptr_t)targets[id] - (uintptr_t)door_win_exit_blob;
         if (offset >= len) return false;
-        const uint64_t target = DOOR_USER_TEXT + pe->size + offset;
+        const uint64_t target = DOOR_USER_TEXT + code * DOOR_PAGE_SIZE + pe->size + offset;
         for (unsigned i = 0; i < 8; ++i)
             bytes[pe->iat_offset + j*8 + i] = (unsigned char)(target >> (8 * i));
     }
-    image->frames[TABLE][PE_RDATA_SLOT] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
-    return map_pe_data(image, pool, pe);
+    volatile uint64_t *table = image->frames[TABLE];
+    table[PE_STACK_SLOT] = table[1];
+    table[1] = 0;
+    if (compact) {
+        table[1] = table[0];
+        table[0] = 0;
+    }
+    table[code + stride] = phys | PAGE_PRESENT | PAGE_USER | PAGE_NX;
+    *code_slot = code;
+    return map_pe_data(image, pool, pe, code + 2 * stride);
 }
 
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */
 volatile uint8_t door_app_output_active;
+volatile uint64_t door_app_exit_text, door_app_exit_top;
 volatile uint32_t door_app_output_count;
 volatile uint32_t door_app_exit_status;
 volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
@@ -465,18 +475,25 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     _Alignas(16) UserContext context;
     unsigned result = DOOR_PROBE_FAILED;
     const uint64_t root = read_cr3(), before = pool->used;
+    unsigned code_slot = 0;
+    const bool win = pe && pe->import_count;
     if (prepare_task_image(&image, pool, root, app->code, app->code + app->size) &&
-        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe) : map_app_data(&image, pool, app))) {
+        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe, &code_slot) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
-        context.rip += app->entry;
+        const uint64_t code = DOOR_USER_TEXT + code_slot * DOOR_PAGE_SIZE;
+        const uint64_t top = win ? DOOR_USER_PE_STACK_TOP : DOOR_USER_STACK_TOP;
+        context.rip = code + app->entry;
         /* Win64 function entry: dummy return address, then 32-byte home area. */
-        if (pe && pe->import_count) context.rsp -= 40;
+        context.rsp = win ? top - 40 : top;
+        door_app_exit_text = code;
+        door_app_exit_top = top;
         context.rflags |= USER_IF;
         door_app_output_count = 0;
         door_app_exit_status = 0;
         door_app_output_active = 1;
         result = dispatch_task(&image, &context, root, true);
         door_app_output_active = 0;
+        door_app_exit_text = door_app_exit_top = 0;
     }
     if (!release_task_image(&image, pool) || pool->used != before)
         result = DOOR_PROBE_FAILED;

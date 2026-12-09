@@ -295,11 +295,19 @@ door_user_exit_entry:
     cmpq %r10, %rsp
     jae 3f
     movabsq $DOOR_USER_STACK_TOP, %r10
+#ifdef DOOR_VM_USER_FILE
+    cmpb $1, door_app_output_active(%rip)
+    cmoveq door_app_exit_top(%rip), %r10
+#endif
     cmpq %r10, 24(%rsp)
     jne 3f
     cmpq $DOOR_USER_DATA, 32(%rsp)
     jne 3f
     movabsq $DOOR_USER_TEXT, %r10
+#ifdef DOOR_VM_USER_FILE
+    cmpb $1, door_app_output_active(%rip)
+    cmoveq door_app_exit_text(%rip), %r10
+#endif
     cmpq %r10, (%rsp)
     jb 3f
     addq $4096, %r10
@@ -639,7 +647,7 @@ door_preempt_blob_end:
 door_win_exit_blob:
     /* Win64 ECX supplies the status; ExitProcess never returns to the caller. */
     movl %ecx, %edi
-    movabsq $DOOR_USER_STACK_TOP, %rsp
+    movabsq $DOOR_USER_PE_STACK_TOP, %rsp
     movl $DOOR_USER_COOKIE, %eax
     int $DOOR_USER_EXIT_VECTOR
     ud2

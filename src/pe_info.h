@@ -34,7 +34,7 @@ typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_API_COUN
 typedef struct {
     const unsigned char *code, *rdata, *data;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
-    unsigned import_count;
+    unsigned import_count, section_alignment;
     DoorWinApi imports[DOOR_WIN_API_COUNT];
 } DoorPeLab;
 /* Fixed-address lab subset: RX code, optional RO imports, and optional RW/NX data. */

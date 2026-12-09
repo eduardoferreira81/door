@@ -99,10 +99,13 @@ def exercise(client, transcript, fat, user_file):
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
-        for _ in range(2):
-            printed = command(b"runpe APPS/WINPRINT.EXE\r")
-            assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
-            assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
+        normal = command(b"peinfo APPS/WIN4K.EXE\r")
+        assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
+        for name in (b"WINPRINT", b"WIN4K"):
+            for _ in range(2):
+                printed = command(b"runpe APPS/" + name + b".EXE\r")
+                assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
+                assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
         for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
@@ -303,6 +306,14 @@ def main():
                             "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, stdlib],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, stdexe, "::APPS/WINPRINT.EXE"], check=True)
+            compact = work / "win4k.exe"
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{compact}", stdobj, stdlib], check=True)
+            compact_header = compact.read_bytes()
+            nt = int.from_bytes(compact_header[60:64], "little")
+            assert int.from_bytes(compact_header[nt + 56:nt + 60], "little") == 4096
+            subprocess.run(["mcopy", "-i", disk, compact, "::APPS/WIN4K.EXE"], check=True)
             writable = stdexe.read_bytes()
             h = int.from_bytes(writable[60:64], "little")
             table = h + 24 + int.from_bytes(writable[h + 20:h + 22], "little")
@@ -342,7 +353,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout printed text, accessed fresh writable data and returned 74.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout and fresh writable data passed at 4 KiB and 64 KiB section alignment.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
