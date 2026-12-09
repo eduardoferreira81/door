@@ -102,7 +102,7 @@ def exercise(client, transcript, fat, user_file):
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
         assert b"PE excede o limite do laboratorio." in command(b"runpe APPS/HUGE.EXE\r")
-        for name in (b"WINPRINT", b"WIN4K", b"WINRELOC"):
+        for name in (b"WINPRINT", b"WIN4K", b"WINRELOC", b"WINFAR"):
             for _ in range(2):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
                 assert printed.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, printed
@@ -360,7 +360,18 @@ def main():
             iat_rva = int.from_bytes(writable[h+24+112+12*8:h+24+116+12*8], "little")
             assert iat_rva - ro_rva >= 8192
             assert 4096 < len(writable) <= 32768
-            text.write_bytes(writable + bytes(32769 - len(writable)))
+            far = bytearray(writable)
+            address = int.from_bytes(far[table+20:table+24], "little")
+            length = int.from_bytes(far[table+16:table+20], "little")
+            code = far[address:address+length]
+            far[address:address+length] = bytes(length)
+            offset = 512 * 1024
+            far[table+20:table+24] = offset.to_bytes(4, "little")
+            far.extend(bytes(offset - len(far)))
+            far.extend(code)
+            text.write_bytes(far)
+            subprocess.run(["mcopy", "-i", disk, text, "::APPS/WINFAR.EXE"], check=True)
+            text.write_bytes(writable + bytes(8 * 1024 * 1024 + 1 - len(writable)))
             subprocess.run(["mcopy", "-i", disk, text, "::APPS/HUGE.EXE"], check=True)
             assert int.from_bytes(writable[data + 8:data + 12], "little") > 8192
             assert int.from_bytes(writable[data + 16:data + 20], "little") < 4096
@@ -400,7 +411,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 stdout, third-page code, imports and writable data passed in fixed layouts and after DIR64 rebasing.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 passed with code loaded from 512 KiB, third-page imports and DIR64 rebasing.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

@@ -147,33 +147,47 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
     }
 }
 
+static DoorPeStatus pe_fat_read(void *ctx, uint32_t offset, unsigned char *out, size_t n) {
+    switch (door_fat_read_at(ctx, offset, out, n)) {
+    case DOOR_FAT_OK: return DOOR_PE_OK;
+    case DOOR_FAT_TOO_BIG: return DOOR_PE_LIMIT;
+    case DOOR_FAT_IO: return DOOR_PE_IO;
+    default: return DOOR_PE_FORMAT;
+    }
+}
+
+/* The console dispatches one command at a time. */
+static DoorFatFile pe_file;
+static unsigned char pe_header[DOOR_PE_PREFIX];
+
+static DoorFatStatus open_pe(const DoorFat16 *fs, const char *path, size_t *copied) {
+    const DoorFatStatus st = door_fat_open(fs, path, &pe_file);
+    if (st != DOOR_FAT_OK) return st;
+    *copied = pe_file.size < sizeof pe_header ? pe_file.size : sizeof pe_header;
+    return door_fat_read_at(&pe_file, 0, pe_header, *copied);
+}
+
 #ifdef DOOR_VM_USER_FILE
 static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *path, bool pe_format) {
-    static unsigned char bytes[DOOR_PE_LAB_FILE_MAX];
-    _Static_assert(DOOR_PE_LAB_FILE_MAX <= DOOR_FAT_INSPECT_LIMIT &&
-                   DOOR_PE_LAB_FILE_MAX >= DOOR_APP_MAX_FILE, "program buffer bounds");
+    static unsigned char bytes[DOOR_APP_MAX_FILE];
+    static DoorPeLabWorkspace workspace;
     DoorFat16 fs;
     DoorApp app;
     DoorPeLab program;
     size_t size;
     const DoorFatStatus mounted = door_fat_mount(&fs, fat_sector, info->pool);
-    DoorFatStatus loaded = mounted;
-    if (mounted == DOOR_FAT_OK) {
-        if (pe_format) {
-            uint32_t file_size;
-            loaded = door_fat_prefix(&fs, path, bytes, sizeof bytes, &size, &file_size);
-            if (loaded == DOOR_FAT_OK && size != file_size) loaded = DOOR_FAT_TOO_BIG;
-        } else {
-            loaded = door_fat_read(&fs, path, bytes, DOOR_APP_MAX_FILE, &size);
-        }
-    }
+    const DoorFatStatus loaded = mounted != DOOR_FAT_OK ? mounted :
+        pe_format ? open_pe(&fs, path, &size) : door_fat_read(&fs, path, bytes, sizeof bytes, &size);
     if (loaded == DOOR_FAT_MISSING) { write("Programa nao encontrado.\r\n"); return; }
-    if (pe_format && loaded == DOOR_FAT_TOO_BIG) { write("PE excede o limite do laboratorio.\r\n"); return; }
     if (loaded != DOOR_FAT_OK) { write("Falha na leitura do programa.\r\n"); return; }
     if (pe_format) {
-        if (door_pe_lab(bytes, size, &program) != DOOR_PE_OK) {
-            write("PE fora do subconjunto de laboratorio.\r\n");
+        const DoorPeStatus parsed = door_pe_lab_at(pe_header, size, pe_file.size, pe_fat_read,
+                                                  &pe_file, &workspace, &program);
+        if (parsed != DOOR_PE_OK) {
+            if (parsed == DOOR_PE_LIMIT) write("PE excede o limite do laboratorio.\r\n");
+            else if (parsed == DOOR_PE_IO) write("Falha na leitura do programa.\r\n");
+            else write("PE fora do subconjunto de laboratorio.\r\n");
             return;
         }
         app.code = program.code;
@@ -220,37 +234,22 @@ static void print_import(void *ctx, const char *dll, const char *symbol, uint16_
     write("\r\n");
 }
 
-static DoorPeStatus pe_fat_read(void *ctx, uint32_t offset, unsigned char *out, size_t n) {
-    switch (door_fat_read_at(ctx, offset, out, n)) {
-    case DOOR_FAT_OK: return DOOR_PE_OK;
-    case DOOR_FAT_TOO_BIG: return DOOR_PE_LIMIT;
-    case DOOR_FAT_IO: return DOOR_PE_IO;
-    default: return DOOR_PE_FORMAT;
-    }
-}
-
 static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
                        const char *path, bool imports) {
-    static unsigned char prefix[DOOR_PE_PREFIX];
-    static DoorFatFile file;
     static DoorPeImportList list;
+    size_t copied;
     DoorFat16 volume;
     DoorPeInfo image;
     const DoorFatStatus mounted = door_fat_mount(&volume, fat_sector, info->pool);
     const DoorFatStatus opened = mounted == DOOR_FAT_OK ?
-        door_fat_open(&volume, path, &file) : mounted;
+        open_pe(&volume, path, &copied) : mounted;
     if (opened == DOOR_FAT_MISSING) { write("Arquivo PE nao encontrado.\r\n"); return; }
     if (opened != DOOR_FAT_OK) { write("Falha na leitura do arquivo PE.\r\n"); return; }
-    const uint32_t bytes = file.size;
-    const size_t copied = bytes < sizeof prefix ? bytes : sizeof prefix;
-    if (door_fat_read_at(&file, 0, prefix, copied) != DOOR_FAT_OK) {
-        write("Falha na leitura do arquivo PE.\r\n");
-        return;
-    }
+    const uint32_t bytes = pe_file.size;
     if (imports) {
         unsigned count;
         PciOutput output = {write};
-        switch (door_pe_imports_at(prefix, copied, bytes, pe_fat_read, &file, &list,
+        switch (door_pe_imports_at(pe_header, copied, bytes, pe_fat_read, &pe_file, &list,
                                     print_import, &output, &count)) {
         case DOOR_PE_OK:
             write("Importacoes PE: ");
@@ -272,7 +271,7 @@ static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
         }
         return;
     }
-    switch (door_pe_info(prefix, copied, bytes, &image)) {
+    switch (door_pe_info(pe_header, copied, bytes, &image)) {
     case DOOR_PE_OK:
         write("PE32+ x86-64\r\nSecoes: ");
         decimal(write, image.sections);

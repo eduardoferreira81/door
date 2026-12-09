@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "user_layout.h"
 
 #define DOOR_PE_PREFIX 4096u
 typedef enum { DOOR_PE_OK, DOOR_PE_FORMAT, DOOR_PE_PREFIX_SHORT, DOOR_PE_LIMIT, DOOR_PE_IO } DoorPeStatus;
@@ -47,6 +48,12 @@ typedef struct {
     DoorPeLabReloc reloc[DOOR_PE_LAB_MAX_RELOCS];
     DoorWinApi imports[DOOR_WIN_API_COUNT];
 } DoorPeLab;
-/* Lab subset: RX code, optional RO imports, RW/NX data, and bounded DIR64 fixups. */
-DoorPeStatus door_pe_lab(const unsigned char *, size_t, DoorPeLab *);
+typedef struct {
+    unsigned char code[DOOR_PE_LAB_TEXT_PAGES * DOOR_PE_STANDARD_STRIDE];
+    unsigned char rdata[DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE];
+    unsigned char data[DOOR_PE_LAB_DATA_PAGES * DOOR_PE_STANDARD_STRIDE];
+} DoorPeLabWorkspace;
+/* Loads section bytes on demand; output pointers borrow the provided workspace. */
+DoorPeStatus door_pe_lab_at(const unsigned char *headers, size_t header_size, uint32_t file_size,
+                            DoorPeReadAt, void *, DoorPeLabWorkspace *, DoorPeLab *);
 #endif
