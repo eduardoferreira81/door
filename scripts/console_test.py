@@ -489,6 +489,15 @@ def main():
             data_rva = int.from_bytes(meta[writable_meta+12:writable_meta+16], "little")
             far_page = int.from_bytes(meta[next_fix:next_fix+4], "little")
             assert far_page - data_rva >= 128 * 1024 and meta[next_fix+9] >> 4 == 10
+            reloc_dir_size = int.from_bytes(meta[opt+116+5*8:opt+120+5*8], "little")
+            assert reloc_dir_size > 4096
+            pos, total = reloc_raw, 0
+            while pos < reloc_raw + reloc_dir_size:
+                block = int.from_bytes(meta[pos+4:pos+8], "little")
+                assert block >= 12
+                total += sum(meta[at+1] >> 4 == 10 for at in range(pos+8, pos+block, 2))
+                pos += block
+            assert pos == reloc_raw + reloc_dir_size and total == 3802
             assert meta[opt+112+3*8:opt+116+3*8] == meta[pdata+12:pdata+16]
             assert int.from_bytes(meta[raw+4:raw+8], "little") > int.from_bytes(meta[raw:raw+4], "little")
             # The PE exception directory may be shorter than its section.
@@ -566,7 +575,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

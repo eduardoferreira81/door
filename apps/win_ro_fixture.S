@@ -27,8 +27,21 @@ door_win_text_tail:
     .seh_stackalloc 8
     .seh_endprologue
 #endif
+#ifdef DOOR_WIN_PDATA
+    leaq door_win_ro(%rip), %r10
+    cmpq %r10, .Lmeta_pointer_bank(%rip)
+    jne .Lmeta_bad
+    cmpq %r10, .Lmeta_pointer_bank + 1900 * 8(%rip)
+    jne .Lmeta_bad
+    cmpq %r10, .Lmeta_pointer_bank + 3799 * 8(%rip)
+    jne .Lmeta_bad
+#endif
     movl $91, %eax
 #ifdef DOOR_WIN_PDATA
+    jmp .Lmeta_return
+.Lmeta_bad:
+    xorl %eax, %eax
+.Lmeta_return:
     addq $8, %rsp
 #endif
     ret
@@ -53,4 +66,9 @@ door_win_text_tail:
     /* Link a real relocated pointer in .data$z after this file-backed gap. */
     .section .data$y,"dw"
     .zero 128 * 1024
+    .p2align 3
+.Lmeta_pointer_bank:
+    .rept 3800
+    .quad door_win_ro
+    .endr
 #endif

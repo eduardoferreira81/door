@@ -498,12 +498,29 @@ static bool release_pe_run(TaskImage *image, PagePool *pool, PePageRun *run) {
     return ok;
 }
 
+typedef struct { TaskImage *image; unsigned start; } DataFixup;
+
+static bool apply_pe_data_fixup(void *ctx, uint32_t offset, uint32_t rva) {
+    const DataFixup *run = ctx;
+    if (offset & 7u) return false;
+    const unsigned slot = run->start + offset / DOOR_PAGE_SIZE;
+    volatile uint64_t *leaf = task_leaf(run->image, NULL, slot);
+    if (!leaf) return false;
+    const uint64_t entry = leaf[slot % TABLE_ENTRIES];
+    const uint64_t required = PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
+    if ((entry & required) != required) return false;
+    const uintptr_t phys = entry & PHYSICAL_FRAME_MASK;
+    volatile uint64_t *dest = (volatile uint64_t *)(phys + offset % DOOR_PAGE_SIZE);
+    *dest = DOOR_USER_TEXT + rva;
+    return true;
+}
+
 static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                          unsigned code, PePageRun *run) {
-    if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
+    if (!pe->data_size) return !pe->data_init && !pe->reloc_size;
     if (pe->data_size > DOOR_PE_LAB_DATA_BYTES || pe->data_init > pe->data_size ||
         (pe->data_init && (!pe->reader || pe->data_offset > UINT32_MAX - pe->data_init)) ||
-        pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS || pe->data_rva < pe->section_alignment ||
+        pe->data_rva < pe->section_alignment ||
         pe->data_rva % DOOR_PAGE_SIZE) return false;
     const unsigned start = code + (pe->data_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
     const unsigned pages = (pe->data_size + DOOR_PAGE_SIZE - 1u) / DOOR_PAGE_SIZE;
@@ -527,17 +544,8 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                            (unsigned char *)phys, chunk) != DOOR_PE_OK) return false;
         }
     }
-    for (unsigned j = 0; j < pe->reloc_count; ++j) {
-        const unsigned offset = pe->reloc[j].offset;
-        if ((offset & 7u) || offset > pe->data_init || 8 > pe->data_init - offset) return false;
-        const unsigned slot = start + offset / DOOR_PAGE_SIZE;
-        volatile uint64_t *leaf = task_leaf(image, NULL, slot);
-        if (!leaf || !(leaf[slot % TABLE_ENTRIES] & PAGE_PRESENT)) return false;
-        const uintptr_t phys = leaf[slot % TABLE_ENTRIES] & PHYSICAL_FRAME_MASK;
-        volatile uint64_t *dest = (volatile uint64_t *)(phys + offset % DOOR_PAGE_SIZE);
-        *dest = DOOR_USER_TEXT + pe->reloc[j].rva;
-    }
-    return true;
+    DataFixup context = {image, start};
+    return door_pe_lab_fixups(pe, apply_pe_data_fixup, &context) == DOOR_PE_OK;
 }
 
 /* Stream one physical frame at a time into the inactive table. Record
