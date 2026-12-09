@@ -240,6 +240,12 @@ def main():
                             "-DDOOR_PE_WITH_IMPORTS", "-c", source, "-o", imported], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:pe_probe",
                             "/nodefaultlib", f"/out:{import_exe}", imported, library], check=True)
+            host_reader = ROOT / "out" / "pe_reference"
+            if host_reader.is_file():
+                report = subprocess.check_output([host_reader, import_exe], text=True).lower()
+                assert report.splitlines() == ["doortest.dll!doornotice", "doortest.dll!#7",
+                                                "imports: 2"], report
+                print("Offline Door PE reader matched the named and ordinal fixture.")
             subprocess.run(["mcopy", "-i", disk, import_exe, "::PASTA/IMPORT.EXE"], check=True)
             # Keep linker-generated RVAs, but move the entire import section on disk.
             far = bytearray(import_exe.read_bytes())

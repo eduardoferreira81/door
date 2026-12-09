@@ -19,7 +19,14 @@ DoorPeStatus door_pe_info(const unsigned char *, size_t prefix_size, uint32_t fi
 typedef void (*DoorPeImportVisit)(void *, const char *dll, const char *name,
                                   uint16_t ordinal);
 typedef DoorPeStatus (*DoorPeReadAt)(void *, uint32_t offset, unsigned char *, size_t);
-enum { DOOR_PE_MAX_DLLS = 16, DOOR_PE_MAX_SYMBOLS = 64 };
+/* The guest keeps its small fixed bounds. The offline reader builds both
+ * translation units with larger values, still bounded by its own workspace. */
+#ifndef DOOR_PE_MAX_DLLS
+#define DOOR_PE_MAX_DLLS 16
+#endif
+#ifndef DOOR_PE_MAX_SYMBOLS
+#define DOOR_PE_MAX_SYMBOLS 64
+#endif
 typedef struct { char name[64]; uint16_t ordinal; unsigned dll; } DoorPeImported;
 typedef struct {
     char dll[DOOR_PE_MAX_DLLS][64];

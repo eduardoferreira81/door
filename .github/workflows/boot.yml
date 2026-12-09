@@ -53,6 +53,7 @@ jobs:
         run: |
           clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/pe_info.c tests/pe_info_test.c -o out/pe_info_test
           ./out/pe_info_test
+          clang -std=c11 -O2 -Wall -Wextra -Werror -DDOOR_PE_MAX_DLLS=32 -DDOOR_PE_MAX_SYMBOLS=1024 src/pe_info.c scripts/pe_reference.c -o out/pe_reference
       - name: Build ISO
         run: bash scripts/build.sh
       - name: Test UEFI boot
