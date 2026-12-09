@@ -168,6 +168,27 @@ static DoorFatStatus open_pe(const DoorFat16 *fs, const char *path, size_t *copi
 }
 
 #ifdef DOOR_VM_USER_FILE
+/* FAT paths cannot contain spaces. Keep the rest of the line verbatim rather
+ * than guessing what argv rules the Windows application will use. */
+static size_t win_line(const char *raw, char *path, uint16_t *wide) {
+    size_t n = 0, split = 0;
+    while (raw[n]) {
+        if (n + 1 >= DOOR_WIN_LINE_UNITS || (unsigned char)raw[n] < 32 ||
+            (unsigned char)raw[n] > 126) return 0;
+        if (n == split && raw[n] != ' ') {
+            path[split++] = raw[n];
+            wide[n] = raw[n] == '/' ? '\\' : (uint16_t)raw[n];
+        } else {
+            wide[n] = (uint16_t)raw[n];
+        }
+        ++n;
+    }
+    if (!split) return 0;
+    path[split] = 0;
+    wide[n] = 0;
+    return n + 1;
+}
+
 static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *path, bool pe_format) {
     static unsigned char bytes[DOOR_APP_MAX_FILE];
@@ -175,6 +196,13 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
     DoorFat16 fs;
     DoorApp app;
     DoorPeLab program;
+    uint16_t wide[DOOR_WIN_LINE_UNITS];
+    char executable[DOOR_WIN_LINE_UNITS];
+    const size_t units = pe_format ? win_line(path, executable, wide) : 0;
+    if (pe_format) {
+        if (!units) { write("Uso: runpe <arquivo> [argumentos]\r\n"); return; }
+        path = executable;
+    }
     size_t size;
     const DoorFatStatus mounted = door_fat_mount(&fs, fat_sector, info->pool);
     const DoorFatStatus loaded = mounted != DOOR_FAT_OK ? mounted :
@@ -200,7 +228,7 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         return;
     }
     DoorAppOutput output;
-    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, &output)) {
+    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, pe_format ? wide : NULL, units, &output)) {
     case DOOR_PROBE_OK:
         for (size_t i = 0; i < output.count; ++i) {
             if (output.text[i] == '\n') write("\r\n");
@@ -303,13 +331,13 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     if (equal(line, "help")) {
         write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo> peimports <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
-        write("Teste VM: run <caminho FAT16> ou runpe <PE de laboratorio>\r\n");
+        write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
         write("Uso: run <caminho FAT16>\r\n");
     } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == ' ') {
         run_app(info, write, line + 4, false);
     } else if (equal(line, "runpe")) {
-        write("Uso: runpe <PE de laboratorio no FAT16>\r\n");
+        write("Uso: runpe <arquivo FAT16> [argumentos]\r\n");
     } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == 'p' &&
                line[4] == 'e' && line[5] == ' ') {
         run_app(info, write, line + 6, true);

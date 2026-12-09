@@ -25,6 +25,7 @@ typedef struct {
     uint32_t exit_status;
     char text[DOOR_APP_OUTPUT_MAX];
 } DoorAppOutput;
-unsigned door_run_user_file(PagePool *, const DoorApp *, const DoorPeLab *, DoorAppOutput *);
+unsigned door_run_user_file(PagePool *, const DoorApp *, const DoorPeLab *,
+                             const uint16_t *, size_t, DoorAppOutput *);
 #endif
 #endif

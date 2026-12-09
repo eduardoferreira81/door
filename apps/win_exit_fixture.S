@@ -10,6 +10,9 @@ GetStdHandle:
     .globl WriteFile
 WriteFile:
     ud2
+    .globl GetCommandLineW
+GetCommandLineW:
+    ud2
 #else
     .globl win_probe
 win_probe:

@@ -247,7 +247,8 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
     static const struct { const char *name; size_t bytes; } names[DOOR_WIN_API_COUNT] = {
         [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
         [DOOR_WIN_STDOUT] = {"GetStdHandle", sizeof "GetStdHandle"},
-        [DOOR_WIN_WRITE] = {"WriteFile", sizeof "WriteFile"}
+        [DOOR_WIN_WRITE] = {"WriteFile", sizeof "WriteFile"},
+        [DOOR_WIN_COMMAND] = {"GetCommandLineW", sizeof "GetCommandLineW"}
     };
     const unsigned char *d = in_lab_data(data, size, rdata_rva, image->import_rva, 40);
     if (image->import_size != 40 || !d || le32(d + 4) || le32(d + 8))

@@ -230,7 +230,7 @@ static bool enable_nx(void) {
 enum { ROOT, PDPT, DIRECTORY, TABLE, TEXT, STACK, FRAME_COUNT,
        DATA_FRAME = FRAME_COUNT,
        FRAME_CAPACITY = FRAME_COUNT + DOOR_PE_LAB_TEXT_PAGES +
-                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES };
+                        DOOR_PE_LAB_RDATA_PAGES + DOOR_PE_LAB_DATA_PAGES + 1 };
 typedef struct {
     volatile uint64_t *frames[FRAME_CAPACITY];
     unsigned allocated;
@@ -390,13 +390,15 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 }
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
-extern const unsigned char door_win_stdout_blob[], door_win_write_blob[];
+extern const unsigned char door_win_stdout_blob[], door_win_write_blob[], door_win_command_blob[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
+    PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1
 };
 _Static_assert(PE_GLUE_SLOT > 2 * DOOR_PE_LAB_STRIDE / DOOR_PAGE_SIZE + DOOR_PE_LAB_DATA_PAGES &&
-               PE_GLUE_SLOT < PE_STACK_SLOT - 1 && PE_STACK_SLOT < TABLE_ENTRIES - 1,
+               PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_STACK_SLOT - 1 &&
+               PE_STACK_SLOT < TABLE_ENTRIES - 1,
                "PE sections, glue and stack must have distinct ranges");
 
 /* The task page table is inactive until all validation and fixups complete. */
@@ -448,7 +450,8 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe, u
     return true;
 }
 
-static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe, unsigned *code_slot) {
+static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
+                            const uint16_t *line, size_t units, unsigned *code_slot) {
     const bool compact = pe->section_alignment == DOOR_PE_STANDARD_STRIDE;
     if (!compact && pe->section_alignment != DOOR_PE_LAB_STRIDE) return false;
     const unsigned code = compact ? 1 : 0;
@@ -456,9 +459,11 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     static const unsigned char *const targets[DOOR_WIN_API_COUNT] = {
         [DOOR_WIN_EXIT] = door_win_exit_blob,
         [DOOR_WIN_STDOUT] = door_win_stdout_blob,
-        [DOOR_WIN_WRITE] = door_win_write_blob
+        [DOOR_WIN_WRITE] = door_win_write_blob,
+        [DOOR_WIN_COMMAND] = door_win_command_blob
     };
-    if (!pe->rdata || pe->rdata_size > DOOR_PE_LAB_RDATA_PAGES * DOOR_PAGE_SIZE ||
+    if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
+        !pe->rdata || pe->rdata_size > DOOR_PE_LAB_RDATA_PAGES * DOOR_PAGE_SIZE ||
         pe->rdata_rva <= pe->section_alignment || pe->rdata_rva % DOOR_PAGE_SIZE ||
         !pe->import_count || pe->import_count > DOOR_WIN_API_COUNT ||
         (pe->iat_offset & 7u) || pe->iat_offset > pe->rdata_size ||
@@ -492,7 +497,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
                        DOOR_USER_PE_GLUE + offset);
     }
     *code_slot = code;
-    return map_pe_data(image, pool, pe, code);
+    return map_pe_data(image, pool, pe, code) &&
+           map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
+                        units * sizeof *line, units * sizeof *line, PAGE_NX, &first);
 }
 
 /* Shared only with the ring-3 scalar syscall stub on this single CPU. */
@@ -503,7 +510,7 @@ volatile uint32_t door_app_exit_status;
 volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
 
 unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab *pe,
-                            DoorAppOutput *output) {
+                            const uint16_t *line, size_t units, DoorAppOutput *output) {
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
     output->exit_status = 0;
@@ -519,7 +526,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     unsigned code_slot = 0;
     const size_t first_page = app->size < DOOR_PAGE_SIZE ? app->size : DOOR_PAGE_SIZE;
     if (prepare_task_image(&image, pool, root, app->code, app->code + first_page) &&
-        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe, &code_slot) : map_app_data(&image, pool, app))) {
+        (pe && pe->rdata ? bind_pe_imports(&image, pool, pe, line, units, &code_slot) : map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         const uint64_t code = DOOR_USER_TEXT + code_slot * DOOR_PAGE_SIZE;
         const uint64_t top = win ? DOOR_USER_PE_STACK_TOP : DOOR_USER_STACK_TOP;

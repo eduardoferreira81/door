@@ -717,5 +717,9 @@ door_win_write_blob:
 .Lbad_win_write:
     xorl %eax, %eax
     ret
+    .globl door_win_command_blob
+door_win_command_blob:
+    movabsq $DOOR_USER_PE_ARGS, %rax
+    ret
 door_win_exit_blob_end:
 #endif

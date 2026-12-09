@@ -97,11 +97,13 @@ def exercise(client, transcript, fat, user_file):
             win_exit = command(b"runpe APPS/WINEXIT.EXE\r")
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
-        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile"):
+        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         normal = command(b"peinfo APPS/WIN4K.EXE\r")
         assert b"Entrada RVA: 0x00001000\r\n" in normal, normal
         assert b"PE excede o limite do laboratorio." in command(b"runpe APPS/HUGE.EXE\r")
+        with_args = command(b'runpe APPS/WINPRINT.EXE  :memory: "SELECT 1;"\r')
+        assert b"Codigo de saida: 75\r\n" in with_args, with_args
         for name in (b"WINPRINT", b"WIN4K", b"WINRELOC", b"WINFAR"):
             for _ in range(2):
                 printed = command(b"runpe APPS/" + name + b".EXE\r")
@@ -306,6 +308,7 @@ def main():
                             ROOT / "apps/win_ro_fixture.S", "-o", ro_obj], check=True)
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
+                            "/export:GetCommandLineW",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -411,7 +414,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 passed with code loaded from 512 KiB, third-page imports and DIR64 rebasing.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 UTF-16 command line, stdout, and sparse PE loading passed.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 
