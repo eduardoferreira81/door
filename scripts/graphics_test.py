@@ -126,6 +126,31 @@ def check_terminal_pixels(path):
         print("Door console screenshot validated: corrected command and visible responses.")
 
 
+def click_system_with_mouse(channel, serial, transcript, overview, capture):
+    with Image.open(overview) as frame:
+        w, h = frame.size
+    target = ((w - 768)//2 + 55, (h - 472)//2 + 178)
+    dx, dy = target[0] - w//2, target[1] - h//2
+    while dx or dy:
+        x, y = max(-100, min(100, dx)), max(-100, min(100, dy))
+        execute(channel, "input-send-event", {"events": [
+            {"type": "rel", "data": {"axis": axis, "value": value}}
+            for axis, value in (("x", x), ("y", y)) if value
+        ]})
+        time.sleep(0.06)
+        dx, dy = dx - x, dy - y
+    for down in (True, False):
+        execute(channel, "input-send-event", {"events": [
+            {"type": "btn", "data": {"down": down, "button": "left"}}
+        ]})
+    await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+    execute(channel, "screendump", {"filename": str(capture), "format": "png"})
+    with Image.open(capture) as frame:
+        image = frame.convert("RGB")
+        assert image.getpixel((target[0] + 1, target[1] + 4)) == (255, 255, 255), target
+    print("Door desktop: real PS/2 pointer movement and click validated in QEMU.")
+
+
 def check_desktop_pixels(home, system, restored):
     with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
         assert overview.size == details.size == back.size
@@ -152,6 +177,8 @@ def main():
     capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
     system = out / "door-system.png"
     restored = out / "door-restored.png"
+    pointer = out / "door-pointer.png"
+    pointer.unlink(missing_ok=True)
     system.unlink(missing_ok=True)
     restored.unlink(missing_ok=True)
     capture.unlink(missing_ok=True)
@@ -184,6 +211,7 @@ def main():
                         assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
                         if opts.desktop:
                             assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
+                            assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
                     else:
                         await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
                     with connect(str(qmp_path), qemu) as qmp:
@@ -201,6 +229,7 @@ def main():
                                     send_key(channel, key)
                                     await_serial(serial, transcript, marker, 5)
                                     execute(channel, "screendump", {"filename": str(path), "format": "png"})
+                                click_system_with_mouse(channel, serial, transcript, capture, pointer)
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:

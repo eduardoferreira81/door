@@ -74,7 +74,8 @@ static DoorFrame boot_frame;
 static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
 static bool desktop_active;
-static unsigned desktop_page;
+static unsigned desktop_page, pointer_x, pointer_y;
+static bool pointer_ready, pointer_left;
 #endif
 #endif
 
@@ -119,23 +120,51 @@ static void serial_init(void) {
 
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void serial_write(const char *s);
+#ifdef DOOR_VM_DESKTOP
+static unsigned pointer_clamp(int pos, unsigned dimension) {
+    if (pos <= 0) return 0;
+    return (unsigned)pos < dimension ? (unsigned)pos : dimension - 1;
+}
+
+static void desktop_action(int action) {
+    if (action == 2) {
+        door_frame_pointer_hide(&boot_frame);
+        desktop_active = false;
+        door_frame_console_start(&boot_frame);
+        serial_write("DOOR_DESKTOP_TERMINAL\r\n");
+    } else if (action >= 0 && (unsigned)action != desktop_page) {
+        door_frame_pointer_hide(&boot_frame);
+        if (door_frame_desktop(&boot_frame, (unsigned)action)) {
+            desktop_page = (unsigned)action;
+            if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+            serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
+        }
+    }
+}
+#endif
+
 static int console_read(void) {
     if (inb(COM1 + 5) & 1) return inb(COM1);
 #ifdef DOOR_VM_KEYBOARD
     const int key = door_keyboard_vm_poll();
 #ifdef DOOR_VM_DESKTOP
-    if (desktop_active && key >= 0) {
-        if (key == 't' || key == 'T') {
-            desktop_active = false;
-            door_frame_console_start(&boot_frame);
-            serial_write("DOOR_DESKTOP_TERMINAL\r\n");
-        } else if (key == 's' || key == 'S' || key == 'i' || key == 'I') {
-            const unsigned page = key == 's' || key == 'S';
-            if (page != desktop_page && door_frame_desktop(&boot_frame, page)) {
-                desktop_page = page;
-                serial_write(page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
-            }
+    DoorMouseEvent mouse;
+    if (door_mouse_vm_take(&mouse) && desktop_active) {
+        const unsigned x = pointer_clamp((int)pointer_x + mouse.dx, boot_frame.width);
+        const unsigned y = pointer_clamp((int)pointer_y + mouse.dy, boot_frame.height);
+        if (x != pointer_x || y != pointer_y) {
+            pointer_x = x;
+            pointer_y = y;
+            door_frame_pointer_show(&boot_frame, x, y);
         }
+        const bool click = mouse.left && !pointer_left;
+        pointer_left = mouse.left;
+        if (click) desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+    }
+    if (desktop_active && key >= 0) {
+        if (key == 't' || key == 'T') desktop_action(2);
+        else if (key == 's' || key == 'S') desktop_action(1);
+        else if (key == 'i' || key == 'I') desktop_action(0);
         return -1;
     }
 #endif
@@ -394,6 +423,15 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
 #ifdef DOOR_VM_KEYBOARD
     if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
     else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
+#ifdef DOOR_VM_DESKTOP
+    if (desktop_active && door_mouse_vm_init()) {
+        pointer_ready = true;
+        pointer_x = boot_frame.width / 2;
+        pointer_y = boot_frame.height / 2;
+        door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+        serial_write("DOOR_POINTER_READY translated PS/2\r\n");
+    }
+#endif
 #endif
     door_console_run(&info, console_read, console_write);
 #endif

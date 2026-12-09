@@ -15,6 +15,9 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
 bool door_frame_desktop(const DoorFrame *, unsigned page);
+int door_frame_desktop_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_pointer_hide(const DoorFrame *);
+void door_frame_pointer_show(const DoorFrame *, unsigned x, unsigned y);
 #endif
 #ifdef DOOR_VM_KEYBOARD
 void door_frame_console_start(const DoorFrame *);

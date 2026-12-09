@@ -25,6 +25,18 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     return kb->left_shift || kb->right_shift ? shifted[code] : normal[code];
 }
 
+bool door_mouse_decode(DoorMouse *mouse, uint8_t byte, DoorMouseEvent *event) {
+    if (!mouse->count && !(byte & 8u)) return false;
+    mouse->bytes[mouse->count++] = byte;
+    if (mouse->count != 3) return false;
+    mouse->count = 0;
+    const uint8_t flags = mouse->bytes[0];
+    event->left = (flags & 1u) != 0;
+    event->dx = flags & 0x40u ? 0 : (int)mouse->bytes[1] - (flags & 0x10u ? 256 : 0);
+    event->dy = flags & 0x80u ? 0 : (flags & 0x20u ? 256 : 0) - (int)mouse->bytes[2];
+    return true;
+}
+
 #ifdef DOOR_VM_KEYBOARD
 
 enum { STATUS = 0x64, DATA = 0x60, OUT_FULL = 1, IN_FULL = 2, AUX = 32,
@@ -65,12 +77,57 @@ bool door_keyboard_vm_init(void) {
     return false;
 }
 
+#ifdef DOOR_VM_DESKTOP
+static DoorMouse mouse;
+static DoorMouseEvent pending_mouse;
+static bool mouse_ready, mouse_pending;
+
+static bool mouse_command(uint8_t command) {
+    if (!wait_input_empty()) return false;
+    write_port(STATUS, 0xd4); /* Next byte to the auxiliary port. */
+    if (!wait_input_empty()) return false;
+    write_port(DATA, command);
+    for (unsigned i = 0; i < 50000; ++i) {
+        const uint8_t status = read_port(STATUS);
+        if (!(status & OUT_FULL)) continue;
+        const uint8_t code = read_port(DATA);
+        if (status & BAD) return false;
+        if (status & AUX) return code == 0xfa;
+        (void)door_keyboard_decode(&keyboard, code);
+    }
+    return false;
+}
+
+bool door_mouse_vm_init(void) {
+    if (!ready || !wait_input_empty()) return false;
+    write_port(STATUS, 0xa8); /* Open auxiliary port, no interrupt handler needed. */
+    mouse_ready = mouse_command(0xf6) && mouse_command(0xf4); /* defaults, stream */
+    return mouse_ready;
+}
+
+bool door_mouse_vm_take(DoorMouseEvent *out) {
+    if (!mouse_pending) return false;
+    mouse_pending = false;
+    out->dx = pending_mouse.dx;
+    out->dy = pending_mouse.dy;
+    out->left = pending_mouse.left;
+    return true;
+}
+#endif
+
 int door_keyboard_vm_poll(void) {
     if (!ready) return -1;
     const uint8_t status = read_port(STATUS);
     if (!(status & OUT_FULL)) return -1;
     const uint8_t code = read_port(DATA);
-    if (status & (BAD | AUX)) return -1;
+    if (status & AUX) {
+#ifdef DOOR_VM_DESKTOP
+        if (status & BAD) mouse.count = 0;
+        else if (mouse_ready && door_mouse_decode(&mouse, code, &pending_mouse)) mouse_pending = true;
+#endif
+        return -1;
+    }
+    if (status & BAD) return -1;
     return door_keyboard_decode(&keyboard, code);
 }
 #endif

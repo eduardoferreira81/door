@@ -168,6 +168,70 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
     __asm__ volatile("sfence" ::: "memory");
     return true;
 }
+enum { CURSOR_WIDTH = 12, CURSOR_HEIGHT = 17 };
+static struct {
+    unsigned x, y, width, height;
+    bool visible;
+    uint32_t saved[CURSOR_HEIGHT][CURSOR_WIDTH];
+} cursor;
+
+void door_frame_pointer_hide(const DoorFrame *f) {
+    if (!cursor.visible) return;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    for (unsigned dy = 0; dy < cursor.height; ++dy) {
+        volatile uint32_t *row = video + (uint64_t)(cursor.y + dy) * f->stride + cursor.x;
+        for (unsigned dx = 0; dx < cursor.width; ++dx) row[dx] = cursor.saved[dy][dx];
+    }
+    cursor.visible = false;
+    __asm__ volatile("sfence" ::: "memory");
+}
+
+void door_frame_pointer_show(const DoorFrame *f, unsigned x, unsigned y) {
+    static const char *const shape[CURSOR_HEIGHT] = {
+        "#", "##", "#.#", "#..#", "#...#", "#....#", "#.....#", "#......#",
+        "#.......#", "#........#", "#.........#", "#......#####",
+        "#.#...#", "## #...#", "#  #...#", "    #...#", "    ####",
+    };
+    door_frame_pointer_hide(f);
+    if (x >= f->width || y >= f->height) return;
+    cursor.x = x;
+    cursor.y = y;
+    cursor.width = f->width - x < CURSOR_WIDTH ? f->width - x : CURSOR_WIDTH;
+    cursor.height = f->height - y < CURSOR_HEIGHT ? f->height - y : CURSOR_HEIGHT;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    const uint32_t light = pixel(f, 0xffffff), dark = pixel(f, 0x0b0814);
+    for (unsigned dy = 0; dy < cursor.height; ++dy) {
+        volatile uint32_t *row = video + (uint64_t)(y + dy) * f->stride + x;
+        bool drawn = true;
+        for (unsigned dx = 0; dx < cursor.width; ++dx) {
+            cursor.saved[dy][dx] = row[dx];
+            if (drawn) {
+                const char c = shape[dy][dx];
+                if (!c) drawn = false;
+                else if (c == '#' || c == '.') row[dx] = c == '#' ? dark : light;
+            }
+        }
+    }
+    cursor.visible = true;
+    __asm__ volatile("sfence" ::: "memory");
+}
+
+int door_frame_desktop_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
+    if (x < left || y < top) return -1;
+    x -= left;
+    y -= top;
+    if (x >= 12 && x < 152) {
+        if (y >= 116 && y < 152) return 0;
+        if (y >= 159 && y < 195) return 1;
+    }
+    if (y >= 426 && y < 472) {
+        if (x < 180) return 0;
+        if (x < 348) return 1;
+        if (x < 520) return 2;
+    }
+    return -1;
+}
 #endif
 
 #ifdef DOOR_VM_KEYBOARD
