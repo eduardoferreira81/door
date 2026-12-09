@@ -14,6 +14,13 @@ __declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) uint32 GetFileType(void *);
 __declspec(dllimport) int GetConsoleMode(void *, uint32 *);
 __declspec(dllimport) int WriteConsoleW(void *, const unsigned short *, uint32, uint32 *, void *);
+__declspec(dllimport) void *GetCurrentProcess(void);
+__declspec(dllimport) void *GetCurrentThread(void);
+__declspec(dllimport) uint32 GetCurrentProcessId(void);
+__declspec(dllimport) uint32 GetCurrentThreadId(void);
+typedef struct { uint32 cb; unsigned char tail[100]; } StartupInfo;
+_Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
+__declspec(dllimport) void GetStartupInfoW(StartupInfo *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -64,6 +71,18 @@ static void check_heap(void) {
 void win_print(void) {
     if (GetLastError()) ExitProcess(22);
     check_heap();
+    SetLastError(715);
+    if (GetCurrentProcess() != (void *)-1 || GetCurrentThread() != (void *)-2 ||
+        !GetCurrentProcessId() || !GetCurrentThreadId() ||
+        GetCurrentProcessId() != GetCurrentProcessId() ||
+        GetCurrentThreadId() != GetCurrentThreadId() || GetLastError() != 715) ExitProcess(28);
+    StartupInfo startup;
+    volatile unsigned char *bytes = (volatile unsigned char *)&startup;
+    for (unsigned i = 0; i < sizeof startup; ++i) bytes[i] = 0xff;
+    GetStartupInfoW(&startup);
+    if (startup.cb != sizeof startup || GetLastError() != 715) ExitProcess(29);
+    for (unsigned i = 0; i < sizeof startup.tail; ++i)
+        if (startup.tail[i]) ExitProcess(30);
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW() ||
         ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))

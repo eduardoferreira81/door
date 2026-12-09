@@ -1032,5 +1032,37 @@ door_win_write_wide:
 .Lwide_bad_unit:
     stc
     ret
+
+    .globl door_win_current_process
+door_win_current_process:
+    movq $-1, %rax  /* Current-process pseudohandle, never a kernel pointer. */
+    ret
+    .globl door_win_current_thread
+door_win_current_thread:
+    movq $-2, %rax
+    ret
+    .globl door_win_current_process_id
+door_win_current_process_id:
+    movl $DOOR_WIN_LAB_PROCESS, %eax
+    ret
+    .globl door_win_current_thread_id
+door_win_current_thread_id:
+    movl $DOOR_WIN_LAB_THREAD, %eax
+    ret
+    .globl door_win_startup
+door_win_startup:
+    /* The one laboratory process has no inherited startup options. */
+    testq %rcx, %rcx
+    jz .Lwin_startup_return
+    pushq %rdi
+    movq %rcx, %rdi
+    xorl %eax, %eax
+    movl $(DOOR_WIN_STARTUP_BYTES / 8), %ecx
+    cld
+    rep stosq
+    movl $DOOR_WIN_STARTUP_BYTES, -DOOR_WIN_STARTUP_BYTES(%rdi)
+    popq %rdi
+.Lwin_startup_return:
+    ret
 door_win_exit_blob_end:
 #endif

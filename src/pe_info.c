@@ -246,6 +246,7 @@ static bool overlaps(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
     return a <= b ? b - a < an : a - b < bn;
 }
 
+_Static_assert(DOOR_WIN_API_COUNT <= 32, "Win64 lab import bookkeeping");
 static const char win_dll[] = "kernel32.dll";
 static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_COUNT] = {
     [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
@@ -259,7 +260,12 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"},
     [DOOR_WIN_FILE_TYPE] = {"GetFileType", sizeof "GetFileType"},
     [DOOR_WIN_CONSOLE_MODE] = {"GetConsoleMode", sizeof "GetConsoleMode"},
-    [DOOR_WIN_WRITE_WIDE] = {"WriteConsoleW", sizeof "WriteConsoleW"}
+    [DOOR_WIN_WRITE_WIDE] = {"WriteConsoleW", sizeof "WriteConsoleW"},
+    [DOOR_WIN_PROCESS] = {"GetCurrentProcess", sizeof "GetCurrentProcess"},
+    [DOOR_WIN_PROCESS_ID] = {"GetCurrentProcessId", sizeof "GetCurrentProcessId"},
+    [DOOR_WIN_THREAD] = {"GetCurrentThread", sizeof "GetCurrentThread"},
+    [DOOR_WIN_THREAD_ID] = {"GetCurrentThreadId", sizeof "GetCurrentThreadId"},
+    [DOOR_WIN_STARTUP] = {"GetStartupInfoW", sizeof "GetStartupInfoW"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {
@@ -322,7 +328,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         }
         if (i == DOOR_WIN_API_COUNT || symbol < ro->rva ||
             symbol - ro->rva >= ro->size) return false;
-        unsigned char hint[2 + sizeof "GetCommandLineW"];
+        unsigned char hint[2 + sizeof "GetCurrentProcessId"];
         const uint32_t left = ro->size - (symbol - ro->rva);
         const uint32_t available = left < sizeof hint ? left : sizeof hint;
         if (!lab_ro_read(ro, symbol, hint, available)) return false;

@@ -37,6 +37,21 @@ GetConsoleMode:
     .globl WriteConsoleW
 WriteConsoleW:
     ud2
+    .globl GetCurrentProcess
+GetCurrentProcess:
+    ud2
+    .globl GetCurrentProcessId
+GetCurrentProcessId:
+    ud2
+    .globl GetCurrentThread
+GetCurrentThread:
+    ud2
+    .globl GetCurrentThreadId
+GetCurrentThreadId:
+    ud2
+    .globl GetStartupInfoW
+GetStartupInfoW:
+    ud2
 #else
     .globl win_probe
 win_probe:
