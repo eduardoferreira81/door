@@ -46,12 +46,12 @@ typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
 /* Registry check only; does not imply the image can be loaded. */
 bool door_pe_win_api_known(const char *dll, const char *name);
 enum { DOOR_PE_LAB_MAX_RELOCS = 16 };
-typedef struct { uint16_t offset; uint32_t rva; } DoorPeLabReloc;
+typedef struct { uint32_t offset, rva; } DoorPeLabReloc;
 typedef struct {
-    const unsigned char *code, *data;
+    const unsigned char *code;
     DoorPeReadAt reader;
     void *read_ctx;
-    uint32_t code_offset, rdata_offset, pdata_offset, pdata_rva, pdata_size;
+    uint32_t code_offset, data_offset, rdata_offset, pdata_offset, pdata_rva, pdata_size;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
     unsigned import_count, section_alignment, reloc_count, data_rva, rdata_rva;
     DoorPeLabReloc reloc[DOOR_PE_LAB_MAX_RELOCS];
@@ -59,7 +59,6 @@ typedef struct {
 } DoorPeLab;
 typedef struct {
     unsigned char code[DOOR_PE_STANDARD_STRIDE];
-    unsigned char data[DOOR_PE_LAB_DATA_INIT_PAGES * DOOR_PE_STANDARD_STRIDE];
 } DoorPeLabWorkspace;
 /* Loads section bytes on demand; output pointers borrow the provided workspace. */
 DoorPeStatus door_pe_lab_at(const unsigned char *headers, size_t header_size, uint32_t file_size,

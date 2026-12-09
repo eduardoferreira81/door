@@ -340,17 +340,17 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
 
 /* Apply only aligned internal DIR64 values in initialized writable data.
  * Each block owns a distinct page; execute and import bytes remain unchanged. */
-static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
+static DoorPeStatus lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
                        DoorPeLab *lab) {
-    if (!lab->data || len < 12 || len % 4) return false;
+    if (!lab->data_init || len < 12 || len % 4) return DOOR_PE_FORMAT;
     const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
     uint32_t previous = 0;
     for (uint32_t pos = 0; pos < len;) {
-        if (!fits(pos, 8, len)) return false;
+        if (!fits(pos, 8, len)) return DOOR_PE_FORMAT;
         const uint32_t page = le32(p + pos), block = le32(p + pos + 4);
         if (page <= previous || (page & (stride - 1u)) || page < lab->data_rva ||
             page - lab->data_rva >= lab->data_init ||
-            block < 12 || block % 4 || !fits(pos, block, len)) return false;
+            block < 12 || block % 4 || !fits(pos, block, len)) return DOOR_PE_FORMAT;
         const uint32_t before = lab->reloc_count;
         for (unsigned i = 8; i < block; i += 2) {
             const uint16_t entry = le16(p + pos + i);
@@ -358,24 +358,27 @@ static bool lab_fixups(const unsigned char *p, uint32_t len, uint64_t preferred,
             const uint32_t at = (page - lab->data_rva) + (entry & 0xfffu);
             if ((entry >> 12) != 10 || (at & 7u) ||
                 !fits(at, 8, (uint32_t)lab->data_init) ||
-                lab->reloc_count == DOOR_PE_LAB_MAX_RELOCS) return false;
+                lab->reloc_count == DOOR_PE_LAB_MAX_RELOCS) return DOOR_PE_FORMAT;
             for (unsigned j = before; j < lab->reloc_count; ++j)
-                if (lab->reloc[j].offset == at) return false;
-            const uint64_t value = le32(lab->data + at) |
-                (uint64_t)le32(lab->data + at + 4) << 32;
-            if (value < preferred || value - preferred > UINT32_MAX) return false;
+                if (lab->reloc[j].offset == at) return DOOR_PE_FORMAT;
+            unsigned char pointer[8];
+            const DoorPeStatus st = lab->reader(lab->read_ctx, lab->data_offset + at,
+                                                  pointer, sizeof pointer);
+            if (st != DOOR_PE_OK) return st;
+            const uint64_t value = le32(pointer) | (uint64_t)le32(pointer + 4) << 32;
+            if (value < preferred || value - preferred > UINT32_MAX) return DOOR_PE_FORMAT;
             const uint32_t rva = (uint32_t)(value - preferred);
             if (!((rva >= stride && rva - stride < lab->size) ||
                   (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
                   (rva >= lab->data_rva && rva - lab->data_rva < lab->data_size)))
-                return false;
-            lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){(uint16_t)at, rva};
+                return DOOR_PE_FORMAT;
+            lab->reloc[lab->reloc_count++] = (DoorPeLabReloc){at, rva};
         }
-        if (lab->reloc_count == before) return false;
+        if (lab->reloc_count == before) return DOOR_PE_FORMAT;
         previous = page;
         pos += block;
     }
-    return lab->reloc_count != 0;
+    return lab->reloc_count ? DOOR_PE_OK : DOOR_PE_FORMAT;
 }
 
 /* Keep x64 procedure records as inert metadata: validate outer ranges,
@@ -455,7 +458,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         return DOOR_PE_FORMAT;
 
     DoorPeLab result;
-    result.data = NULL;
+    result.data_offset = 0;
     result.rdata_offset = 0;
     result.pdata_offset = result.pdata_rva = result.pdata_size = 0;
     result.rdata_size = result.iat_offset = result.data_init = result.data_size = 0;
@@ -501,7 +504,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             if (le32(w + 12) != image_end ||
                 (le32(w + 36) & UINT32_C(0xe0000000)) != UINT32_C(0xc0000000) ||
                 !wlen || wlen > DOOR_PE_LAB_DATA_BYTES ||
-                wraw > DOOR_PE_LAB_DATA_INIT_PAGES * DOOR_PE_STANDARD_STRIDE ||
+                wraw > DOOR_PE_LAB_DATA_BYTES ||
                 (!wraw && woff) ||
                 (wraw && ((off < woff + wraw && woff < off + raw) ||
                           (roff < woff + wraw && woff < roff + rraw))))
@@ -509,11 +512,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             result.data_rva = image_end;
             result.data_size = wlen;
             result.data_init = wraw < wlen ? wraw : wlen;
-            if (result.data_init) {
-                st = read(ctx, woff, work->data, result.data_init);
-                if (st != DOOR_PE_OK) return st;
-                result.data = work->data;
-            }
+            result.data_offset = woff;
             /* Section raw length can include file-alignment padding. */
             image_end += ((max(wlen, wraw) + align - 1u) / align) * align;
         }
@@ -542,9 +541,8 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             const unsigned char *l = sec + 40 * next++;
             const uint32_t llen = le32(l + 8), loff = le32(l + 20), lraw = le32(l + 16);
             uint32_t dir_size, dir_rva;
-            /* Per page: eight-byte header and at most one padding word. */
-            unsigned char reloc_block[10 * DOOR_PE_LAB_DATA_INIT_PAGES +
-                                      2 * DOOR_PE_LAB_MAX_RELOCS];
+            /* Every block has at least one fixup; cap space for distinct pages. */
+            unsigned char reloc_block[12 * DOOR_PE_LAB_MAX_RELOCS];
             if (!exact_bytes(l, ".reloc\0", 8, false) ||
                 le32(l + 12) != image_end ||
                 (le32(l + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
@@ -558,7 +556,8 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
                 return DOOR_PE_FORMAT;
             st = read(ctx, loff, reloc_block, llen);
             if (st != DOOR_PE_OK) return st;
-            if (!lab_fixups(reloc_block, llen, info.image_base, &result)) return DOOR_PE_FORMAT;
+            st = lab_fixups(reloc_block, llen, info.image_base, &result);
+            if (st != DOOR_PE_OK) return st;
             image_end += align;
         }
 
@@ -574,7 +573,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     lab->pdata_offset = result.pdata_offset;
     lab->pdata_rva = result.pdata_rva;
     lab->pdata_size = result.pdata_size;
-    lab->data = result.data;
+    lab->data_offset = result.data_offset;
     lab->size = result.size;
     lab->entry = result.entry;
     lab->rdata_size = result.rdata_size;

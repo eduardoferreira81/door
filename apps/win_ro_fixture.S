@@ -35,3 +35,10 @@ door_win_text_tail:
 #ifdef DOOR_WIN_PDATA
     .seh_endproc
 #endif
+
+
+#ifdef DOOR_WIN_PDATA
+    /* Link a real relocated pointer in .data$z after this file-backed gap. */
+    .section .data$y,"dw"
+    .zero 128 * 1024
+#endif

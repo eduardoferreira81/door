@@ -449,6 +449,15 @@ def main():
             size = int.from_bytes(meta[pdata+8:pdata+12], "little")
             raw = int.from_bytes(meta[pdata+20:pdata+24], "little")
             assert size == 12
+            writable_meta = table + 2 * 40
+            assert meta[writable_meta:writable_meta+5] == b".data"
+            assert int.from_bytes(meta[writable_meta+16:writable_meta+20], "little") > 128 * 1024
+            reloc_table = pdata + 40
+            reloc_raw = int.from_bytes(meta[reloc_table+20:reloc_table+24], "little")
+            next_fix = reloc_raw + int.from_bytes(meta[reloc_raw+4:reloc_raw+8], "little")
+            data_rva = int.from_bytes(meta[writable_meta+12:writable_meta+16], "little")
+            far_page = int.from_bytes(meta[next_fix:next_fix+4], "little")
+            assert far_page - data_rva >= 128 * 1024 and meta[next_fix+9] >> 4 == 10
             assert meta[opt+112+3*8:opt+116+3*8] == meta[pdata+12:pdata+16]
             assert int.from_bytes(meta[raw+4:raw+8], "little") > int.from_bytes(meta[raw:raw+4], "little")
             subprocess.run(["mcopy", "-i", disk, metaexe, "::APPS/WINMETA.EXE"], check=True)
@@ -521,7 +530,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, admitted validated .pdata metadata without unwinding, emitted validated UTF-16 as UTF-8 on serial, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, admitted validated .pdata metadata without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

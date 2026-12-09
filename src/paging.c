@@ -502,7 +502,7 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                          unsigned code, PePageRun *run) {
     if (!pe->data_size) return !pe->data_init && !pe->reloc_count;
     if (pe->data_size > DOOR_PE_LAB_DATA_BYTES || pe->data_init > pe->data_size ||
-        (pe->data_init && !pe->data) ||
+        (pe->data_init && (!pe->reader || pe->data_offset > UINT32_MAX - pe->data_init)) ||
         pe->reloc_count > DOOR_PE_LAB_MAX_RELOCS || pe->data_rva < pe->section_alignment ||
         pe->data_rva % DOOR_PAGE_SIZE) return false;
     const unsigned start = code + (pe->data_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
@@ -517,15 +517,15 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
         if (!phys) return false;
         volatile uint64_t *words = (volatile uint64_t *)phys;
         for (unsigned i = 0; i < TABLE_ENTRIES; ++i) words[i] = 0;
-        const size_t from = p * DOOR_PAGE_SIZE;
+        leaf[slot % TABLE_ENTRIES] = phys | PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
+        ++run->mapped;
+        const uint32_t from = p * DOOR_PAGE_SIZE;
         if (from < pe->data_init) {
             const size_t remaining = pe->data_init - from;
             const size_t chunk = remaining < DOOR_PAGE_SIZE ? remaining : DOOR_PAGE_SIZE;
-            volatile unsigned char *bytes = (volatile unsigned char *)phys;
-            for (size_t i = 0; i < chunk; ++i) bytes[i] = pe->data[from + i];
+            if (pe->reader(pe->read_ctx, pe->data_offset + from,
+                           (unsigned char *)phys, chunk) != DOOR_PE_OK) return false;
         }
-        leaf[slot % TABLE_ENTRIES] = phys | PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
-        ++run->mapped;
     }
     for (unsigned j = 0; j < pe->reloc_count; ++j) {
         const unsigned offset = pe->reloc[j].offset;
