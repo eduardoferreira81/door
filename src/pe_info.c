@@ -228,20 +228,27 @@ static bool exact_bytes(const unsigned char *data, const char *expected,
     return true;
 }
 
-static const unsigned char *in_lab_data(const unsigned char *data, uint32_t size,
-                                         uint32_t rdata_rva, uint32_t rva, uint32_t count) {
-    return rva >= rdata_rva && fits(rva - rdata_rva, count, size) ?
-        data + (rva - rdata_rva) : NULL;
+typedef struct {
+    DoorPeReadAt read;
+    void *ctx;
+    uint32_t file_offset, rva, size;
+    DoorPeStatus status;
+} LabRo;
+
+static bool lab_ro_read(LabRo *ro, uint32_t rva, unsigned char *out, uint32_t count) {
+    if (rva < ro->rva || !fits(rva - ro->rva, count, ro->size)) return false;
+    ro->status = ro->read(ro->ctx, ro->file_offset + (rva - ro->rva), out, count);
+    return ro->status == DOOR_PE_OK;
 }
 
-static bool overlaps(const unsigned char *a, size_t an,
-                     const unsigned char *b, size_t bn) {
-    return a < b + bn && b < a + an;
+static bool overlaps(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
+    /* Both spans have already been checked against the section range. */
+    return a <= b ? b - a < an : a - b < bn;
 }
 
-/* Only one unbound KERNEL32 descriptor. Pass offsets and enum IDs to the binder. */
-static bool lab_imports(const unsigned char *data, uint32_t size,
-                        uint32_t rdata_rva, const DoorPeInfo *image, uint32_t iat_dir,
+/* Validate one unbound KERNEL32 descriptor with small bounded disk reads.
+ * Only offsets and allowlisted IDs survive into the image binder. */
+static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
                         uint32_t iat_size, DoorPeLab *out) {
     static const char dll[] = "kernel32.dll";
     static const struct { const char *name; size_t bytes; } names[DOOR_WIN_API_COUNT] = {
@@ -255,48 +262,56 @@ static bool lab_imports(const unsigned char *data, uint32_t size,
         [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
         [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"}
     };
-    const unsigned char *d = in_lab_data(data, size, rdata_rva, image->import_rva, 40);
-    if (image->import_size != 40 || !d || le32(d + 4) || le32(d + 8))
-        return false;
-    for (unsigned i = 20; i < 40; ++i) if (d[i]) return false;
-    const uint32_t lookup = le32(d), dll_rva = le32(d + 12), iat = le32(d + 16);
+    unsigned char desc[40], dll_name[sizeof dll];
+    if (image->import_size != sizeof desc ||
+        !lab_ro_read(ro, image->import_rva, desc, sizeof desc) ||
+        le32(desc + 4) || le32(desc + 8)) return false;
+    for (unsigned i = 20; i < sizeof desc; ++i) if (desc[i]) return false;
+    const uint32_t lookup = le32(desc), dll_rva = le32(desc + 12), iat = le32(desc + 16);
     if ((iat | lookup) & 7u) return false;
-    const unsigned char *name = in_lab_data(data, size, rdata_rva, dll_rva, sizeof dll);
-    if (!name || !exact_bytes(name, dll, sizeof dll, true)) return false;
+    if (!lab_ro_read(ro, dll_rva, dll_name, sizeof dll_name) ||
+        !exact_bytes(dll_name, dll, sizeof dll, true)) return false;
 
-    const unsigned char *hints[DOOR_WIN_API_COUNT];
+    uint32_t hints[DOOR_WIN_API_COUNT];
     unsigned seen = 0;
     for (unsigned i = 0; i <= DOOR_WIN_API_COUNT; ++i) {
-        const size_t bytes = (i + 1u) * 8;
-        const unsigned char *ilt = in_lab_data(data, size, rdata_rva, lookup, bytes);
-        const unsigned char *slots = in_lab_data(data, size, rdata_rva, iat, bytes);
-        if (!ilt || !slots || !exact_bytes(slots + i*8, (const char *)ilt + i*8, 8, false))
+        const uint32_t bytes = (i + 1u) * 8;
+        unsigned char ilt[8], slots[8];
+        if (lookup < ro->rva || iat < ro->rva ||
+            !fits(lookup - ro->rva, bytes, ro->size) ||
+            !fits(iat - ro->rva, bytes, ro->size) ||
+            !lab_ro_read(ro, lookup + i*8, ilt, sizeof ilt) ||
+            !lab_ro_read(ro, iat + i*8, slots, sizeof slots) ||
+            !exact_bytes(slots, (const char *)ilt, sizeof ilt, false))
             return false;
-        const uint32_t symbol = le32(ilt + i*8);
-        if (le32(ilt + i*8 + 4)) return false;
+        const uint32_t symbol = le32(ilt);
+        if (le32(ilt + 4)) return false;
         if (!symbol) {
             if (!(seen & (1u << DOOR_WIN_EXIT)) ||
                 (iat_size && (iat_dir != iat || iat_size != bytes)) ||
-                overlaps(slots, bytes, d, 40) || overlaps(slots, bytes, ilt, bytes) ||
-                overlaps(slots, bytes, name, sizeof dll))
+                overlaps(iat, bytes, image->import_rva, sizeof desc) ||
+                overlaps(iat, bytes, lookup, bytes) ||
+                overlaps(iat, bytes, dll_rva, sizeof dll))
                 return false;
             for (unsigned j = 0; j < i; ++j)
-                if (overlaps(slots, bytes, hints[j], 2 + names[out->imports[j]].bytes))
+                if (overlaps(iat, bytes, hints[j], 2 + names[out->imports[j]].bytes))
                     return false;
-            out->iat_offset = iat - rdata_rva;
+            out->iat_offset = iat - ro->rva;
             out->import_count = i;
             return true;
         }
-        if (i == DOOR_WIN_API_COUNT) return false;
+        if (i == DOOR_WIN_API_COUNT || symbol < ro->rva ||
+            symbol - ro->rva >= ro->size) return false;
+        unsigned char hint[2 + sizeof "GetCommandLineW"];
+        const uint32_t left = ro->size - (symbol - ro->rva);
+        const uint32_t available = left < sizeof hint ? left : sizeof hint;
+        if (!lab_ro_read(ro, symbol, hint, available)) return false;
         unsigned id = 0;
-        for (; id < DOOR_WIN_API_COUNT; ++id) {
-            const unsigned char *hint = in_lab_data(data, size, rdata_rva, symbol, 2 + names[id].bytes);
-            if (hint && exact_bytes(hint + 2, names[id].name, names[id].bytes, false)) {
-                hints[i] = hint;
-                break;
-            }
-        }
+        for (; id < DOOR_WIN_API_COUNT; ++id)
+            if (2 + names[id].bytes <= available &&
+                exact_bytes(hint + 2, names[id].name, names[id].bytes, false)) break;
         if (id == DOOR_WIN_API_COUNT || (seen & (1u << id))) return false;
+        hints[i] = symbol;
         out->imports[i] = (DoorWinApi)id;
         seen |= 1u << id;
     }
@@ -377,7 +392,8 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         return DOOR_PE_FORMAT;
 
     DoorPeLab result;
-    result.rdata = result.data = NULL;
+    result.data = NULL;
+    result.rdata_offset = 0;
     result.rdata_size = result.iat_offset = result.data_init = result.data_size = 0;
     result.import_count = result.reloc_count = result.data_rva = result.rdata_rva = 0;
     uint32_t image_end = align + ((raw + align - 1u) / align) * align;
@@ -398,16 +414,15 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         if (!exact_bytes(r, ".rdata\0", 8, false) ||
             le32(r + 12) != image_end ||
             (le32(r + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
-            !len || len > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE ||
-            len > rraw || rraw > DOOR_PE_LAB_RDATA_PAGES * DOOR_PE_STANDARD_STRIDE || !fits(roff, len, file) ||
+            !len || len > DOOR_PE_LAB_RDATA_BYTES ||
+            len > rraw || rraw > DOOR_PE_LAB_RDATA_BYTES || !fits(roff, len, file) ||
             (off < roff + rraw && roff < off + raw) ||
             !directory(opt, directories, 12, info.image_size, &iat_size, &iat_rva))
             return DOOR_PE_FORMAT;
-        st = read(ctx, roff, work->rdata, len);
-        if (st != DOOR_PE_OK) return st;
-        if (!lab_imports(work->rdata, len, image_end, &info, iat_rva, iat_size, &result))
-            return DOOR_PE_FORMAT;
-        result.rdata = work->rdata;
+        LabRo ro = {read, ctx, roff, image_end, len, DOOR_PE_OK};
+        if (!lab_imports(&ro, &info, iat_rva, iat_size, &result))
+            return ro.status == DOOR_PE_OK ? DOOR_PE_FORMAT : ro.status;
+        result.rdata_offset = roff;
         result.rdata_size = len;
         result.rdata_rva = image_end;
         image_end += ((rraw + align - 1u) / align) * align;
@@ -461,7 +476,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     lab->reader = result.reader;
     lab->read_ctx = result.read_ctx;
     lab->code_offset = result.code_offset;
-    lab->rdata = result.rdata;
+    lab->rdata_offset = result.rdata_offset;
     lab->data = result.data;
     lab->size = result.size;
     lab->entry = result.entry;

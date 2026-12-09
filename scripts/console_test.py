@@ -346,6 +346,13 @@ def main():
             first = nt + 24 + int.from_bytes(big_pe[nt+20:nt+22], "little")
             assert big_pe[first:first+5] == b".text"
             assert int.from_bytes(big_pe[first+8:first+12], "little") > 2 * 1024 * 1024
+            ro = first + 40
+            assert big_pe[ro:ro+6] == b".rdata"
+            ro_size = int.from_bytes(big_pe[ro+8:ro+12], "little")
+            ro_addr = int.from_bytes(big_pe[ro+12:ro+16], "little")
+            directories = nt + 24 + 112
+            iat = int.from_bytes(big_pe[directories+12*8:directories+12*8+4], "little")
+            assert 128 * 1024 <= iat - ro_addr < ro_size
             subprocess.run(["mcopy", "-i", disk, big_exe, "::APPS/WINBIG.EXE"], check=True)
             relocobj, relocexe = work / "winrel.obj", work / "winrel.exe"
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
@@ -438,7 +445,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB streamed from FAT16 and cleaned up both runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, and cleaned up both runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB.")
 

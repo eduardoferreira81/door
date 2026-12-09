@@ -1,5 +1,9 @@
 /* Ordinary read-only input bigger than two guest pages. */
     .section .rdata,"dr"
+#ifdef DOOR_WIN_BIG_TEXT
+    /* Put referenced constants and the linker-generated IAT well past 16 KiB. */
+    .zero 128 * 1024
+#endif
     .globl door_win_ro
 door_win_ro:
     .byte 33
