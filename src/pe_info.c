@@ -376,7 +376,10 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         info.entry_rva - align >= bytes || !fits(off, bytes, file))
         return DOOR_PE_FORMAT;
 
-    DoorPeLab result = {0};
+    DoorPeLab result;
+    result.rdata = result.data = NULL;
+    result.rdata_size = result.iat_offset = result.data_init = result.data_size = 0;
+    result.import_count = result.reloc_count = result.data_rva = result.rdata_rva = 0;
     uint32_t image_end = align + ((raw + align - 1u) / align) * align;
     const size_t initial = bytes < sizeof work->code ? bytes : sizeof work->code;
     st = read(ctx, off, work->code, initial);
