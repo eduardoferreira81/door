@@ -41,14 +41,8 @@ static const unsigned char letters[26][7] = {
     {17,17,10,4,4,4,4},     {31,1,2,4,8,16,31},
 };
 
-static void label(const DoorFrame *f, uint32_t top, uint32_t scale,
-                  const char *text, uint32_t color) {
-    uint32_t count = 0;
-    while (count < 32 && text[count]) ++count;
-    if (!count || count == 32 || !scale || scale > 32 || top > f->height) return;
-    const uint32_t width = (count * 6 - 1) * scale;
-    if (width > f->width || 7 * scale > f->height - top) return;
-    uint32_t left = (f->width - width) / 2;
+static void label_at(const DoorFrame *f, uint32_t left, uint32_t top, uint32_t scale,
+                     const char *text, uint32_t count, uint32_t color) {
     for (uint32_t n = 0; n < count; ++n, left += 6 * scale) {
         const char c = text[n];
         if (c < 'A' || c > 'Z') continue;
@@ -61,6 +55,16 @@ static void label(const DoorFrame *f, uint32_t top, uint32_t scale,
             }
         }
     }
+}
+
+static void label(const DoorFrame *f, uint32_t top, uint32_t scale,
+                  const char *text, uint32_t color) {
+    uint32_t count = 0;
+    while (count < 32 && text[count]) ++count;
+    if (!count || count == 32 || !scale || scale > 32 || top > f->height) return;
+    const uint32_t width = (count * 6 - 1) * scale;
+    if (width > f->width || 7 * scale > f->height - top) return;
+    label_at(f, (f->width - width) / 2, top, scale, text, count, color);
 }
 
 void door_frame_draw(const DoorFrame *f) {
@@ -77,6 +81,94 @@ void door_frame_draw(const DoorFrame *f) {
     label(f, cy + 9*u, u / 4, "DOOR", 0xe7f6ff);
     label(f, cy + 12*u, u / 6, "KERNEL ATIVO", 0x89abc7);
 }
+
+#ifdef DOOR_VM_DESKTOP
+static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
+                      unsigned h, unsigned r, uint32_t color) {
+    for (unsigned row = 0; row < h; ++row) {
+        const unsigned edge = row < h - 1 - row ? row : h - 1 - row;
+        unsigned inset = 0;
+        if (edge < r) {
+            const unsigned dy = r - edge;
+            while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) ++inset;
+        }
+        fill(f, (Rect){x + inset, y + row, x + w - inset, y + row + 1}, color);
+    }
+}
+
+static void desk_text(const DoorFrame *f, unsigned x, unsigned y, unsigned scale,
+                      const char *text, uint32_t color) {
+    unsigned count = 0;
+    while (text[count]) ++count;  /* All callers pass layout-owned labels. */
+    label_at(f, x, y, scale, text, count, color);
+}
+
+/* A native framebuffer preview. Every input and repaint runs under Door,
+ * but this is not yet a compositor or a window manager. */
+bool door_frame_desktop(const DoorFrame *f, unsigned page) {
+    if (f->width < 800 || f->height < 560 || page > 1) return false;
+    const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
+    for (unsigned row = 0; row < f->height; ++row) {
+        const uint32_t shade = 18 - 8 * row / f->height;
+        const uint32_t color = ((shade + 2) << 16) | ((shade + 1) << 8) | (shade + 14);
+        fill(f, (Rect){0, row, f->width, row + 1}, color);
+    }
+
+    const uint32_t light = 0xf3efff, muted = 0xa4a3bc, lilac = 0xc1acff;
+    round_box(f, x, y, 768, 56, 18, 0x24233a);
+    round_box(f, x + 16, y + 13, 30, 30, 8, lilac);
+    fill(f, (Rect){x+26, y+20, x+37, y+38}, 0x302454);
+    fill(f, (Rect){x+28, y+22, x+35, y+38}, 0x8f76db);
+    desk_text(f, x + 58, y + 21, 2, "DOOR", light);
+    round_box(f, x + 594, y + 15, 158, 26, 10, 0x303349);
+    round_box(f, x + 606, y + 23, 10, 10, 4, 0x92e4c2);
+    desk_text(f, x + 625, y + 24, 1, "SESSAO DE TESTE", light);
+
+    round_box(f, x, y + 72, 164, 336, 18, 0x24233a);
+    desk_text(f, x + 16, y + 98, 1, "ESPACO DE TRABALHO", muted);
+    round_box(f, x + 12, y + (page ? 159 : 116), 140, 36, 9, 0x514073);
+    desk_text(f, x + 21, y + 130, 1, "VISAO GERAL", page ? muted : light);
+    desk_text(f, x + 21, y + 173, 1, "SISTEMA", page ? light : muted);
+
+    round_box(f, x + 180, y + 72, 588, 336, 20, 0x302745);
+    if (!page) {
+        /* Nested door contours give the workspace a visual signature. */
+        for (unsigned i = 0; i < 5; ++i) {
+            const unsigned start = 510 + i * 16;
+            const uint32_t color = 0x493866 + i * 0x0b0a10;
+            round_box(f, x + start, y + 110 + i * 17, 208 - i * 31,
+                      238 - i * 27, 24 - i * 3, color);
+        }
+        round_box(f, x + 650, y + 242, 9, 9, 4, 0xe6d8ff);
+        desk_text(f, x + 213, y + 126, 1, "SEU ESPACO", lilac);
+        desk_text(f, x + 209, y + 164, 7, "DOOR", light);
+        desk_text(f, x + 213, y + 239, 2, "UM SISTEMA PROPRIO", light);
+        desk_text(f, x + 213, y + 275, 1, "ABRA O TERMINAL COM T", muted);
+    } else {
+        desk_text(f, x + 213, y + 123, 4, "SISTEMA", light);
+        round_box(f, x + 213, y + 177, 522, 63, 12, 0x3e3458);
+        desk_text(f, x + 229, y + 191, 1, "KERNEL", lilac);
+        desk_text(f, x + 229, y + 210, 2, "DOOR NATIVO", light);
+        round_box(f, x + 213, y + 253, 522, 63, 12, 0x3e3458);
+        desk_text(f, x + 229, y + 267, 1, "AMBIENTE", lilac);
+        desk_text(f, x + 229, y + 286, 2, "MAQUINA VIRTUAL", light);
+    }
+
+    round_box(f, x, y + 426, 768, 46, 15, 0x24233a);
+    round_box(f, x + 15, y + 436, 24, 26, 7, 0x3b3259);
+    round_box(f, x + 194, y + 436, 24, 26, 7, 0x3b3259);
+    round_box(f, x + 360, y + 436, 24, 26, 7, 0x3b3259);
+    /* Key labels avoid numbers here: the small display font is letter-only. */
+    desk_text(f, x + 24, y + 445, 1, "I", light);
+    desk_text(f, x + 202, y + 445, 1, "S", light);
+    desk_text(f, x + 368, y + 445, 1, "T", light);
+    desk_text(f, x + 50, y + 445, 1, "VISAO GERAL", muted);
+    desk_text(f, x + 229, y + 445, 1, "SISTEMA", muted);
+    desk_text(f, x + 395, y + 445, 1, "TERMINAL", muted);
+    __asm__ volatile("sfence" ::: "memory");
+    return true;
+}
+#endif
 
 #ifdef DOOR_VM_KEYBOARD
 

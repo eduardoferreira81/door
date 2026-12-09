@@ -72,6 +72,10 @@ static _Alignas(16) unsigned char memory_map[256 * 1024];
 static DoorFrame boot_frame;
 #ifdef DOOR_VM_KEYBOARD
 static bool boot_frame_visible;
+#ifdef DOOR_VM_DESKTOP
+static bool desktop_active;
+static unsigned desktop_page;
+#endif
 #endif
 
 static void capture_frame(BootServices *boot) {
@@ -114,10 +118,27 @@ static void serial_init(void) {
 }
 
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static void serial_write(const char *s);
 static int console_read(void) {
     if (inb(COM1 + 5) & 1) return inb(COM1);
 #ifdef DOOR_VM_KEYBOARD
     const int key = door_keyboard_vm_poll();
+#ifdef DOOR_VM_DESKTOP
+    if (desktop_active && key >= 0) {
+        if (key == 't' || key == 'T') {
+            desktop_active = false;
+            door_frame_console_start(&boot_frame);
+            serial_write("DOOR_DESKTOP_TERMINAL\r\n");
+        } else if (key == 's' || key == 'S' || key == 'i' || key == 'I') {
+            const unsigned page = key == 's' || key == 'S';
+            if (page != desktop_page && door_frame_desktop(&boot_frame, page)) {
+                desktop_page = page;
+                serial_write(page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
+            }
+        }
+        return -1;
+    }
+#endif
     if (key >= 0 && boot_frame_visible) door_frame_console_start(&boot_frame);
     return key;
 #else
@@ -346,7 +367,13 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         const uint64_t coverage = boot_frame.base - first + span;
         const unsigned pages = (unsigned)((coverage + DOOR_PAGE_SIZE - 1) / DOOR_PAGE_SIZE);
         if (door_writable_identity_range(first, pages)) {
+#ifdef DOOR_VM_DESKTOP
+            desktop_active = door_frame_desktop(&boot_frame, 0);
+            if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
+            else door_frame_draw(&boot_frame);
+#else
             door_frame_draw(&boot_frame);
+#endif
 #ifdef DOOR_VM_KEYBOARD
             boot_frame_visible = true;
 #endif

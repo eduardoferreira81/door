@@ -95,6 +95,24 @@ jobs:
           path: out/vm_keyboard/door-console.png
           if-no-files-found: error
           retention-days: 30
+      - name: Verify the native Door desktop preview
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_desktop bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --desktop; then
+            tail -n 40 out/vm_desktop/graphics-serial.log out/vm_desktop/graphics-qemu.log
+            exit 1
+          fi
+      - name: Upload verified Door desktop preview
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-preview
+          path: |
+            out/vm_desktop/door-desktop.png
+            out/vm_desktop/door-system.png
+            out/vm_desktop/door-console.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Load an external program in QEMU
         timeout-minutes: 2
         run: |

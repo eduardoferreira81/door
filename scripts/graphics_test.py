@@ -126,12 +126,34 @@ def check_terminal_pixels(path):
         print("Door console screenshot validated: corrected command and visible responses.")
 
 
+def check_desktop_pixels(home, system, restored):
+    with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
+        assert overview.size == details.size == back.size
+        a, b, c = (im.convert("RGB") for im in (overview, details, back))
+        assert a.tobytes() == c.tobytes()
+        x, y = (a.width - 768) // 2, (a.height - 472) // 2
+        assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
+        assert a.getpixel((x+17, y+140)) == (0x51, 0x40, 0x73)
+        assert b.getpixel((x+17, y+140)) == (0x24, 0x23, 0x3a)
+        assert b.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
+        assert a.getpixel((x+654, y+246)) == (0xe6, 0xd8, 0xff)
+        assert b.getpixel((x+700, y+217)) == (0x3e, 0x34, 0x58)
+        print("Door desktop: overview, system, return, and real terminal input validated in QEMU.")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--keyboard", action="store_true")
-    keyboard = parser.parse_args().keyboard
-    out = ROOT / "out" / ("vm_keyboard" if keyboard else "")
-    capture = out / "door-first-frame.png"
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--keyboard", action="store_true")
+    group.add_argument("--desktop", action="store_true")
+    opts = parser.parse_args()
+    keyboard = opts.keyboard or opts.desktop
+    out = ROOT / "out" / ("vm_desktop" if opts.desktop else "vm_keyboard" if keyboard else "")
+    capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
+    system = out / "door-system.png"
+    restored = out / "door-restored.png"
+    system.unlink(missing_ok=True)
+    restored.unlink(missing_ok=True)
     capture.unlink(missing_ok=True)
     terminal = out / "door-console.png"
     terminal.unlink(missing_ok=True)
@@ -160,6 +182,8 @@ def main():
                         boot = await_serial(serial, transcript, b"door> ", 45)
                         assert b"DOOR_GFX_READY kernel framebuffer\r\n" in boot
                         assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
+                        if opts.desktop:
+                            assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
                     else:
                         await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
                     with connect(str(qmp_path), qemu) as qmp:
@@ -170,12 +194,24 @@ def main():
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if opts.desktop:
+                                for key, marker, path in (
+                                        ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),
+                                        ("i", b"DOOR_DESKTOP_OVERVIEW\r\n", restored)):
+                                    send_key(channel, key)
+                                    await_serial(serial, transcript, marker, 5)
+                                    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+                                send_key(channel, "t")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:
                                 check_keyboard(channel, serial, transcript)
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
-                check_pixels(capture)
+                if opts.desktop:
+                    check_desktop_pixels(capture, system, restored)
+                else:
+                    check_pixels(capture)
                 if keyboard:
                     check_terminal_pixels(terminal)
             finally:

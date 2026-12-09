@@ -11,7 +11,11 @@ typedef struct {
 } DoorFrame;
 
 bool door_frame_span(const DoorFrame *, uint64_t *bytes);
-void door_frame_draw(const DoorFrame *); /* Caller first validates span and mapping. */
+/* Caller first validates span and mapping. */
+void door_frame_draw(const DoorFrame *);
+#ifdef DOOR_VM_DESKTOP
+bool door_frame_desktop(const DoorFrame *, unsigned page);
+#endif
 #ifdef DOOR_VM_KEYBOARD
 void door_frame_console_start(const DoorFrame *);
 void door_frame_console_write(const char *);

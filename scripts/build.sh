@@ -6,6 +6,7 @@ case "$variant" in
     boot) out=out; fault=() ;;
     vm_user_file) out=out/vm_user_file; fault=(-DDOOR_VM_USER_FILE=1) ;;
     vm_keyboard) out=out/vm_keyboard; fault=(-DDOOR_VM_KEYBOARD=1) ;;
+    vm_desktop) out=out/vm_desktop; fault=(-DDOOR_VM_KEYBOARD=1 -DDOOR_VM_DESKTOP=1) ;;
     ud) out=out/ud; fault=(-DDOOR_FAULT_VECTOR=6) ;;
     np) out=out/np; fault=(-DDOOR_FAULT_VECTOR=11) ;;
     pf) out=out/pf; fault=(-DDOOR_FAULT_VECTOR=14) ;;
