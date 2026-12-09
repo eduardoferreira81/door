@@ -498,17 +498,18 @@ static bool release_pe_run(TaskImage *image, PagePool *pool, PePageRun *run) {
     return ok;
 }
 
-typedef struct { TaskImage *image; unsigned start; } DataFixup;
+typedef struct { TaskImage *image; } DataFixup;
 
-static bool apply_pe_data_fixup(void *ctx, uint32_t offset, uint32_t rva) {
+static bool apply_pe_data_fixup(void *ctx, uint32_t offset, uint32_t rva, bool readonly) {
     const DataFixup *run = ctx;
-    if (offset & 7u) return false;
-    const unsigned slot = run->start + offset / DOOR_PAGE_SIZE;
+    if ((offset & 7u) || offset < DOOR_PE_STANDARD_STRIDE) return false;
+    const unsigned slot = offset / DOOR_PAGE_SIZE;
     volatile uint64_t *leaf = task_leaf(run->image, NULL, slot);
     if (!leaf) return false;
     const uint64_t entry = leaf[slot % TABLE_ENTRIES];
-    const uint64_t required = PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
-    if ((entry & required) != required) return false;
+    const uint64_t mask = PAGE_PRESENT | PAGE_USER | PAGE_WRITE | PAGE_NX;
+    const uint64_t required = mask & ~(readonly ? PAGE_WRITE : 0);
+    if ((entry & mask) != required) return false;
     const uintptr_t phys = entry & PHYSICAL_FRAME_MASK;
     volatile uint64_t *dest = (volatile uint64_t *)(phys + offset % DOOR_PAGE_SIZE);
     *dest = DOOR_USER_TEXT + rva;
@@ -517,7 +518,7 @@ static bool apply_pe_data_fixup(void *ctx, uint32_t offset, uint32_t rva) {
 
 static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                          unsigned code, PePageRun *run) {
-    if (!pe->data_size) return !pe->data_init && !pe->reloc_size;
+    if (!pe->data_size) return !pe->data_init;
     if (pe->data_size > DOOR_PE_LAB_DATA_BYTES || pe->data_init > pe->data_size ||
         (pe->data_init && (!pe->reader || pe->data_offset > UINT32_MAX - pe->data_init)) ||
         pe->data_rva < pe->section_alignment ||
@@ -544,8 +545,7 @@ static bool map_pe_data(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                            (unsigned char *)phys, chunk) != DOOR_PE_OK) return false;
         }
     }
-    DataFixup context = {image, start};
-    return door_pe_lab_fixups(pe, apply_pe_data_fixup, &context) == DOOR_PE_OK;
+    return true;
 }
 
 /* Stream one physical frame at a time into the inactive table. Record
@@ -650,7 +650,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
                              PAGE_NX, meta_run)) return false;
     }
     *code_slot = code;
+    DataFixup fixup = {image};
     return map_pe_data(image, pool, pe, code, run) &&
+           (!pe->reloc_size || (compact && door_pe_lab_fixups(pe, apply_pe_data_fixup, &fixup) == DOOR_PE_OK)) &&
            map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
                         units * sizeof *line, units * sizeof *line, PAGE_NX, &first) &&
            map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,

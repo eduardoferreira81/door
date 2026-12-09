@@ -3,7 +3,18 @@
     .text
     .globl win_idata_probe
 win_idata_probe:
+#ifdef DOOR_PE_RO_FIXUP
+    movq win_pointer(%rip), %rax
+    leaq win_constant(%rip), %rdx
+    cmpq %rdx, %rax
+    jne .Lbad_constant
+    cmpb $37, (%rax)
+#ifdef DOOR_PE_RO_WRITE
+    movb $38, (%rax)
+#endif
+#else
     cmpb $37, win_constant(%rip)
+#endif
     jne .Lbad_constant
     subq $40, %rsp
     movl $24680, %ecx
@@ -14,6 +25,11 @@ win_idata_probe:
     .section .rdata,"dr"
 win_constant:
     .byte 37
+#ifdef DOOR_PE_RO_FIXUP
+    .p2align 3
+win_pointer:
+    .quad win_constant
+#endif
 
     .section .zzimp,"dr"
     .rva win_lookup

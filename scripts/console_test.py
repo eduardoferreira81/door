@@ -99,9 +99,12 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
         standalone = command(b"pecheck APPS/WINIDATA.EXE\r")
         assert b"Nomes reconhecidos no laboratorio: 1\r\nAusentes: 0\r\n" in standalone
-        for _ in range(2):
-            standalone = command(b"runpe APPS/WINIDATA.EXE\r")
-            assert b"Codigo de saida: 24680\r\n" in standalone, standalone
+        for name in (b"WINIDATA", b"WINROFIX"):
+            for _ in range(2):
+                standalone = command(b"runpe APPS/" + name + b".EXE\r")
+                assert b"Codigo de saida: 24680\r\n" in standalone, standalone
+        readonly = command(b"runpe APPS/ROWTF.EXE\r")
+        assert b"DOOR_APP_FAULT programa encerrado." in readonly, readonly
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
                        b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError",
@@ -357,32 +360,41 @@ def main():
                             "/align:65536", "/filealign:512", f"/out:{win}", imported, library],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
-            id_obj, id_pe = work / "win-idata.obj", work / "win-idata.exe"
-            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c",
-                            ROOT / "apps/win_idata_fixture.S", "-o", id_obj], check=True)
-            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_idata_probe",
-                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
-                            f"/out:{id_pe}", id_obj], check=True)
-            idata = bytearray(id_pe.read_bytes())
-            hdr = int.from_bytes(idata[60:64], "little")
-            opt = hdr + 24
-            table = opt + int.from_bytes(idata[hdr+20:hdr+22], "little")
-            assert idata[table+40:table+46] == b".rdata"
-            imports = table + 80
-            assert idata[imports:imports+8] == b".zzimp\0\0"
-            idata[imports:imports+8] = b".idata\0\0"
-            rva = int.from_bytes(idata[imports+12:imports+16], "little")
-            raw = int.from_bytes(idata[imports+20:imports+24], "little")
-            assert int.from_bytes(idata[raw+16:raw+20], "little") == rva + 56
-            for index, addr, size in ((1, rva, 40), (12, rva + 56, 16)):
-                start = opt + 112 + index * 8
-                idata[start:start+4] = addr.to_bytes(4, "little")
-                idata[start+4:start+8] = size.to_bytes(4, "little")
-            text.write_bytes(idata)
-            subprocess.run(["mcopy", "-i", disk, text, "::APPS/WINIDATA.EXE"], check=True)
-            idata[imports+39] |= 0x20  # The import section must not be executable.
-            text.write_bytes(idata)
-            subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADIDATA.EXE"], check=True)
+            for id_name, id_flags in (("WINIDATA", []), ("WINROFIX", ["-DDOOR_PE_RO_FIXUP"]),
+                                      ("ROWTF", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RO_WRITE"])):
+                id_obj, id_pe = work / "win-idata.obj", work / "win-idata.exe"
+                subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c", *id_flags,
+                                ROOT / "apps/win_idata_fixture.S", "-o", id_obj], check=True)
+                base = [] if id_flags else ["/fixed", "/dynamicbase:no", "/base:0x7f8000000000"]
+                subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_idata_probe",
+                                "/nodefaultlib", *base, f"/out:{id_pe}", id_obj], check=True)
+                idata = bytearray(id_pe.read_bytes())
+                hdr = int.from_bytes(idata[60:64], "little")
+                opt = hdr + 24
+                table = opt + int.from_bytes(idata[hdr+20:hdr+22], "little")
+                assert idata[table+40:table+46] == b".rdata"
+                imports = table + 80
+                assert idata[imports:imports+8] == b".zzimp\0\0"
+                idata[imports:imports+8] = b".idata\0\0"
+                rva = int.from_bytes(idata[imports+12:imports+16], "little")
+                raw = int.from_bytes(idata[imports+20:imports+24], "little")
+                assert int.from_bytes(idata[raw+16:raw+20], "little") == rva + 56
+                for index, addr, size in ((1, rva, 40), (12, rva + 56, 16)):
+                    start = opt + 112 + index * 8
+                    idata[start:start+4] = addr.to_bytes(4, "little")
+                    idata[start+4:start+8] = size.to_bytes(4, "little")
+                if id_flags:
+                    rel = imports + 40
+                    assert idata[rel:rel+6] == b".reloc"
+                    loc = int.from_bytes(idata[rel+20:rel+24], "little")
+                    assert idata[loc:loc+4] == idata[table+52:table+56]
+                    assert idata[loc+9] >> 4 == 10
+                text.write_bytes(idata)
+                subprocess.run(["mcopy", "-i", disk, text, f"::APPS/{id_name}.EXE"], check=True)
+                if not id_flags:
+                    idata[imports+39] |= 0x20  # The import section must not be executable.
+                    text.write_bytes(idata)
+                    subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADIDATA.EXE"], check=True)
             stdlib, stdobj, stdexe = work / "stdio.lib", work / "stdio.obj", work / "stdio.exe"
             ro_obj = work / "win-ro.obj"
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c",
@@ -575,7 +587,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, applied a read-only relocation without allowing guest writes, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

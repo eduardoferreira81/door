@@ -338,13 +338,13 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
     return false;
 }
 
-/* Apply only aligned internal DIR64 values in initialized writable data.
+/* Apply only aligned internal DIR64 values in initialized data.
  * Each block owns a distinct page; execute and import bytes remain unchanged. */
 DoorPeStatus door_pe_lab_fixups(const DoorPeLab *lab, DoorPeFixupVisit visit, void *ctx) {
     enum { CHUNK = 256 };
     const uint32_t len = lab->reloc_size, off = lab->reloc_offset;
     if (!len) return DOOR_PE_OK;
-    if (!lab->reader || !lab->data_init || len < 12 ||
+    if (!lab->reader || len < 12 ||
         len > DOOR_PE_LAB_RELOC_BYTES || len % 4 || off > UINT32_MAX - len)
         return DOOR_PE_FORMAT;
     const uint32_t stride = DOOR_PE_STANDARD_STRIDE;
@@ -356,9 +356,16 @@ DoorPeStatus door_pe_lab_fixups(const DoorPeLab *lab, DoorPeFixupVisit visit, vo
         DoorPeStatus st = lab->reader(lab->read_ctx, off + pos, buf, 8);
         if (st != DOOR_PE_OK) return st;
         const uint32_t page = le32(buf), block = le32(buf + 4);
-        if (page <= previous || (page & (stride - 1u)) || page < lab->data_rva ||
-            page - lab->data_rva >= lab->data_init ||
+        if (page <= previous || (page & (stride - 1u)) ||
             block < 12 || block % 4 || !fits(pos, block, len)) return DOOR_PE_FORMAT;
+        /* In legacy images .rdata can include the IAT; leave it untouched. */
+        const bool ro = lab->idata_size && page >= lab->rdata_rva &&
+                        page - lab->rdata_rva < lab->rdata_size;
+        const uint32_t section_rva = ro ? lab->rdata_rva : lab->data_rva;
+        const uint32_t initialized = ro ? (uint32_t)lab->rdata_size : (uint32_t)lab->data_init;
+        const uint32_t source = ro ? lab->rdata_offset : lab->data_offset;
+        if (page < section_rva || page - section_rva >= initialized ||
+            source > UINT32_MAX - initialized) return DOOR_PE_FORMAT;
         const uint32_t before = total;
         /* There are at most 512 naturally aligned destinations per page. */
         volatile uint64_t seen[8];
@@ -371,14 +378,14 @@ DoorPeStatus door_pe_lab_fixups(const DoorPeLab *lab, DoorPeFixupVisit visit, vo
                 const uint16_t entry = le16(buf + i);
                 if (!entry) continue; /* ABSOLUTE padding. */
                 const uint32_t within = entry & 0xfffu, slot = within / 8;
-                const uint32_t offset = page - lab->data_rva + within;
+                const uint32_t offset = page - section_rva + within;
                 if ((entry >> 12) != 10 || (within & 7u) ||
-                    !fits(offset, 8, (uint32_t)lab->data_init) ||
+                    !fits(offset, 8, initialized) ||
                     total == DOOR_PE_LAB_MAX_RELOCS) return DOOR_PE_FORMAT;
                 const uint64_t bit = UINT64_C(1) << (slot % 64);
                 if (seen[slot / 64] & bit) return DOOR_PE_FORMAT;
                 seen[slot / 64] |= bit;
-                st = lab->reader(lab->read_ctx, lab->data_offset + offset, pointer, sizeof pointer);
+                st = lab->reader(lab->read_ctx, source + offset, pointer, sizeof pointer);
                 if (st != DOOR_PE_OK) return st;
                 const uint64_t value = le32(pointer) | (uint64_t)le32(pointer + 4) << 32;
                 if (value < preferred || value - preferred > UINT32_MAX) return DOOR_PE_FORMAT;
@@ -387,7 +394,7 @@ DoorPeStatus door_pe_lab_fixups(const DoorPeLab *lab, DoorPeFixupVisit visit, vo
                       (rva >= lab->rdata_rva && rva - lab->rdata_rva < lab->rdata_size) ||
                       (rva >= lab->data_rva && rva - lab->data_rva < lab->data_size)))
                     return DOOR_PE_FORMAT;
-                if (visit && !visit(ctx, offset, rva)) return DOOR_PE_FORMAT;
+                if (visit && !visit(ctx, page + within, rva, ro)) return DOOR_PE_FORMAT;
                 ++total;
             }
             at += n;

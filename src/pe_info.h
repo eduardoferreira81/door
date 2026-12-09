@@ -60,7 +60,8 @@ typedef struct {
 typedef struct {
     unsigned char code[DOOR_PE_STANDARD_STRIDE];
 } DoorPeLabWorkspace;
-typedef bool (*DoorPeFixupVisit)(void *, uint32_t data_offset, uint32_t target_rva);
+typedef bool (*DoorPeFixupVisit)(void *, uint32_t destination_rva, uint32_t target_rva,
+                                bool readonly);
 /* Call with a visitor only after preflight, while the guest image is inactive. */
 DoorPeStatus door_pe_lab_fixups(const DoorPeLab *, DoorPeFixupVisit, void *);
 /* Loads section bytes on demand; output pointers borrow the provided workspace. */
