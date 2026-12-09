@@ -418,6 +418,25 @@ DoorPeStatus door_pe_lab(const unsigned char *b, size_t n, DoorPeLab *lab) {
             }
         }
     }
-    *lab = result;
+    /* Copy initialized fields only; no C runtime memcpy in the boot image. */
+    lab->code = result.code;
+    lab->rdata = result.rdata;
+    lab->data = result.data;
+    lab->size = result.size;
+    lab->entry = result.entry;
+    lab->rdata_size = result.rdata_size;
+    lab->iat_offset = result.iat_offset;
+    lab->data_init = result.data_init;
+    lab->data_size = result.data_size;
+    lab->section_alignment = result.section_alignment;
+    lab->import_count = result.import_count;
+    lab->reloc_count = result.reloc_count;
+    volatile DoorWinApi *imports = lab->imports;
+    for (unsigned i = 0; i < result.import_count; ++i) imports[i] = result.imports[i];
+    volatile DoorPeLabReloc *fixups = lab->reloc;
+    for (unsigned i = 0; i < result.reloc_count; ++i) {
+        fixups[i].offset = result.reloc[i].offset;
+        fixups[i].rva = result.reloc[i].rva;
+    }
     return DOOR_PE_OK;
 }
