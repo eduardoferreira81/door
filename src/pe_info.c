@@ -451,12 +451,14 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     const bool standard = align == DOOR_PE_STANDARD_STRIDE;
     const bool reloc = standard && info.relocation_size;
     const uint32_t directories = le32(opt + 108);
-    uint32_t exc_size, exc_rva;
-    if (!directory(opt, directories, 3, info.image_size, &exc_size, &exc_rva))
+    uint32_t exc_size, exc_rva, res_size, res_rva, dbg_size, dbg_rva;
+    if (!directory(opt, directories, 2, info.image_size, &res_size, &res_rva) ||
+        !directory(opt, directories, 3, info.image_size, &exc_size, &exc_rva) ||
+        !directory(opt, directories, 6, info.image_size, &dbg_size, &dbg_rva))
         return DOOR_PE_FORMAT;
-    const bool pdata = standard && exc_size;
+    const bool pdata = standard && exc_size, resources = standard && res_size;
     const uint16_t coff_flags = le16(coff + 22);
-    if (info.sections > 3u + reloc + pdata + standard || info.subsystem != 3 ||
+    if (info.sections > 3u + reloc + pdata + standard + resources || info.subsystem != 3 ||
         (coff_flags & 0x2000))
         return DOOR_PE_FORMAT;
     if (!reloc && info.image_base != base) return DOOR_PE_FORMAT;
@@ -467,7 +469,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
 
     for (uint32_t i = 0; i < directories; ++i) {
         if ((win && (i == 1 || i == 12)) || (reloc && i == 5) ||
-            (pdata && i == 3)) continue;
+            (pdata && i == 3) || (resources && i == 2) || (standard && i == 6)) continue;
         if (le32(opt + 112 + i*8) || le32(opt + 116 + i*8))
             return DOOR_PE_FORMAT;
     }
@@ -486,6 +488,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     result.data_offset = 0;
     result.rdata_offset = 0;
     result.idata_offset = result.idata_rva = result.idata_size = 0;
+    result.resource_offset = result.resource_rva = result.resource_size = 0;
     result.pdata_offset = result.pdata_rva = result.pdata_size = 0;
     result.rdata_size = result.iat_offset = result.data_init = result.data_size = 0;
     result.import_count = result.data_rva = result.rdata_rva = 0;
@@ -518,6 +521,9 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
         result.rdata_offset = roff;
         result.rdata_size = len;
         result.rdata_rva = image_end;
+        /* Only preserve the mapped debug table. Do not follow file pointers. */
+        if (dbg_size && (dbg_size % 28 || (dbg_rva & 3u) || dbg_rva < image_end ||
+                         !fits(dbg_rva - image_end, dbg_size, len))) return DOOR_PE_FORMAT;
         image_end += ((rraw + align - 1u) / align) * align;
         unsigned next = 2;
         uint32_t woff = 0, wraw = 0, poff = 0, praw = 0;
@@ -581,6 +587,34 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
             ro.size = result.idata_size = ilen;
             image_end += ((iraw + align - 1u) / align) * align;
         }
+        uint32_t soff = 0, sraw = 0;
+        if (resources) {
+            if (next >= info.sections) return DOOR_PE_FORMAT;
+            const unsigned char *res = sec + 40 * next++;
+            const uint32_t slen = le32(res + 8);
+            soff = le32(res + 20);
+            sraw = le32(res + 16);
+            if (!exact_bytes(res, ".rsrc\0\0", 8, false) ||
+                le32(res + 12) != image_end || res_rva != image_end ||
+                res_size < 16 || res_size > slen || slen > sraw || sraw > DOOR_PE_LAB_RSRC_BYTES ||
+                (le32(res + 36) & UINT32_C(0xe0000000)) != UINT32_C(0x40000000) ||
+                !fits(soff, sraw, file) || overlaps(soff, sraw, off, raw) ||
+                overlaps(soff, sraw, roff, rraw) || (wraw && overlaps(soff, sraw, woff, wraw)) ||
+                (praw && overlaps(soff, sraw, poff, praw)) ||
+                (iraw && overlaps(soff, sraw, ioff, iraw)))
+                return DOOR_PE_FORMAT;
+            /* Check the root table's extent, not the descendants. These bytes
+             * are data only; no resource lookup or Windows loader is active. */
+            unsigned char root[16];
+            st = read(ctx, soff, root, sizeof root);
+            if (st != DOOR_PE_OK) return st;
+            const uint32_t entries = (uint32_t)le16(root + 12) + le16(root + 14);
+            if (le32(root) || !fits(16, entries * 8, res_size)) return DOOR_PE_FORMAT;
+            result.resource_offset = soff;
+            result.resource_rva = image_end;
+            result.resource_size = slen;
+            image_end += ((sraw + align - 1u) / align) * align;
+        }
         if (!lab_imports(&ro, &info, iat_rva, iat_size, &result))
             return ro.status == DOOR_PE_OK ? DOOR_PE_FORMAT : ro.status;
         if (reloc) {
@@ -597,6 +631,7 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
                 (wraw && woff < loff + lraw && loff < woff + wraw) ||
                 (praw && overlaps(poff, praw, loff, lraw)) ||
                 (iraw && overlaps(ioff, iraw, loff, lraw)) ||
+                (sraw && overlaps(soff, sraw, loff, lraw)) ||
                 !directory(opt, directories, 5, info.image_size, &dir_size, &dir_rva) ||
                 !dir_size || dir_size > llen || dir_rva != image_end)
                 return DOOR_PE_FORMAT;
@@ -619,6 +654,9 @@ DoorPeStatus door_pe_lab_at(const unsigned char *b, size_t n, uint32_t file,
     lab->idata_offset = result.idata_offset;
     lab->idata_rva = result.idata_rva;
     lab->idata_size = result.idata_size;
+    lab->resource_offset = result.resource_offset;
+    lab->resource_rva = result.resource_rva;
+    lab->resource_size = result.resource_size;
     lab->pdata_offset = result.pdata_offset;
     lab->pdata_rva = result.pdata_rva;
     lab->pdata_size = result.pdata_size;

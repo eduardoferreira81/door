@@ -51,6 +51,7 @@ typedef struct {
     void *read_ctx;
     uint32_t code_offset, data_offset, rdata_offset, pdata_offset, pdata_rva, pdata_size;
     uint32_t idata_offset, idata_rva, idata_size;
+    uint32_t resource_offset, resource_rva, resource_size;
     size_t size, entry, rdata_size, iat_offset, data_init, data_size;
     uint64_t preferred_base;
     uint32_t reloc_offset, reloc_size;

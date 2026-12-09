@@ -99,7 +99,7 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 305419896\r\n" in win_exit, win_exit
         standalone = command(b"pecheck APPS/WINIDATA.EXE\r")
         assert b"Nomes reconhecidos no laboratorio: 1\r\nAusentes: 0\r\n" in standalone
-        for name in (b"WINIDATA", b"WINROFIX"):
+        for name in (b"WINIDATA", b"WINROFIX", b"WINRSRC"):
             for _ in range(2):
                 standalone = command(b"runpe APPS/" + name + b".EXE\r")
                 assert b"Codigo de saida: 24680\r\n" in standalone, standalone
@@ -133,7 +133,7 @@ def exercise(client, transcript, fat, user_file):
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
             assert b"Codigo de saida: 74\r\n" in big, big
-        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BADDUP", b"BADMETA", b"BADIDATA", b"BIGDATA"):
+        for invalid in (b"BADAPI", b"BADIAT", b"BADRDAT", b"BADWRIT", b"BADOVLP", b"BADREL", b"BADPAGE", b"BADDUP", b"BADMETA", b"BADIDATA", b"BADRSRC", b"BADDEBUG", b"BIGDATA"):
             result = command(b"runpe APPS/" + invalid + b".EXE\r")
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
@@ -361,7 +361,8 @@ def main():
                            check=True)
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
             for id_name, id_flags in (("WINIDATA", []), ("WINROFIX", ["-DDOOR_PE_RO_FIXUP"]),
-                                      ("ROWTF", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RO_WRITE"])):
+                                      ("ROWTF", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RO_WRITE"]),
+                                      ("WINRSRC", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RESOURCE"])):
                 id_obj, id_pe = work / "win-idata.obj", work / "win-idata.exe"
                 subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-c", *id_flags,
                                 ROOT / "apps/win_idata_fixture.S", "-o", id_obj], check=True)
@@ -385,12 +386,33 @@ def main():
                     idata[start+4:start+8] = size.to_bytes(4, "little")
                 if id_flags:
                     rel = imports + 40
+                    if id_name == "WINRSRC":
+                        assert idata[rel:rel+8] == b".zzzres\0"
+                        idata[rel:rel+8] = b".rsrc\0\0\0"
+                        ro_rva = int.from_bytes(idata[table+52:table+56], "little")
+                        res_rva = int.from_bytes(idata[rel+12:rel+16], "little")
+                        res_raw = int.from_bytes(idata[rel+20:rel+24], "little")
+                        assert idata[res_raw+16] == 83
+                        for index, addr, size in ((2, res_rva, 17), (6, ro_rva + 16, 28)):
+                            start = opt + 112 + index * 8
+                            idata[start:start+4] = addr.to_bytes(4, "little")
+                            idata[start+4:start+8] = size.to_bytes(4, "little")
+                        rel += 40
                     assert idata[rel:rel+6] == b".reloc"
                     loc = int.from_bytes(idata[rel+20:rel+24], "little")
                     assert idata[loc:loc+4] == idata[table+52:table+56]
                     assert idata[loc+9] >> 4 == 10
                 text.write_bytes(idata)
                 subprocess.run(["mcopy", "-i", disk, text, f"::APPS/{id_name}.EXE"], check=True)
+                if id_name == "WINRSRC":
+                    bad = bytearray(idata)
+                    bad[res_raw+14] = 1  # The root's declared entry does not fit.
+                    text.write_bytes(bad)
+                    subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADRSRC.EXE"], check=True)
+                    bad = bytearray(idata)
+                    bad[opt+116+6*8] = 27  # An incomplete debug record.
+                    text.write_bytes(bad)
+                    subprocess.run(["mcopy", "-i", disk, text, "::APPS/BADDEBUG.EXE"], check=True)
                 if not id_flags:
                     idata[imports+39] |= 0x20  # The import section must not be executable.
                     text.write_bytes(idata)
@@ -587,7 +609,7 @@ def main():
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
-        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, applied a read-only relocation without allowing guest writes, and cleaned up repeated runs.")
+        print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, applied a read-only relocation without allowing guest writes, mapped inert resource and debug metadata, and cleaned up repeated runs.")
     else:
         print("Console and read-only FAT16 passed; PE32+ named and ordinal imports found at 512 KiB; pecheck counted all 147 missing symbols without executing the fixture.")
 

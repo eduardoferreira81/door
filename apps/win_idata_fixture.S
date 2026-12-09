@@ -16,6 +16,10 @@ win_idata_probe:
     cmpb $37, win_constant(%rip)
 #endif
     jne .Lbad_constant
+#ifdef DOOR_PE_RESOURCE
+    cmpb $83, win_resource + 16(%rip)
+    jne .Lbad_constant
+#endif
     subq $40, %rsp
     movl $24680, %ecx
     callq *win_iat(%rip)
@@ -29,6 +33,11 @@ win_constant:
     .p2align 3
 win_pointer:
     .quad win_constant
+#endif
+
+#ifdef DOOR_PE_RESOURCE
+    .p2align 2
+    .long 0, 0, 0, 0, 0, 0, 0  /* One inert debug directory entry at byte 16. */
 #endif
 
     .section .zzimp,"dr"
@@ -49,3 +58,10 @@ win_api:
     .asciz "ExitProcess"
 win_dll:
     .asciz "KERNEL32.dll"
+
+#ifdef DOOR_PE_RESOURCE
+    .section .zzzres,"dr"
+win_resource:
+    .zero 16  /* Empty directory root; the trailing byte must still be mapped. */
+    .byte 83
+#endif
