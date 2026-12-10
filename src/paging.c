@@ -400,6 +400,7 @@ extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
+extern const unsigned char door_win_file_size[], door_win_file_seek[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -648,7 +649,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILE_ATTR_EX_W] = door_win_file_attr_ex_w,
         [DOOR_WIN_FILE_OPEN] = door_win_file_open,
         [DOOR_WIN_FILE_CLOSE] = door_win_file_close,
-        [DOOR_WIN_FILE_READ] = door_win_file_read
+        [DOOR_WIN_FILE_READ] = door_win_file_read,
+        [DOOR_WIN_FILE_SIZE] = door_win_file_size,
+        [DOOR_WIN_FILE_SEEK] = door_win_file_seek
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -740,6 +743,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_OPEN) *modes |= 4u;
         if (pe->imports[j] == DOOR_WIN_FILE_CLOSE) *modes |= 8u;
         if (pe->imports[j] == DOOR_WIN_FILE_READ) *modes |= 16u;
+        if (pe->imports[j] == DOOR_WIN_FILE_SIZE) *modes |= 32u;
+        if (pe->imports[j] == DOOR_WIN_FILE_SEEK) *modes |= 64u;
     }
     if (*modes) {
         const uintptr_t frame = (uintptr_t)image->frames[first];
@@ -760,7 +765,8 @@ volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
 static volatile uint16_t *stat_mailbox;
 static const DoorFat16 *stat_volume;
 static unsigned stat_calls, stat_modes, open_calls, read_calls;
-static uint32_t open_token, next_file_token, open_cursor;
+static uint32_t open_token, next_file_token;
+static uint64_t open_cursor;
 _Alignas(16) unsigned char door_stat_user_fx[512];
 typedef struct { const DoorFat16 *source; unsigned budget; } WinStatIo;
 /* One read-only file in the active lab task. No task can supply a C pointer. */
@@ -769,7 +775,8 @@ static DoorFat16 open_fs;
 static DoorFatFile open_file;
 
 static void close_lab_file(void) {
-    open_token = open_cursor = 0;
+    open_token = 0;
+    open_cursor = 0;
     open_file.fs = NULL;
     open_fs.context = NULL;
     open_io.source = NULL;
@@ -814,12 +821,39 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
            NOT_SUPPORTED = 50, INVALID_NAME = 123, BUSY = 170, FILE_CORRUPT = 1392,
            FILE_ATTRIBUTE_NORMAL = 0x80 };
     const uint32_t failure = UINT32_C(0x80000000);
-    if (!stat_mailbox || !stat_volume || mode > 4 || !(stat_modes & (1u << mode)))
+    if (!stat_mailbox || !stat_volume || mode > 6 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 3) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
         close_lab_file();
         return 1;
+    }
+    if (mode == 5 || mode == 6) {
+        enum { NEGATIVE_SEEK = 131 };
+        if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
+        volatile uint32_t *slot = (volatile uint32_t *)stat_mailbox;
+        uint64_t answer = open_file.size;
+        if (mode == 6) {
+            const unsigned origin = slot[2];
+            if (origin > 2) return failure | DOOR_WIN_ERROR_PARAM;
+            const uint64_t delta = (uint64_t)slot[1] << 32 | slot[0];
+            const uint64_t max = UINT64_MAX >> 1;
+            const uint64_t base = origin == 1 ? open_cursor : origin == 2 ? open_file.size : 0;
+            /* FILE_BEGIN uses an unsigned delta. Signed relative deltas are
+             * handled without ever negating INT64_MIN or overflowing. */
+            if (origin != 0 && delta > max) {
+                const uint64_t distance = ~delta + 1;
+                if (distance > base) return failure | NEGATIVE_SEEK;
+                answer = base - distance;
+            } else {
+                if (delta > max - base) return failure | DOOR_WIN_ERROR_PARAM;
+                answer = base + delta;
+            }
+            open_cursor = answer;
+        }
+        slot[0] = (uint32_t)answer;
+        slot[1] = (uint32_t)(answer >> 32);
+        return 0;
     }
     if (mode == 4) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
@@ -827,12 +861,14 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
         if (requested > DOOR_WIN_FILE_READ_BYTES) return failure | DOOR_WIN_ERROR_PARAM;
         if (read_calls >= 32) return failure | BUSY;
         ++read_calls;
-        uint32_t count = open_file.size - open_cursor;
+        if (open_cursor >= open_file.size) return 0;
+        const uint32_t offset = (uint32_t)open_cursor;
+        uint32_t count = open_file.size - offset;
         if (count > requested) count = requested;
         if (!count) return 0;
         unsigned char scratch[DOOR_WIN_FILE_READ_BYTES];
         open_io.budget = 64;
-        const DoorFatStatus status = door_fat_read_at(&open_file, open_cursor, scratch, count);
+        const DoorFatStatus status = door_fat_read_at(&open_file, offset, scratch, count);
         if (status != DOOR_FAT_OK)
             return failure | (status == DOOR_FAT_IO ? READ_FAULT : FILE_CORRUPT);
         volatile unsigned char *dest = (volatile unsigned char *)stat_mailbox;

@@ -100,6 +100,12 @@ CloseHandle:
     .globl ReadFile
 ReadFile:
     ud2
+    .globl GetFileSizeEx
+GetFileSizeEx:
+    ud2
+    .globl SetFilePointerEx
+SetFilePointerEx:
+    ud2
 #else
     .globl win_probe
 win_probe:

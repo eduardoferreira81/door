@@ -281,7 +281,9 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_FILE_ATTR_EX_W] = {"GetFileAttributesExW", sizeof "GetFileAttributesExW"},
     [DOOR_WIN_FILE_OPEN] = {"CreateFileW", sizeof "CreateFileW"},
     [DOOR_WIN_FILE_CLOSE] = {"CloseHandle", sizeof "CloseHandle"},
-    [DOOR_WIN_FILE_READ] = {"ReadFile", sizeof "ReadFile"}
+    [DOOR_WIN_FILE_READ] = {"ReadFile", sizeof "ReadFile"},
+    [DOOR_WIN_FILE_SIZE] = {"GetFileSizeEx", sizeof "GetFileSizeEx"},
+    [DOOR_WIN_FILE_SEEK] = {"SetFilePointerEx", sizeof "SetFilePointerEx"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

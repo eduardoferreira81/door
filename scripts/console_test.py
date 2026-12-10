@@ -144,6 +144,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 90\r\n" in data, data
         print("Door Win64 ReadFile: checked binary sequence across sectors, short EOF, bounds and cursor reset.")
         for _ in range(2):
+            seek = command(b"runpe APPS/SEEK.EXE\r")
+            assert b"Codigo de saida: 98\r\n" in seek, seek
+        print("Door Win64 file seek: size, three origins, cross-sector reads, EOF and checked 64-bit arithmetic verified.")
+        for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
@@ -484,6 +488,7 @@ def main():
                             "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
+                            "/export:GetFileSizeEx", "/export:SetFilePointerEx",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -512,6 +517,15 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
                             f"/out:{read_exe}", read_obj, stdlib], check=True)
             subprocess.run(["mcopy", "-i", disk, read_exe, "::APPS/READ.EXE"], check=True)
+            seek_obj, seek_exe = work / "win-seek.obj", work / "win-seek.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_seek_fixture.c",
+                            "-o", seek_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_seek",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{seek_exe}", seek_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, seek_exe, "::APPS/SEEK.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",

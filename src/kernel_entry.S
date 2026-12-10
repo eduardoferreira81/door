@@ -366,6 +366,10 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_READ, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_SIZE, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_SEEK, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -399,7 +403,7 @@ door_user_syscall_entry:
     fxsave64 door_stat_user_fx(%rip)
     fxrstor64 door_kernel_fx(%rip)
     cld
-    movq %rcx, %rdx /* Scalar file handle for close/read; never a user pointer. */
+    movq %rcx, %rdx /* Scalar handle for file operations; never a user pointer. */
     leal -DOOR_SYSCALL_PE_FILE_ATTR(%rax), %ecx
     callq door_win_stat_dispatch
     fxrstor64 door_stat_user_fx(%rip)
@@ -1798,6 +1802,32 @@ door_win_file_read:
 .Lwin_read_param:
     door_last_error DOOR_WIN_ERROR_PARAM
     xorl %eax, %eax
+    ret
+    .globl door_win_file_size
+door_win_file_size:
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    movq %rdx, %r8
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_SIZE, %eax
+    jmp .Lwin_file_u64
+
+    .globl door_win_file_seek
+door_win_file_seek:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movq %rdx, (%r10)
+    movl %r9d, 8(%r10)
+    movl $DOOR_SYSCALL_PE_FILE_SEEK, %eax
+.Lwin_file_u64:
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    testq %r8, %r8
+    jz .Lwin_file_u64_done
+    movq (%r10), %r11
+    movq %r11, (%r8)
+.Lwin_file_u64_done:
+    movl $1, %eax
     ret
 door_win_exit_blob_end:
 #endif
