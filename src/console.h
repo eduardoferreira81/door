@@ -12,7 +12,8 @@ typedef struct {
     PagePool *pool;
 } DoorConsoleInfo;
 
-/* read_byte returns -1 when the UART has no byte available. */
+enum { DOOR_CONSOLE_CANCEL_LINE = 256 };
+/* read_byte returns -1 with no input, or CANCEL_LINE when its view is closed. */
 _Noreturn void door_console_run(const DoorConsoleInfo *info,
                                 int (*read_byte)(void), void (*write)(const char *));
 #endif

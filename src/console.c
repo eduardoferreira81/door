@@ -476,6 +476,11 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
             write("door> ");
             continue;
         }
+        if (ch == DOOR_CONSOLE_CANCEL_LINE) {
+            used = 0;
+            drop_line = false;
+            continue;
+        }
         if (drop_line) continue;
         if ((ch == 8 || ch == 127) && used) {
             --used;

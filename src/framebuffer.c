@@ -265,7 +265,7 @@ enum { TERM_COLS = 80, TERM_ROWS = 20, TERM_MARGIN = 8,
 
 static struct {
     const DoorFrame *frame;
-    unsigned scale, cols, rows, col, row;
+    unsigned x, y, scale, cols, rows, col, row;
     char cells[TERM_ROWS][TERM_COLS];
 } term;
 
@@ -299,7 +299,7 @@ static unsigned glyph_bits(char c, unsigned y) {
 
 static void draw_cell(unsigned x, unsigned y) {
     const unsigned s = term.scale;
-    const unsigned left = TERM_MARGIN + 6 * x * s, top = TERM_MARGIN + 8 * y * s;
+    const unsigned left = term.x + 6 * x * s, top = term.y + 8 * y * s;
     fill(term.frame, (Rect){left, top, left + 6*s, top + 8*s}, TERM_BACK);
     const char c = term.cells[y][x];
     for (unsigned gy = 0; gy < 7; ++gy) {
@@ -346,18 +346,52 @@ void door_frame_console_write(const char *text) {
     __asm__ volatile("sfence" ::: "memory");
 }
 
-void door_frame_console_start(const DoorFrame *f) {
-    if (term.frame) return;
+static void console_at(const DoorFrame *f, Rect box) {
+    const unsigned width = box.x1 - box.x0, height = box.y1 - box.y0;
     term.frame = f;
+    term.x = box.x0 + TERM_MARGIN;
+    term.y = box.y0 + TERM_MARGIN;
+    term.col = term.row = 0;
     term.scale = f->width >= 640 ? 2u : 1u;
-    const unsigned cols = (f->width - 2*TERM_MARGIN) / (6*term.scale);
-    const unsigned rows = (f->height - 2*TERM_MARGIN) / (8*term.scale);
+    const unsigned cols = (width - 2*TERM_MARGIN) / (6*term.scale);
+    const unsigned rows = (height - 2*TERM_MARGIN) / (8*term.scale);
     term.cols = cols < TERM_COLS ? cols : TERM_COLS;
     term.rows = rows < TERM_ROWS ? rows : TERM_ROWS;
     for (unsigned y = 0; y < term.rows; ++y)
         for (unsigned x = 0; x < term.cols; ++x)
             term.cells[y][x] = ' ';
-    fill(f, (Rect){0, 0, f->width, f->height}, TERM_BACK);
+    fill(f, box, TERM_BACK);
     door_frame_console_write("DOOR CONSOLE\r\ndoor> ");
 }
+
+void door_frame_console_start(const DoorFrame *f) {
+    if (!term.frame) console_at(f, (Rect){0, 0, f->width, f->height});
+}
+
+#ifdef DOOR_VM_DESKTOP
+enum { WINDOW_W = 608, WINDOW_H = 316 };
+void door_frame_terminal_open(const DoorFrame *f) {
+    const unsigned x = (f->width - WINDOW_W) / 2;
+    const unsigned y = (f->height - WINDOW_H) / 2;
+    round_box(f, x, y + 8, WINDOW_W, WINDOW_H, 18, 0x141021);
+    round_box(f, x, y, WINDOW_W, WINDOW_H, 16, 0xb89ff9);
+    round_box(f, x+2, y+2, WINDOW_W-4, WINDOW_H-4, 14, 0x292239);
+    desk_text(f, x+20, y+19, &label_terminal, 0xf3efff);
+    round_box(f, x+WINDOW_W-46, y+8, 36, 32, 9, 0x4a3964);
+    for (unsigned i = 0; i < 10; ++i) {
+        const unsigned a = x+WINDOW_W-33+i, b = y+19+i, c = y+28-i;
+        fill(f, (Rect){a,b,a+2,b+2}, 0xf3efff);
+        fill(f, (Rect){a,c,a+2,c+2}, 0xf3efff);
+    }
+    console_at(f, (Rect){x+12, y+50, x+WINDOW_W-12, y+WINDOW_H-12});
+}
+
+void door_frame_terminal_close(void) { term.frame = 0; }
+
+bool door_frame_terminal_close_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    const unsigned left = (f->width - WINDOW_W) / 2, top = (f->height - WINDOW_H) / 2;
+    return x >= left+WINDOW_W-46 && x < left+WINDOW_W-10 &&
+           y >= top+8 && y < top+40;
+}
+#endif
 #endif

@@ -73,7 +73,7 @@ static DoorFrame boot_frame;
 #ifdef DOOR_VM_KEYBOARD
 static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
-static bool desktop_active;
+static bool desktop_active, terminal_open;
 static unsigned desktop_page, pointer_x, pointer_y;
 static bool pointer_ready, pointer_left;
 #endif
@@ -129,8 +129,9 @@ static unsigned pointer_clamp(int pos, unsigned dimension) {
 static void desktop_action(int action) {
     if (action == 2) {
         door_frame_pointer_hide(&boot_frame);
-        desktop_active = false;
-        door_frame_console_start(&boot_frame);
+        door_frame_terminal_open(&boot_frame);
+        terminal_open = true;
+        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
         serial_write("DOOR_DESKTOP_TERMINAL\r\n");
     } else if (action >= 0 && (unsigned)action != desktop_page) {
         door_frame_pointer_hide(&boot_frame);
@@ -140,6 +141,16 @@ static void desktop_action(int action) {
             serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
         }
     }
+}
+
+static int desktop_close_terminal(void) {
+    door_frame_pointer_hide(&boot_frame);
+    door_frame_terminal_close();
+    terminal_open = false;
+    door_frame_desktop(&boot_frame, desktop_page);
+    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    serial_write("DOOR_DESKTOP_TERMINAL_CLOSED\r\n");
+    return DOOR_CONSOLE_CANCEL_LINE;
 }
 #endif
 
@@ -159,9 +170,12 @@ static int console_read(void) {
         }
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
-        if (click) desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+        if (click && terminal_open && door_frame_terminal_close_hit(&boot_frame, x, y))
+            return desktop_close_terminal();
+        if (click && !terminal_open) desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
     }
-    if (desktop_active && key >= 0) {
+    if (desktop_active && terminal_open && key == 27) return desktop_close_terminal();
+    if (desktop_active && !terminal_open && key >= 0) {
         if (key == 't' || key == 'T') desktop_action(2);
         else if (key == 's' || key == 'S') desktop_action(1);
         else if (key == 'i' || key == 'I') desktop_action(0);
@@ -188,7 +202,13 @@ static void serial_write(const char *s) {
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void console_write(const char *s) {
 #ifdef DOOR_VM_KEYBOARD
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && pointer_ready) door_frame_pointer_hide(&boot_frame);
+#endif
     door_frame_console_write(s);
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+#endif
 #endif
     serial_write(s);
 }

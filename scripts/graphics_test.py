@@ -104,7 +104,7 @@ def send_key(channel, key):
     ]})
 
 
-def check_terminal_pixels(path):
+def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
         image = capture.convert("RGB")
@@ -119,18 +119,25 @@ def check_terminal_pixels(path):
             (2, 5, 1, 2, foreground),  # X of X86-64 in the response
             (5, 0, 0, 0, foreground),  # P of the serial MEM response
         ]
+        left, top = 8, 8
+        if desktop:
+            x, y = (image.width - 608)//2, (image.height - 316)//2
+            left, top = x + 20, y + 58
+            assert image.getpixel((x + 304, y)) == (0xb8, 0x9f, 0xf9)
+            assert image.getpixel((x + 574, y + 12)) == (0x4a, 0x39, 0x64)
+            # System sidebar remains visible behind the terminal.
+            sx, sy = (image.width - 768)//2, (image.height - 472)//2
+            assert image.getpixel((sx + 17, sy + 183)) == (0x51, 0x40, 0x73)
+            checks = checks[:4]
         for row, col, gx, gy, color in checks:
-            point = 8 + (6*col + gx)*scale, 8 + (8*row + gy)*scale
+            point = left + (6*col + gx)*scale, top + (8*row + gy)*scale
             actual = image.getpixel(point)
             assert actual == color, (point, actual, color)
         print("Door console screenshot validated: corrected command and visible responses.")
 
 
-def click_system_with_mouse(channel, serial, transcript, overview, capture):
-    with Image.open(overview) as frame:
-        w, h = frame.size
-    target = ((w - 768)//2 + 55, (h - 472)//2 + 178)
-    dx, dy = target[0] - w//2, target[1] - h//2
+def click_at(channel, start, target):
+    dx, dy = target[0] - start[0], target[1] - start[1]
     while dx or dy:
         x, y = max(-100, min(100, dx)), max(-100, min(100, dy))
         execute(channel, "input-send-event", {"events": [
@@ -143,12 +150,19 @@ def click_system_with_mouse(channel, serial, transcript, overview, capture):
         execute(channel, "input-send-event", {"events": [
             {"type": "btn", "data": {"down": down, "button": "left"}}
         ]})
+
+def click_system_with_mouse(channel, serial, transcript, overview, capture):
+    with Image.open(overview) as frame:
+        w, h = frame.size
+    target = ((w - 768)//2 + 55, (h - 472)//2 + 178)
+    click_at(channel, (w//2, h//2), target)
     await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
     execute(channel, "screendump", {"filename": str(capture), "format": "png"})
     with Image.open(capture) as frame:
         image = frame.convert("RGB")
         assert image.getpixel((target[0] + 1, target[1] + 4)) == (255, 255, 255), target
     print("Door desktop: real PS/2 pointer movement and click validated in QEMU.")
+    return target, (w, h)
 
 
 def check_desktop_pixels(home, system, restored):
@@ -233,7 +247,8 @@ def main():
                                     send_key(channel, key)
                                     await_serial(serial, transcript, marker, 5)
                                     execute(channel, "screendump", {"filename": str(path), "format": "png"})
-                                click_system_with_mouse(channel, serial, transcript, capture, pointer)
+                                mouse, (w, h) = click_system_with_mouse(
+                                    channel, serial, transcript, capture, pointer)
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:
@@ -241,12 +256,28 @@ def main():
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
+                            if opts.desktop:
+                                send_key(channel, "x")
+                                await_serial(serial, transcript, b"x", 5)
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+                                after_close = directory / "after-close.png"
+                                execute(channel, "screendump", {"filename": str(after_close), "format": "png"})
+                                with Image.open(pointer) as before, Image.open(after_close) as after:
+                                    assert before.convert("RGB").tobytes() == after.convert("RGB").tobytes()
+                                send_key(channel, "t")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+                                check_keyboard(channel, serial, transcript)
+                                close = ((w-608)//2 + 580, (h-316)//2 + 24)
+                                click_at(channel, mouse, close)
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+                                print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:
                     check_pixels(capture)
                 if keyboard:
-                    check_terminal_pixels(terminal)
+                    check_terminal_pixels(terminal, opts.desktop)
             finally:
                 qemu.terminate()
                 try:
