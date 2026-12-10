@@ -1141,5 +1141,209 @@ door_win_cpinfo:
     movl $DOOR_WIN_ERROR_PARAM, (%rax)
     xorl %eax, %eax
     ret
+    .globl door_win_mb_to_wide
+door_win_mb_to_wide:
+    /* MultiByteToWideChar(CP_UTF8, flags, src, bytes, dst, units).
+       Decode twice so parameter, Unicode and size errors leave dst untouched. */
+    cmpl $DOOR_WIN_CP_UTF8, %ecx
+    je .Lmb_page_ok
+    cmpl $3, %ecx
+    ja .Lmb_early_param
+    cmpl $2, %ecx
+    je .Lmb_early_param
+.Lmb_page_ok:
+    testl $~8, %edx
+    jnz .Lmb_early_flags
+    testq %r8, %r8
+    jz .Lmb_early_param
+    movq 40(%rsp), %r10
+    movl 48(%rsp), %r11d
+    testl %r11d, %r11d
+    js .Lmb_early_param
+    jz .Lmb_args_ok
+    testq %r10, %r10
+    jz .Lmb_early_buffer
+.Lmb_args_ok:
+    pushq %rbx
+    pushq %rbp
+    pushq %rsi
+    pushq %rdi
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %r8, %r12
+    movq %r10, %r14
+    movl %r11d, %r15d
+    movl %edx, %ebx
+    cmpl $-1, %r9d
+    jne .Lmb_explicit
+    xorl %r9d, %r9d
+.Lmb_find_null:
+    cmpl $DOOR_WIN_CONVERT_LIMIT, %r9d
+    jae .Lmb_param
+    cmpb $0, (%r12,%r9)
+    leal 1(%r9), %r9d
+    jne .Lmb_find_null
+.Lmb_explicit:
+    decl %r9d
+    cmpl $(DOOR_WIN_CONVERT_LIMIT-1), %r9d
+    ja .Lmb_param
+    leaq 1(%r9), %rsi
+    addq %r12, %rsi
+    jc .Lmb_param
+    movq %r12, %rdi
+    xorl %ebp, %ebp
+.Lmb_count:
+    call .Lmb_decode
+    jnc .Lmb_count_valid
+    testl $8, %ebx
+    jnz .Lmb_unicode
+    movl $0xfffd, %eax
+.Lmb_count_valid:
+    incl %ebp
+    cmpl $0x10000, %eax
+    jb .Lmb_count_next
+    incl %ebp
+.Lmb_count_next:
+    cmpq %rsi, %rdi
+    jb .Lmb_count
+    testl %r15d, %r15d
+    jz .Lmb_success
+    cmpl %ebp, %r15d
+    jb .Lmb_buffer
+    leaq (%rbp,%rbp), %r13
+    addq %r14, %r13
+    jc .Lmb_param
+    /* Do not mutate still-to-be-read bytes even when pointers differ. */
+    cmpq %rsi, %r14
+    jae .Lmb_write_begin
+    cmpq %r12, %r13
+    ja .Lmb_param
+.Lmb_write_begin:
+    movq %r12, %rdi
+.Lmb_write:
+    call .Lmb_decode
+    jnc .Lmb_write_valid
+    movl $0xfffd, %eax
+.Lmb_write_valid:
+    cmpl $0x10000, %eax
+    jb .Lmb_word
+    subl $0x10000, %eax
+    movl %eax, %ecx
+    shrl $10, %ecx
+    addl $0xd800, %ecx
+    movw %cx, (%r14)
+    addq $2, %r14
+    andl $0x3ff, %eax
+    addl $0xdc00, %eax
+.Lmb_word:
+    movw %ax, (%r14)
+    addq $2, %r14
+    cmpq %rsi, %rdi
+    jb .Lmb_write
+.Lmb_success:
+    movl %ebp, %eax
+    jmp .Lmb_restore
+.Lmb_param:
+    movl $DOOR_WIN_ERROR_PARAM, %ecx
+    jmp .Lmb_error
+.Lmb_buffer:
+    movl $DOOR_WIN_ERROR_BUFFER, %ecx
+    jmp .Lmb_error
+.Lmb_unicode:
+    movl $1113, %ecx
+.Lmb_error:
+    movabsq $DOOR_USER_PE_LASTERR, %rax
+    movl %ecx, (%rax)
+    xorl %eax, %eax
+.Lmb_restore:
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rdi
+    popq %rsi
+    popq %rbp
+    popq %rbx
+    ret
+.Lmb_early_param:
+    movl $DOOR_WIN_ERROR_PARAM, %ecx
+    jmp .Lmb_early_error
+.Lmb_early_buffer:
+    movl $DOOR_WIN_ERROR_BUFFER, %ecx
+    jmp .Lmb_early_error
+.Lmb_early_flags:
+    movl $1004, %ecx
+.Lmb_early_error:
+    movabsq $DOOR_USER_PE_LASTERR, %rax
+    movl %ecx, (%rax)
+    xorl %eax, %eax
+    ret
+
+/* RDI input, RSI exclusive end, RAX scalar, CF malformed. Invalid
+   continuations are not consumed; a valid but truncated prefix is consumed. */
+.Lmb_decode:
+    movzbl (%rdi), %eax
+    incq %rdi
+    cmpl $0x7f, %eax
+    jbe .Lmb_decoded
+    cmpl $0xc2, %eax
+    jb .Lmb_bad
+    movl $0x80, %r10d
+    movl $0xbf, %r11d
+    cmpl $0xdf, %eax
+    ja .Lmb_three
+    andl $0x1f, %eax
+    movl $1, %edx
+    jmp .Lmb_cont
+.Lmb_three:
+    cmpl $0xef, %eax
+    ja .Lmb_four
+    cmpl $0xe0, %eax
+    jne .Lmb_three_ed
+    movl $0xa0, %r10d
+.Lmb_three_ed:
+    cmpl $0xed, %eax
+    jne .Lmb_three_bits
+    movl $0x9f, %r11d
+.Lmb_three_bits:
+    andl $0xf, %eax
+    movl $2, %edx
+    jmp .Lmb_cont
+.Lmb_four:
+    cmpl $0xf4, %eax
+    ja .Lmb_bad
+    jne .Lmb_four_f0
+    movl $0x8f, %r11d
+.Lmb_four_f0:
+    cmpl $0xf0, %eax
+    jne .Lmb_four_bits
+    movl $0x90, %r10d
+.Lmb_four_bits:
+    andl $7, %eax
+    movl $3, %edx
+.Lmb_cont:
+    cmpq %rsi, %rdi
+    jae .Lmb_bad
+    movzbl (%rdi), %r9d
+    cmpl %r10d, %r9d
+    jb .Lmb_bad
+    cmpl %r11d, %r9d
+    ja .Lmb_bad
+    incq %rdi
+    andl $0x3f, %r9d
+    shll $6, %eax
+    orl %r9d, %eax
+    movl $0x80, %r10d
+    movl $0xbf, %r11d
+    decl %edx
+    jnz .Lmb_cont
+.Lmb_decoded:
+    clc
+    ret
+.Lmb_bad:
+    stc
+    ret
 door_win_exit_blob_end:
 #endif

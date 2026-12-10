@@ -269,7 +269,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_SYSTEM_INFO] = {"GetSystemInfo", sizeof "GetSystemInfo"},
     [DOOR_WIN_ACP] = {"GetACP", sizeof "GetACP"},
     [DOOR_WIN_OEMCP] = {"GetOEMCP", sizeof "GetOEMCP"},
-    [DOOR_WIN_CPINFO] = {"GetCPInfo", sizeof "GetCPInfo"}
+    [DOOR_WIN_CPINFO] = {"GetCPInfo", sizeof "GetCPInfo"},
+    [DOOR_WIN_MB_TO_WIDE] = {"MultiByteToWideChar", sizeof "MultiByteToWideChar"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

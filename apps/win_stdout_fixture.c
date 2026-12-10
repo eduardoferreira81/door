@@ -36,6 +36,8 @@ _Static_assert(sizeof(CPInfo) == 20, "Win64 CPINFO size");
 __declspec(dllimport) uint32 GetACP(void);
 __declspec(dllimport) uint32 GetOEMCP(void);
 __declspec(dllimport) int GetCPInfo(uint32, CPInfo *);
+__declspec(dllimport) int MultiByteToWideChar(uint32, uint32, const char *, int,
+                                              unsigned short *, int);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -81,6 +83,38 @@ static void check_heap(void) {
         !(HeapAlloc(heap, 0, 1) == slots[13])) ExitProcess(21);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
+}
+
+static void check_utf8(void) {
+    static const char text[] = "A\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80";
+    static const char invalid[] = "\xe2\x82" "A";
+    static const char explicit_null[] = {'X', 0, 'Y'};
+    static const unsigned short expected[] = {0x41, 0xe9, 0x20ac, 0xd83d, 0xde00, 0};
+    unsigned short out[8];
+    for (unsigned i=0;i<8;++i) out[i]=0xdddd;
+    SetLastError(725);
+    if (MultiByteToWideChar(65001, 8, text, -1, 0, 0) != 6 ||
+        MultiByteToWideChar(0, 0, text, sizeof text-1, out, 8) != 5 ||
+        GetLastError() != 725 || out[5] != 0xdddd) ExitProcess(36);
+    for (unsigned i=0;i<5;++i) if (out[i] != expected[i]) ExitProcess(37);
+    if (MultiByteToWideChar(1, 8, text, -1, out, 6) != 6 ||
+        out[5] || out[6] != 0xdddd || GetLastError() != 725) ExitProcess(38);
+    if (MultiByteToWideChar(3, 0, explicit_null, sizeof explicit_null, out, 8) != 3 ||
+        out[0] != 'X' || out[1] || out[2] != 'Y') ExitProcess(39);
+    if (MultiByteToWideChar(65001, 8, invalid, sizeof invalid-1, out, 8) ||
+        out[0] != 'X' || GetLastError() != 1113 ||
+        MultiByteToWideChar(65001, 0, text, -1, out, 1) ||
+        out[0] != 'X' || GetLastError() != 122) ExitProcess(40);
+    if (MultiByteToWideChar(65001, 0, invalid, sizeof invalid-1, out, 8) != 2 ||
+        out[0] != 0xfffd || out[1] != 'A') ExitProcess(41);
+    if (MultiByteToWideChar(65001, 1, text, -1, out, 8) || GetLastError() != 1004 ||
+        MultiByteToWideChar(1252, 0, text, -1, out, 8) || GetLastError() != 87 ||
+        MultiByteToWideChar(65001, 0, text, 4097, out, 8) || GetLastError() != 87)
+        ExitProcess(42);
+    unsigned short overlap[4];
+    overlap[0] = 0x0041;
+    if (MultiByteToWideChar(65001, 0, (const char *)overlap, -1, overlap, 4) ||
+        overlap[0] != 0x0041 || GetLastError() != 87) ExitProcess(43);
 }
 
 void win_print(void) {
@@ -131,6 +165,7 @@ void win_print(void) {
     codepage.cp.max = 999;
     if (GetCPInfo(1252, &codepage.cp) || codepage.cp.max != 999 || GetLastError() != 87 ||
         GetCPInfo(65001, 0) || GetLastError() != 87) ExitProcess(35);
+    check_utf8();
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW() ||
         ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))

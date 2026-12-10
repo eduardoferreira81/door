@@ -395,7 +395,7 @@ extern const unsigned char door_win_get_error[], door_win_set_error[];
 extern const unsigned char door_win_file_type[], door_win_console_mode[], door_win_write_wide[];
 extern const unsigned char door_win_current_process[], door_win_current_process_id[];
 extern const unsigned char door_win_current_thread[], door_win_current_thread_id[], door_win_startup[];
-extern const unsigned char door_win_system_info[], door_win_codepage[], door_win_cpinfo[];
+extern const unsigned char door_win_system_info[], door_win_codepage[], door_win_cpinfo[], door_win_mb_to_wide[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -610,7 +610,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_SYSTEM_INFO] = door_win_system_info,
         [DOOR_WIN_ACP] = door_win_codepage,
         [DOOR_WIN_OEMCP] = door_win_codepage,
-        [DOOR_WIN_CPINFO] = door_win_cpinfo
+        [DOOR_WIN_CPINFO] = door_win_cpinfo,
+        [DOOR_WIN_MB_TO_WIDE] = door_win_mb_to_wide
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||

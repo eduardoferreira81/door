@@ -64,6 +64,9 @@ GetOEMCP:
     .globl GetCPInfo
 GetCPInfo:
     ud2
+    .globl MultiByteToWideChar
+MultiByteToWideChar:
+    ud2
 #else
     .globl win_probe
 win_probe:
