@@ -138,7 +138,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(3):
             handles = command(b"runpe APPS/HANDLES.EXE\r")
             assert b"Codigo de saida: 82\r\n" in handles, handles
-        print("Door Win64 file handles: read-only open, close, stale handles and task cleanup verified.")
+        print("Door Win64 file handles: disk vs console, stale handles, read-only open and cleanup verified.")
         for _ in range(2):
             data = command(b"runpe APPS/READ.EXE\r")
             assert b"Codigo de saida: 90\r\n" in data, data

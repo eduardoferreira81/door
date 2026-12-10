@@ -745,6 +745,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_READ) *modes |= 16u;
         if (pe->imports[j] == DOOR_WIN_FILE_SIZE) *modes |= 32u;
         if (pe->imports[j] == DOOR_WIN_FILE_SEEK) *modes |= 64u;
+        if (pe->imports[j] == DOOR_WIN_FILE_TYPE) *modes |= 128u;
     }
     if (*modes) {
         const uintptr_t frame = (uintptr_t)image->frames[first];
@@ -821,6 +822,11 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
            NOT_SUPPORTED = 50, INVALID_NAME = 123, BUSY = 170, FILE_CORRUPT = 1392,
            FILE_ATTRIBUTE_NORMAL = 0x80 };
     const uint32_t failure = UINT32_C(0x80000000);
+    if (mode == 7) {
+        if (!(stat_modes & 128u) || !open_token || handle != open_token)
+            return failure | DOOR_WIN_ERROR_HANDLE;
+        return DOOR_WIN_FILE_TYPE_DISK;
+    }
     if (!stat_mailbox || !stat_volume || mode > 6 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 3) {
@@ -920,11 +926,11 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
         status = door_fat_open(&open_fs, name, &open_file);
         if (status == DOOR_FAT_OK) {
             /* Never recycle a token during this boot, even across tasks. */
-            if (next_file_token >= 0xfffffff) {
+            if (next_file_token >= (UINT32_C(1) << DOOR_WIN_LAB_FILE_SHIFT) - 1) {
                 close_lab_file();
                 return failure | BUSY;
             }
-            open_token = UINT32_C(0x50000000) + ++next_file_token;
+            open_token = ((uint32_t)DOOR_WIN_LAB_FILE_PREFIX << DOOR_WIN_LAB_FILE_SHIFT) + ++next_file_token;
             return open_token;
         }
         close_lab_file();

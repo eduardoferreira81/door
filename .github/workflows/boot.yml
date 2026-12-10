@@ -103,6 +103,11 @@ jobs:
             tail -n 40 out/vm_desktop/graphics-serial.log out/vm_desktop/graphics-qemu.log
             exit 1
           fi
+      - name: Prepare desktop ISO checksum after the QEMU test
+        run: |
+          sha256sum -c out/vm_desktop/door.iso.sha256
+          cd out/vm_desktop
+          sha256sum door.iso > SHA256SUMS
       - name: Upload verified Door desktop preview
         uses: actions/upload-artifact@v6
         with:
@@ -248,6 +253,15 @@ jobs:
             out/user_de/serial.log
             out/user_de/qemu.log
           if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload tested desktop ISO for VM use
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-vm-iso
+          path: |
+            out/vm_desktop/door.iso
+            out/vm_desktop/SHA256SUMS
+          if-no-files-found: error
           retention-days: 7
       - name: Upload ISO when run manually
         if: github.event_name == 'workflow_dispatch' && success()

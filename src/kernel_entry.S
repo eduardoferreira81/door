@@ -370,6 +370,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_SEEK, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_TYPE, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -939,8 +941,19 @@ door_win_set_error:
     .globl door_win_file_type
 door_win_file_type:
     cmpq $DOOR_WIN_LAB_STDOUT, %rcx
-    jne .Lwin_query_handle
+    jne .Lwin_file_type_disk
     movl $DOOR_WIN_FILE_TYPE_CHAR, %eax
+    ret
+.Lwin_file_type_disk:
+    /* Only kernel-issued disk tokens need a syscall. Others fail locally. */
+    movq %rcx, %rax
+    shrq $DOOR_WIN_LAB_FILE_SHIFT, %rax
+    cmpq $DOOR_WIN_LAB_FILE_PREFIX, %rax
+    jne .Lwin_query_handle
+    movl $DOOR_SYSCALL_PE_FILE_TYPE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_query_handle
     ret
 
     .globl door_win_console_mode

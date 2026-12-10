@@ -49,6 +49,8 @@ DOOR_CASE=vm_desktop bash scripts/build.sh
 /usr/bin/python3 scripts/graphics_test.py --desktop
 ```
 
+Para testar sem compilar, abra uma [execução aprovada no GitHub Actions](https://github.com/eduardoferreira81/door/actions) que liste o artefato `door-desktop-vm-iso`. O ZIP contém a ISO do desktop usada no teste e a soma `SHA256SUMS`, verificável com `sha256sum -c SHA256SUMS` na pasta extraída. O download exige login no GitHub e expira em sete dias. Use como CD/DVD de uma VM UEFI, não como instalador.
+
 O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão. A tela **Sistema** mostra a resolução efetiva do framebuffer e a RAM convencional declarada no mapa UEFI de boot, que não é a RAM livre no momento.
 
 O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) na proporção original com recorte central. A prévia usa uma cópia de 640 × 360 com cores indexadas para renderizar sem leitor JPEG no kernel. Para regenerar somente essa cópia após uma alteração aprovada na fonte:
