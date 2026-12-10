@@ -47,25 +47,40 @@ def execute(channel, command, arguments=None):
             raise RuntimeError(f"{command}: {message['error']}")
 
 
+def sample_rgb(image, x, y, width, height):
+    sx = x * (((image.width - 1) << 16) // (width - 1))
+    sy = y * (((image.height - 1) << 16) // (height - 1))
+    ix, iy = sx >> 16, sy >> 16
+    fx, fy = (sx >> 8) & 255, (sy >> 8) & 255
+    nx, ny = min(ix + 1, image.width - 1), min(iy + 1, image.height - 1)
+    a, b, c, d = (image.getpixel(p) for p in ((ix, iy), (nx, iy), (ix, ny), (nx, ny)))
+
+    def mix(left, right, weight):
+        return (left*(256-weight) + right*weight + 128) >> 8
+
+    return tuple(mix(mix(j, k, fx), mix(l, m, fx), fy) for j, k, l, m in zip(a, b, c, d))
+
+
 def check_pixels(path):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
         image = capture.convert("RGB")
         w, h = image.size
         assert 320 <= w <= 4096 and 240 <= h <= 2160
-        width = w if w*9//16 <= h else h*16//9
-        height = min(h, w*9//16)
+        width, height = w, w*9//16
+        if height > h:
+            width, height = h*16//9, h
         left, top = (w-width)//2, (h-height)//2
         source = ROOT / "assets" / "branding" / "boot" / "nexus-flow-preview.png"
         with Image.open(source) as preview:
-            expected = preview.convert("RGB").resize((512, 288), Image.Resampling.LANCZOS)
-        # Probe the official mark, its opening, the navy background, and the status bar.
-        for x, y in ((8,8), (244,91), (234,119), (256,116), (277,123),
-                     (214,207), (236,207), (267,207), (304,207), (456,140)):
-            point = (left + (2*x+1)*width//1024, top + (2*y+1)*height//576)
-            p, q = image.getpixel(point), expected.getpixel((x,y))
-            assert max(abs(a-b) for a,b in zip(p,q)) < 49, (point, p, q)
-        print(f"Door Nexus Flow boot: reference colors and silhouette validated at {w}x{h}.")
+            expected = preview.convert("RGB")
+        # Sample across the official mark, its opening and the surrounding composition.
+        for y in range(4, height - 4, 13):
+            for x in range(4, width - 4, 11):
+                p = image.getpixel((left+x, top+y))
+                q = sample_rgb(expected, x, y, width, height)
+                assert p == q, ((x,y), p, q)
+        print(f"Door Nexus Flow boot: 24-bit source pixels validated at {w}x{h}.")
 
 
 def check_keyboard(channel, serial, transcript):
@@ -664,21 +679,17 @@ def check_desktop_wallpaper(frame, top, bottom):
     sh = max(h, (w * 9 + 15) // 16)
     dx, dy = (sw - w) // 2, (sh - h) // 2
     with Image.open(source) as picture:
-        expected = picture.convert("RGB").resize((sw, sh), Image.Resampling.LANCZOS)
+        expected = picture.convert("RGB")
     rows = (*range(4, top - 2, 7), *range(bottom + 3, h - 3, 7))
-    errors = []
-    colorful = 0
+    colors = set()
     for y in rows:
         for x in range(4, w - 3, 13):
-            ref = expected.getpixel((x + dx, y + dy))
+            ref = sample_rgb(expected, x + dx, y + dy, sw, sh)
             got = frame.getpixel((x, y))
-            delta = sum(abs(a - b) for a, b in zip(ref, got))
-            errors.append(delta)
-            if ref[2] > 110 and ref[2] - ref[0] > 65 and delta < 30:
-                colorful += 1
-    assert len(errors) > 150 and colorful >= 8, (len(errors), colorful)
-    assert sum(errors) / len(errors) < 12, "wallpaper differs from the official desktop composition"
-    print("Door desktop wallpaper: framebuffer matches the official Nexus Flow source and cover crop.")
+            assert got == ref, ((x, y), got, ref)
+            colors.add(got)
+    assert len(colors) > 224, len(colors)  # The old indexed renderer was limited to 224.
+    print(f"Door desktop wallpaper: full-HD source and 24-bit crop verified ({len(colors)} sampled colors).")
 
 
 def check_session_numbers(frame, x, y, pages):
@@ -729,7 +740,17 @@ def check_desktop_pixels(home, system, restored, pages):
         assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
         assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
         assert b.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
-        mark = set(a.crop((x+548, y+156, x+700, y+307)).getdata())
+        mark_image = a.crop((x+548, y+156, x+700, y+307))
+        source = ROOT / "assets/branding/logos/nexus-flow-gradient.png"
+        with Image.open(source) as image:
+            logo = image.convert("RGBA")
+            logo.thumbnail(mark_image.size, Image.Resampling.LANCZOS)
+        layer = Image.new("RGBA", mark_image.size)
+        layer.paste(logo, ((layer.width-logo.width)//2, (layer.height-logo.height)//2))
+        background = Image.new("RGBA", mark_image.size, (0x15, 0x24, 0x48, 255))
+        composite = Image.alpha_composite(background, layer).convert("RGB")
+        assert all(abs(p-q) <= 1 for p, q in zip(mark_image.tobytes(), composite.tobytes()))
+        mark = set(mark_image.getdata())
         assert any(g > 160 and bl > 200 and r < 65 for r, g, bl in mark)
         assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
         assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)

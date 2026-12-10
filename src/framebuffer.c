@@ -97,7 +97,62 @@ static void fallback_frame(const DoorFrame *f) {
     label(f, cy + 12*u, u / 6, "KERNEL ATIVO", 0x89abc7);
 }
 
-#include "brand_assets.h"
+extern const unsigned char door_art_boot[];
+
+enum { BOOT_ART_W = 1280, BOOT_ART_H = 720 };
+
+static unsigned mix8(unsigned a, unsigned b, unsigned fraction) {
+    return (a * (256u - fraction) + b * fraction + 128u) >> 8;
+}
+
+/* Bilinear sample in source pixel space, clipped to the framebuffer and damage area. */
+static void draw_rgb(const DoorFrame *f, const unsigned char *image,
+                     unsigned sw, unsigned sh, int x, int y, unsigned w, unsigned h) {
+    const int right = x + (int)w, bottom = y + (int)h;
+    if (w < 2 || h < 2 || right <= 0 || bottom <= 0 ||
+        x >= (int)f->width || y >= (int)f->height) return;
+    Rect r = {
+        x < 0 ? 0u : (unsigned)x, y < 0 ? 0u : (unsigned)y,
+        right > (int)f->width ? f->width : (unsigned)right,
+        bottom > (int)f->height ? f->height : (unsigned)bottom
+    };
+    if (!clip_rect(f, &r)) return;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    const unsigned dx = ((sw - 1) << 16) / (w - 1), dy = ((sh - 1) << 16) / (h - 1);
+    const unsigned begin_x = (unsigned)((int)r.x0 - x) * dx;
+    unsigned sy = (unsigned)((int)r.y0 - y) * dy;
+    for (unsigned j = r.y0; j < r.y1; ++j, sy += dy) {
+        const unsigned iy = sy >> 16, fy = (sy >> 8) & 255u;
+        const unsigned iy1 = iy + (iy + 1 < sh);
+        const unsigned char *const up = image + 3u * sw * iy, *const down = image + 3u * sw * iy1;
+        volatile uint32_t *line = video + (uint64_t)j * f->stride;
+        unsigned sx = begin_x;
+        for (unsigned i = r.x0; i < r.x1; ++i, sx += dx) {
+            const unsigned ix = sx >> 16, fx = (sx >> 8) & 255u;
+            const unsigned p = ix * 3u, q = p + (ix + 1 < sw ? 3u : 0u);
+            uint32_t rgb = 0;
+            for (unsigned channel = 0; channel < 3; ++channel) {
+                const unsigned top = mix8(up[p+channel], up[q+channel], fx);
+                const unsigned bottom_pixel = mix8(down[p+channel], down[q+channel], fx);
+                rgb = (rgb << 8) | mix8(top, bottom_pixel, fy);
+            }
+            line[i] = pixel(f, rgb);
+        }
+    }
+}
+
+void door_frame_draw(const DoorFrame *f) {
+    unsigned width = f->width, height = width*9/16;
+    if (height > f->height) { height = f->height; width = height*16/9; }
+    if (width < 2 || height < 2) { fallback_frame(f); return; }
+    fill(f, (Rect){0,0,f->width,f->height}, 0x03040b);
+    draw_rgb(f, door_art_boot, BOOT_ART_W, BOOT_ART_H,
+             (int)((f->width-width)/2), (int)((f->height-height)/2), width, height);
+    __asm__ volatile("sfence" ::: "memory");
+}
+
+#ifdef DOOR_VM_DESKTOP
+#include "desktop_labels.h"
 
 static uint32_t blend_ink(uint32_t bg, uint32_t fg, unsigned alpha) {
     uint32_t result = 0;
@@ -108,91 +163,41 @@ static uint32_t blend_ink(uint32_t bg, uint32_t fg, unsigned alpha) {
     return result;
 }
 
-/* The baked data is only pixels: no filesystem, SVG parser or image codec at boot. */
-static bool brand_raster(const DoorFrame *f, const DoorBrandRaster *a,
-                         unsigned x, unsigned y, unsigned width, unsigned height) {
-    if (!width || !height || x > f->width || y > f->height ||
-        width > f->width-x || height > f->height-y) return false;
-    unsigned q = 0;
-    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
-    for (unsigned row = 0; row < a->h; ++row) {
-        const unsigned y0 = y + row*height/a->h, y1 = y + (row+1)*height/a->h;
-        for (unsigned col = 0; col < a->w;) {
-            if (q+2 > a->bytes) return false;
-            const unsigned n = a->runs[q], index = a->runs[q+1];
-            q += 2;
-            if (!n || n > a->w-col || index >= a->colors) return false;
-            const uint32_t rgba = a->palette[index];
-            const unsigned alpha = ((rgba >> 24) + 8) / 17;
-            const uint32_t color = rgba & 0xffffff;
-            const unsigned x0 = x + col*width/a->w, x1 = x + (col+n)*width/a->w;
-            if (alpha == 15) fill(f, (Rect){x0,y0,x1,y1}, color);
-            else if (alpha) {
-                Rect r = {x0, y0, x1, y1};
-                if (clip_rect(f, &r)) {
-                    const uint32_t ink = pixel(f, color);
-                    for (unsigned j = r.y0; j < r.y1; ++j) {
-                        volatile uint32_t *dst = video+(uint64_t)j*f->stride;
-                        for (unsigned i = r.x0; i < r.x1; ++i) dst[i] = blend_ink(dst[i], ink, alpha);
-                    }
-                }
-            }
-            col += n;
-        }
-    }
-    return q == a->bytes;
-}
+extern const unsigned char door_art_wall[], door_art_icon32[], door_art_icon25[], door_art_hero[];
+enum { WALLPAPER_WIDTH = 1920, WALLPAPER_HEIGHT = 1080 };
 
-void door_frame_draw(const DoorFrame *f) {
-    unsigned width = f->width, height = width*9/16;
-    if (height > f->height) { height = f->height; width = height*16/9; }
-    fill(f, (Rect){0,0,f->width,f->height}, 0x03040b);
-    if (!brand_raster(f, &brand_boot, (f->width-width)/2, (f->height-height)/2, width, height))
-        fallback_frame(f);
-    __asm__ volatile("sfence" ::: "memory");
-}
-
-#ifdef DOOR_VM_DESKTOP
-#include "desktop_labels.h"
-#include "desktop_wallpaper.h"
-
-/* Cover the framebuffer without stretching the approved artwork. Source rows
- * have their own offsets so a drag decodes only rows touching the dirty area. */
-static bool desktop_wallpaper(const DoorFrame *f) {
+static void desktop_wallpaper(const DoorFrame *f) {
     unsigned w = f->width, h = f->height;
     if (w * WALLPAPER_HEIGHT < h * WALLPAPER_WIDTH)
         w = (h * WALLPAPER_WIDTH + WALLPAPER_HEIGHT - 1) / WALLPAPER_HEIGHT;
     else
         h = (w * WALLPAPER_HEIGHT + WALLPAPER_WIDTH - 1) / WALLPAPER_WIDTH;
-    const int crop_x = (int)((w - f->width) / 2), crop_y = (int)((h - f->height) / 2);
-    Rect bounds = {0, 0, f->width, f->height};
-    if (!clip_rect(f, &bounds)) return true;
-    for (unsigned row = 0; row < WALLPAPER_HEIGHT; ++row) {
-        const int y0 = (int)(row * h / WALLPAPER_HEIGHT) - crop_y;
-        const int y1 = (int)((row + 1) * h / WALLPAPER_HEIGHT) - crop_y;
-        if (y1 <= (int)bounds.y0) continue;
-        if (y0 >= (int)bounds.y1) break;
-        const unsigned lo = y0 < (int)bounds.y0 ? bounds.y0 : (unsigned)y0;
-        const unsigned hi = y1 > (int)bounds.y1 ? bounds.y1 : (unsigned)y1;
-        const unsigned end = wallpaper_rows[row + 1];
-        unsigned col = 0, i = wallpaper_rows[row];
-        if (i > end || end > sizeof wallpaper_runs - 1 || ((i | end) & 1u)) return false;
-        while (i < end) {
-            const unsigned count = wallpaper_runs[i], index = wallpaper_runs[i + 1];
-            i += 2;
-            if (!count || count > WALLPAPER_WIDTH - col ||
-                index >= sizeof wallpaper_palette / sizeof wallpaper_palette[0]) return false;
-            const int x0 = (int)(col * w / WALLPAPER_WIDTH) - crop_x;
-            col += count;
-            const int x1 = (int)(col * w / WALLPAPER_WIDTH) - crop_x;
-            if (x1 <= (int)bounds.x0 || x0 >= (int)bounds.x1) continue;
-            const unsigned left = x0 < (int)bounds.x0 ? bounds.x0 : (unsigned)x0;
-            const unsigned right = x1 > (int)bounds.x1 ? bounds.x1 : (unsigned)x1;
-            fill(f, (Rect){left, lo, right, hi}, wallpaper_palette[index]);
+    draw_rgb(f, door_art_wall, WALLPAPER_WIDTH, WALLPAPER_HEIGHT,
+             -(int)((w-f->width)/2), -(int)((h-f->height)/2), w, h);
+}
+
+static void draw_rgba(const DoorFrame *f, const unsigned char *rgba,
+                     unsigned x, unsigned y, unsigned width, unsigned height) {
+    if (x >= f->width || y >= f->height || width > f->width-x || height > f->height-y) return;
+    Rect r = {x, y, x+width, y+height};
+    if (!clip_rect(f, &r)) return;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    for (unsigned j = r.y0; j < r.y1; ++j) {
+        volatile uint32_t *line = video + (uint64_t)j * f->stride;
+        const unsigned char *s = rgba + 4u * ((j-y)*width + (r.x0-x));
+        for (unsigned i = r.x0; i < r.x1; ++i, s += 4) {
+            const unsigned alpha = s[3];
+            if (!alpha) continue;
+            const uint32_t front = pixel(f, (uint32_t)s[0]<<16 | (uint32_t)s[1]<<8 | s[2]);
+            if (alpha == 255) { line[i] = front; continue; }
+            uint32_t mixed = 0, back = line[i];
+            for (unsigned shift = 0; shift < 24; shift += 8) {
+                const unsigned a = (back >> shift) & 255u, b = (front >> shift) & 255u;
+                mixed |= ((a*(255u-alpha) + b*alpha + 127u)/255u) << shift;
+            }
+            line[i] = mixed;
         }
-        if (col != WALLPAPER_WIDTH) return false;
     }
-    return true;
 }
 
 static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
@@ -279,12 +284,12 @@ static unsigned desk_number(const DoorFrame *f, unsigned x, unsigned y,
 bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional_pages) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
-    if (!desktop_wallpaper(f)) fill(f, (Rect){0, 0, f->width, f->height}, 0x080e2c);
+    desktop_wallpaper(f);
 
     const uint32_t light = 0xf3efff, muted = 0xa9badb, lilac = 0x79dcff;
     round_box(f, x, y, 768, 56, 18, 0x111e37);
     round_box(f, x + 11, y + 7, 124, 42, 11, 0x20365a);
-    brand_raster(f, &brand_icon, x + 15, y + 12, 32, 32);
+    draw_rgba(f, door_art_icon32, x + 15, y + 12, 32, 32);
     desk_text(f, x + 58, y + 21, &label_brand, light);
     for (unsigned i=0;i<5;++i) {
         fill(f,(Rect){x+112+i,y+25+i,x+114+i,y+27+i},lilac);
@@ -304,7 +309,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
     if (!page) {
         round_box(f, x + 524, y + 110, 200, 246, 28, 0x111c3d);
         round_box(f, x + 540, y + 126, 168, 214, 24, 0x152448);
-        brand_raster(f, &brand_hero, x + 548, y + 156, 152, 151);
+        draw_rgba(f, door_art_hero, x + 548, y + 156, 152, 151);
         desk_text(f, x + 213, y + 126, &label_eyebrow, lilac);
         desk_text(f, x + 209, y + 164, &label_title, light);
         desk_text(f, x + 213, y + 235, &label_tagline, light);
@@ -423,7 +428,7 @@ void door_frame_start_menu(const DoorFrame *f, unsigned selected) {
     const unsigned x = (f->width-768)/2+11, y = (f->height-472)/2+61;
     round_box(f,x,y,238,175,13,0x244878);
     round_box(f,x+1,y+1,236,173,12,0x111e37);
-    brand_raster(f,&brand_icon,x+12,y+8,25,25);
+    draw_rgba(f,door_art_icon25,x+12,y+8,25,25);
     desk_text(f,x+49,y+14,&label_workspace,0xf3efff);
     static const DeskLabel *const labels[] = {&label_system,&label_terminal,&label_calculator};
     for (unsigned n=0;n<3;++n) {

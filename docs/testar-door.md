@@ -6,7 +6,7 @@ Sistema operacional experimental com kernel próprio, sem kernel Linux. A primei
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3
+sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3 python3-pil
 bash scripts/build.sh
 bash scripts/smoke.sh
 ```
@@ -42,7 +42,7 @@ A imagem padrão desenha a marca Nexus Flow depois que o Door assume o framebuff
 
 ## Testar o desktop nativo
 
-Execute na raiz do repositório, no mesmo ambiente de compilação. Instale também `python3-pil` para a verificação de pixels.
+Execute na raiz do repositório, no mesmo ambiente de compilação. O Pillow só é usado no build e na verificação de pixels, não dentro do Door.
 
 ```sh
 DOOR_CASE=vm_desktop bash scripts/build.sh
@@ -53,12 +53,9 @@ Para testar sem compilar, abra uma [execução aprovada no GitHub Actions](https
 
 O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão. A tela **Sistema** mostra a resolução efetiva do framebuffer e a RAM convencional declarada no mapa UEFI de boot, que não é a RAM livre no momento.
 
-O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) na proporção original com recorte central. A prévia usa uma cópia de 640 × 360 com cores indexadas para renderizar sem leitor JPEG no kernel. Para regenerar somente essa cópia após uma alteração aprovada na fonte:
+O [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) é incorporado em 1920×1080, com cores de 24 bits e recorte central. O boot usa a composição original 1280×720. O logo da interface vem do PNG transparente aprovado, sem redesenho. As imagens são preparadas no build; o kernel não precisa interpretar JPEG, PNG ou SVG.
 
-```sh
-/usr/bin/python3 scripts/make_desktop_wallpaper.py \
-  assets/branding/wallpapers/nexus-flow-fhd.jpg src/desktop_wallpaper.h
-```
+**VirtualBox:** selecione Mouse PS/2 nas configurações da VM. O Door prepara diretamente o teclado e o mouse PS/2; ainda não há suporte a Tablet USB. O boot já foi observado em VirtualBox, mas a interação deste build precisa ser confirmada também nessa VM.
 
 - **Super** (tecla Windows), **F1** ou o símbolo Nexus Flow abrem o menu Iniciar, mesmo com um aplicativo em foco. **M** também abre no desktop sem janela em foco. Use ↑/↓ ou Tab/Shift+Tab para navegar, Enter para abrir e Esc para fechar o menu.
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
