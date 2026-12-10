@@ -85,6 +85,9 @@ GetCurrentDirectoryW:
     .globl GetModuleFileNameW
 GetModuleFileNameW:
     ud2
+    .globl GetFileAttributesW
+GetFileAttributesW:
+    ud2
 #else
     .globl win_probe
 win_probe:

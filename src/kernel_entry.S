@@ -356,6 +356,8 @@ door_user_syscall_entry:
 #ifdef DOOR_VM_USER_FILE
     cmpb $1, door_app_output_active(%rip)
     jne .Ldoor_no_syscall
+    cmpq $DOOR_SYSCALL_PE_FILE_ATTR, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -376,6 +378,30 @@ door_user_syscall_entry:
     movq %rdi, %rax
     iretq
 #ifdef DOOR_VM_USER_FILE
+.Ldoor_pe_file_attr:
+    /* INT uses the 16-byte aligned RSP0; its five saved qwords leave RSP at
+       8 mod 16. Preserve caller-visible state around the Win64 C ABI. */
+    pushq %rcx
+    pushq %rdx
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    subq $40, %rsp
+    fxsave64 door_stat_user_fx(%rip)
+    fxrstor64 door_kernel_fx(%rip)
+    cld
+    callq door_win_stat_dispatch
+    fxrstor64 door_stat_user_fx(%rip)
+    addq $40, %rsp
+    popq %r11
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdx
+    popq %rcx
+    iretq
+
 .Ldoor_output_byte:
     /* Only printable ASCII or LF; the argument is never a pointer. */
     cmpq $10, %rdi
@@ -1611,6 +1637,38 @@ door_win_module_path_w:
 .Lwin_path_badparam:
     door_last_error DOOR_WIN_ERROR_PARAM
     xorl %eax, %eax
+    ret
+    .globl door_win_file_attr_w
+door_win_file_attr_w:
+    testq %rcx, %rcx
+    jz .Lwin_attr_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    xorl %edx, %edx
+.Lwin_attr_copy:
+    movzwl (%rcx,%rdx,2), %eax
+    movw %ax, (%r10,%rdx,2)
+    testw %ax, %ax
+    jz .Lwin_attr_query
+    incl %edx
+    cmpl $DOOR_WIN_FILE_PATH_UNITS, %edx
+    jb .Lwin_attr_copy
+    door_last_error DOOR_WIN_ERROR_FILENAME_RANGE
+    movl $-1, %eax
+    ret
+.Lwin_attr_query:
+    movl $DOOR_SYSCALL_PE_FILE_ATTR, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    jns .Lwin_attr_result
+    andl $0x7fffffff, %eax
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl %eax, (%r11)
+    movl $-1, %eax
+.Lwin_attr_result:
+    ret
+.Lwin_attr_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    movl $-1, %eax
     ret
 door_win_exit_blob_end:
 #endif

@@ -241,7 +241,7 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         return;
     }
     DoorAppOutput output;
-    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, pe_format ? wide : NULL, units, &output)) {
+    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, pe_format ? wide : NULL, units, &fs, &output)) {
     case DOOR_PROBE_OK:
         for (size_t i = 0; i < output.count; ++i) {
             if (output.text[i] == '\n') write("\r\n");

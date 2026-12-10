@@ -11,6 +11,7 @@ __declspec(dllimport) const unsigned short *GetEnvironmentStringsW(void);
 __declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
 __declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
 __declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
+__declspec(dllimport) uint32 GetFileAttributesW(const unsigned short *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
@@ -153,6 +154,31 @@ static void check_paths(const unsigned short *command, unsigned exe_units) {
         ExitProcess(62);
 }
 
+static void check_file_attributes(void) {
+    SetLastError(734);
+    if (GetFileAttributesW(L"D:\\") != 0x10 ||
+        GetFileAttributesW(L"\\PASTA/INTERNA") != 0x10 ||
+        GetFileAttributesW(L"d:/grande.txt") != 0x21 ||
+        GetFileAttributesW(L"PASTA\\INTERNA\\NESTED.TXT") != 0x20 ||
+        GetLastError() != 734) ExitProcess(63);
+    if (GetFileAttributesW(L"AUSENTE.TXT") != ~0ul || GetLastError() != 2 ||
+        GetFileAttributesW(L"D:\\LEIA.TXT\\NO.TXT") != ~0ul || GetLastError() != 3 ||
+        GetFileAttributesW(L"C:\\GRANDE.TXT") != ~0ul || GetLastError() != 15 ||
+        GetFileAttributesW(L"\\\\" L"somewhere\\SHARE") != ~0ul || GetLastError() != 123 ||
+        GetFileAttributesW(L"PASTA\\..\\GRANDE.TXT") != ~0ul || GetLastError() != 123)
+        ExitProcess(64);
+    unsigned short too_long[65];
+    for (unsigned i = 0; i < 64; ++i) too_long[i] = 'A';
+    too_long[64] = 0;
+    if (GetFileAttributesW(too_long) != ~0ul || GetLastError() != 206 ||
+        GetFileAttributesW(0) != ~0ul || GetLastError() != 87) ExitProcess(65);
+    /* The first nine requests consume budget; the remaining lookups use the
+       mounted root without I/O. Repeated launches each get their own budget. */
+    for (unsigned i = 0; i < 23; ++i)
+        if (GetFileAttributesW(L"D:/") != 0x10) ExitProcess(66);
+    if (GetFileAttributesW(L"D:/") != ~0ul || GetLastError() != 170) ExitProcess(67);
+}
+
 static void check_utf8(void) {
     static const char text[] = "A\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80";
     static const char invalid[] = "\xe2\x82" "A";
@@ -274,6 +300,7 @@ void win_print(void) {
     if (pos == 32 || pos < 4 || line[pos - 4] != '.' ||
         line[pos - 3] != 'E' || line[pos - 2] != 'X' || line[pos - 1] != 'E') ExitProcess(13);
     check_paths(line, pos);
+    check_file_attributes();
     unsigned status = 74;
     if (line[pos]) {
         static const char expected[] = "  :memory: \"SELECT 1;\"";
