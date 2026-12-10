@@ -348,6 +348,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
     app_icon(f,x+309,y+438,1);
     app_icon(f,x+475,y+438,2);
     app_icon(f,x+662,y+438,3);
+    door_frame_desktop_arrange(f,false);
     door_frame_desktop_reveal(f,false);
     __asm__ volatile("sfence" ::: "memory");
     return true;

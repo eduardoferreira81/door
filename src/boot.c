@@ -167,7 +167,7 @@ static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
-    door_frame_desktop_arrange(draw, desktop_can_arrange());
+    if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
     if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
     if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
