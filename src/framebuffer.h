@@ -18,6 +18,7 @@ bool door_frame_desktop(const DoorFrame *, unsigned page);
 void door_frame_terminal_open(const DoorFrame *);
 void door_frame_terminal_close(void);
 bool door_frame_terminal_close_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_desktop_focus(const DoorFrame *, unsigned control);
 int door_frame_desktop_hit(const DoorFrame *, unsigned x, unsigned y);
 void door_frame_pointer_hide(const DoorFrame *);
 void door_frame_pointer_show(const DoorFrame *, unsigned x, unsigned y);

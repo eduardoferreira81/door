@@ -112,6 +112,7 @@ jobs:
             out/vm_desktop/door-system.png
             out/vm_desktop/door-pointer.png
             out/vm_desktop/door-console.png
+            out/vm_desktop/door-focus.png
           if-no-files-found: error
           retention-days: 30
       - name: Load an external program in QEMU

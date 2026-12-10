@@ -75,6 +75,7 @@ static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
 static bool desktop_active, terminal_open;
 static unsigned desktop_page, pointer_x, pointer_y;
+static int desktop_focus = -1;
 static bool pointer_ready, pointer_left;
 #endif
 #endif
@@ -126,6 +127,22 @@ static unsigned pointer_clamp(int pos, unsigned dimension) {
     return (unsigned)pos < dimension ? (unsigned)pos : dimension - 1;
 }
 
+static void desktop_refresh(void) {
+    door_frame_pointer_hide(&boot_frame);
+    door_frame_desktop(&boot_frame, desktop_page);
+    if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
+    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+}
+
+static void desktop_cycle_focus(bool backwards) {
+    if (desktop_focus < 0) desktop_focus = backwards ? 2 : 0;
+    else desktop_focus = (desktop_focus + (backwards ? 2 : 1)) % 3;
+    desktop_refresh();
+    serial_write(desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
+                 desktop_focus == 1 ? "DOOR_DESKTOP_FOCUS_SYSTEM\r\n" :
+                                      "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
+}
+
 static void desktop_action(int action) {
     if (action == 2) {
         door_frame_pointer_hide(&boot_frame);
@@ -134,21 +151,16 @@ static void desktop_action(int action) {
         if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
         serial_write("DOOR_DESKTOP_TERMINAL\r\n");
     } else if (action >= 0 && (unsigned)action != desktop_page) {
-        door_frame_pointer_hide(&boot_frame);
-        if (door_frame_desktop(&boot_frame, (unsigned)action)) {
-            desktop_page = (unsigned)action;
-            if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
-            serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
-        }
+        desktop_page = (unsigned)action;
+        desktop_refresh();
+        serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
     }
 }
 
 static int desktop_close_terminal(void) {
-    door_frame_pointer_hide(&boot_frame);
     door_frame_terminal_close();
     terminal_open = false;
-    door_frame_desktop(&boot_frame, desktop_page);
-    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    desktop_refresh();
     serial_write("DOOR_DESKTOP_TERMINAL_CLOSED\r\n");
     return DOOR_CONSOLE_CANCEL_LINE;
 }
@@ -176,12 +188,15 @@ static int console_read(void) {
     }
     if (desktop_active && terminal_open && key == 27) return desktop_close_terminal();
     if (desktop_active && !terminal_open && key >= 0) {
-        if (key == 't' || key == 'T') desktop_action(2);
+        if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
+        else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
+        else if (key == 't' || key == 'T') desktop_action(2);
         else if (key == 's' || key == 'S') desktop_action(1);
         else if (key == 'i' || key == 'I') desktop_action(0);
         return -1;
     }
 #endif
+    if (key == DOOR_KEY_BACKTAB) return -1; /* Not text input for the shell. */
     if (key >= 0 && boot_frame_visible) door_frame_console_start(&boot_frame);
     return key;
 #else

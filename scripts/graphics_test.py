@@ -104,6 +104,29 @@ def send_key(channel, key):
     ]})
 
 
+def check_focus(channel, serial, transcript, path):
+    for marker in (b"OVERVIEW", b"SYSTEM", b"TERMINAL", b"OVERVIEW"):
+        send_key(channel, "tab")
+        await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
+    execute(channel, "input-send-event", {"events": [
+        {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+        for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
+    ]})
+    await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_TERMINAL\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        x, y = (frame.width-768)//2, (frame.height-472)//2
+        assert frame.getpixel((x+420, y+430)) == (0xd6, 0xc5, 0xff)
+        assert frame.getpixel((x+70, y+113)) == (0x24, 0x23, 0x3a)
+        assert frame.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
+    print("Door desktop focus: Tab, Shift+Tab, Enter, and restored focus verified in QEMU.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -272,6 +295,7 @@ def main():
                                 click_at(channel, mouse, close)
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
                                 print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
+                                check_focus(channel, serial, transcript, out / "door-focus.png")
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:

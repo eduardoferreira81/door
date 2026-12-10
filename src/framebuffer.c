@@ -240,6 +240,24 @@ void door_frame_pointer_show(const DoorFrame *f, unsigned x, unsigned y) {
     __asm__ volatile("sfence" ::: "memory");
 }
 
+/* Keyboard focus is distinct from the currently displayed page. */
+void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
+    if (control > 2) return;
+    const unsigned x = (f->width - 768) / 2;
+    const unsigned y = (f->height - 472) / 2;
+    const unsigned left = x + (control == 2 ? 352 : 8);
+    const unsigned top = y + (control == 2 ? 430 : control == 1 ? 156 : 113);
+    const unsigned width = control == 2 ? 161 : 148;
+    const unsigned height = control == 2 ? 37 : 42;
+    const unsigned right = left + width, bottom = top + height;
+    const uint32_t ring = 0xd6c5ff;
+    fill(f, (Rect){left+3,top,right-3,top+2}, ring);
+    fill(f, (Rect){left+3,bottom-2,right-3,bottom}, ring);
+    fill(f, (Rect){left,top+3,left+2,bottom-3}, ring);
+    fill(f, (Rect){right-2,top+3,right,bottom-3}, ring);
+    __asm__ volatile("sfence" ::: "memory");
+}
+
 int door_frame_desktop_hit(const DoorFrame *f, unsigned x, unsigned y) {
     const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
     if (x < left || y < top) return -1;
