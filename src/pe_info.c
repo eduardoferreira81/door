@@ -337,7 +337,8 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         }
         if (i == DOOR_WIN_API_COUNT || symbol < ro->rva ||
             symbol - ro->rva >= ro->size) return false;
-        unsigned char hint[2 + sizeof "GetCurrentProcessId"];
+        /* Same name capacity as the diagnostic reader; exact allowlist still applies. */
+        unsigned char hint[2 + sizeof ((DoorPeImported *)0)->name];
         const uint32_t left = ro->size - (symbol - ro->rva);
         const uint32_t available = left < sizeof hint ? left : sizeof hint;
         if (!lab_ro_read(ro, symbol, hint, available)) return false;
