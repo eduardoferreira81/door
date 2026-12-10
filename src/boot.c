@@ -76,7 +76,8 @@ static DoorFrame boot_frame;
 #ifdef DOOR_VM_KEYBOARD
 static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
-static bool desktop_active, terminal_open, calc_open;
+static bool desktop_active, terminal_open, calc_open, start_open;
+static unsigned start_selected;
 static DoorCalculator calculator;
 static DoorWindow window;
 static bool dragging, drag_moved;
@@ -144,6 +145,7 @@ static void desktop_refresh(void) {
     door_frame_pointer_hide(&boot_frame);
     door_frame_desktop(&boot_frame, desktop_page);
     if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
+    if (start_open) door_frame_start_menu(&boot_frame, start_selected);
     if (terminal_open) door_frame_terminal_repaint(&boot_frame, &window);
     if (calc_open) {
         door_frame_calc_paint(&boot_frame, &window);
@@ -183,7 +185,19 @@ static void desktop_calc_key(int key) {
     }
 }
 
+static void desktop_toggle_start(void) {
+    start_open = !start_open;
+    if (start_open) start_selected = 0;
+    desktop_refresh();
+    serial_write(start_open ? "DOOR_START_OPEN\r\n" : "DOOR_START_CLOSED\r\n");
+}
+
 static void desktop_action(int action) {
+    if (action == 4) { desktop_toggle_start(); return; }
+    if (start_open && action >= 0) {
+        start_open = false;
+        desktop_refresh();
+    }
     if (action == 3) {
         door_frame_pointer_hide(&boot_frame);
         calc_open = true;
@@ -250,7 +264,11 @@ static int console_read(void) {
             } else if (click && calc_open) {
                 desktop_calc_key(door_frame_calc_hit(&window, x, y));
             } else if (click && !terminal_open) {
-                desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+                if (start_open) {
+                    const int item = door_frame_start_hit(&boot_frame, x, y);
+                    if (item >= 0) desktop_action(item);
+                    else desktop_toggle_start();
+                } else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
             }
         }
     }
@@ -260,6 +278,17 @@ static int console_read(void) {
     }
     if (desktop_active && terminal_open && key == 27) return desktop_close_terminal();
     if (desktop_active && !terminal_open && key >= 0) {
+        if (key == 'm' || key == 'M') { desktop_toggle_start(); return -1; }
+        if (start_open) {
+            if (key == 27) desktop_toggle_start();
+            else if (key == '\r') desktop_action(1 + (int)start_selected);
+            else if (key == '\t' || key == DOOR_KEY_BACKTAB) {
+                start_selected = (start_selected + (key == DOOR_KEY_BACKTAB ? 2 : 1)) % 3;
+                desktop_refresh();
+                serial_write("DOOR_START_FOCUS\r\n");
+            }
+            return -1;
+        }
         if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
         else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
         else if (key == 'c' || key == 'C') desktop_action(3);
@@ -504,13 +533,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         const uint64_t coverage = boot_frame.base - first + span;
         const unsigned pages = (unsigned)((coverage + DOOR_PAGE_SIZE - 1) / DOOR_PAGE_SIZE);
         if (door_writable_identity_range(first, pages)) {
-#ifdef DOOR_VM_DESKTOP
-            desktop_active = door_frame_desktop(&boot_frame, 0);
-            if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
-            else door_frame_draw(&boot_frame);
-#else
             door_frame_draw(&boot_frame);
-#endif
 #ifdef DOOR_VM_KEYBOARD
             boot_frame_visible = true;
 #endif
@@ -532,6 +555,8 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
     else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
 #ifdef DOOR_VM_DESKTOP
+    if (boot_frame_visible) desktop_active = door_frame_desktop(&boot_frame, 0);
+    if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
     if (desktop_active && door_mouse_vm_init()) {
         pointer_ready = true;
         pointer_x = boot_frame.width / 2;

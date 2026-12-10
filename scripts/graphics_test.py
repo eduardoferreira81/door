@@ -52,33 +52,19 @@ def check_pixels(path):
         image = capture.convert("RGB")
         w, h = image.size
         assert 320 <= w <= 4096 and 240 <= h <= 2160
-        u = min(h // 32, w // 20)
-        cx, cy = w // 2, h // 2
-        probes = [
-            ((0, 0), (0x42, 0xe2, 0xc3)),
-            ((0, h - 1), (0x10, 0x1b, 0x2d)),
-            ((cx - 5*u, cy), (0x42, 0xe2, 0xc3)),
-            ((cx + 4*u - 1, cy), (0x10, 0x1b, 0x2d)),
-            ((cx, cy), (0x28, 0x61, 0x8a)),
-            ((cx + u, cy + u), (0xf4, 0xcb, 0x62)),
-            ((cx, cy + 7*u), (0x42, 0xe2, 0xc3)),
-        ]
-        title_scale, status_scale = u // 4, u // 6
-        title_x = (w - 23 * title_scale) // 2
-        status_x = (w - 71 * status_scale) // 2
-        title_y, status_y = cy + 9*u, cy + 12*u
-        # Verify lit and blank pixels in the actual glyphs, not only the background.
-        probes.extend([
-            ((title_x, title_y), (0xe7, 0xf6, 0xff)),
-            ((title_x + 4 * title_scale, title_y), (0x10, 0x1b, 0x2d)),
-            ((title_x + 4 * title_scale, title_y + title_scale), (0xe7, 0xf6, 0xff)),
-            ((status_x + 4 * status_scale, status_y), (0x89, 0xab, 0xc7)),
-            ((status_x + status_scale, status_y), (0x10, 0x1b, 0x2d)),
-        ])
-        for point, color in probes:
-            actual = image.getpixel(point)
-            assert actual == color, (point, actual, color)
-        print(f"Door kernel frame validated: {w}x{h}, {len(probes)} pixel probes.")
+        width = w if w*9//16 <= h else h*16//9
+        height = min(h, w*9//16)
+        left, top = (w-width)//2, (h-height)//2
+        source = ROOT / "assets" / "branding" / "boot" / "nexus-flow-preview.png"
+        with Image.open(source) as preview:
+            expected = preview.convert("RGB").resize((512, 288), Image.Resampling.LANCZOS)
+        # Probe the official mark, its opening, the navy background, and the status bar.
+        for x, y in ((8,8), (244,91), (234,119), (256,116), (277,123),
+                     (214,207), (236,207), (267,207), (304,207), (456,140)):
+            point = (left + (2*x+1)*width//1024, top + (2*y+1)*height//576)
+            p, q = image.getpixel(point), expected.getpixel((x,y))
+            assert max(abs(a-b) for a,b in zip(p,q)) < 49, (point, p, q)
+        print(f"Door Nexus Flow boot: reference colors and silhouette validated at {w}x{h}.")
 
 
 def check_keyboard(channel, serial, transcript):
@@ -122,9 +108,9 @@ def check_focus(channel, serial, transcript, path):
     with Image.open(path) as capture:
         frame = capture.convert("RGB")
         x, y = (frame.width-768)//2, (frame.height-472)//2
-        assert frame.getpixel((x+420, y+430)) == (0xd6, 0xc5, 0xff)
-        assert frame.getpixel((x+70, y+113)) == (0x24, 0x23, 0x3a)
-        assert frame.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
+        assert frame.getpixel((x+420, y+430)) == (0x00, 0xc8, 0xff)
+        assert frame.getpixel((x+70, y+113)) == (0x11, 0x1e, 0x37)
+        assert frame.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
     print("Door desktop focus: Tab, Shift+Tab, Enter, and restored focus verified in QEMU.")
 
 
@@ -147,8 +133,8 @@ def check_calc(channel, serial, transcript, path, mouse, w, h):
     execute(channel, "screendump", {"filename": str(path), "format": "png"})
     with Image.open(path) as capture:
         frame = capture.convert("RGB")
-        assert frame.getpixel((x+190, y)) == (0xb8, 0x9f, 0xf9)
-        assert frame.getpixel((x+16+2*89+8, y+128+3*58+8)) == (0xc1, 0xac, 0xff)
+        assert frame.getpixel((x+190, y)) == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((x+16+2*89+8, y+128+3*58+8)) == (0x79, 0xdc, 0xff)
         # Result glyphs are inside the app display, with anti-aliased edges.
         result = frame.crop((x+303, y+63, x+352, y+104)).convert("RGB")
         palette = set(result.getdata())
@@ -194,7 +180,7 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     after = capture(out / "door-terminal-moved.png")
     box = tx+12, ty+50, tx+596, ty+304
     dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
-    assert after.getpixel((tx+dx+304, ty+dy)) == (0xb8, 0x9f, 0xf9)
+    assert after.getpixel((tx+dx+304, ty+dy)) == (0x4d, 0x86, 0xff)
     assert before.crop(box).tobytes() == after.crop(dest).tobytes()
     for key in "nfo":
         send_key(channel, key)
@@ -205,7 +191,7 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     drag_at(channel, mouse2, mouse2, (0, 0))
     await_serial(serial, transcript, moved, 5)
     clamped = capture(directory / "clamped.png")
-    assert clamped.getpixel((8+304, 8)) == (0xb8, 0x9f, 0xf9)
+    assert clamped.getpixel((8+304, 8)) == (0x4d, 0x86, 0xff)
     mouse = 8+580, 8+24
     click_at(channel, (0, 0), mouse)
     await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
@@ -228,10 +214,36 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     send_key(channel, "ret")
     await_serial(serial, transcript, display+b"12\r\n", 5)
     calc = capture(out / "door-calculator-moved.png")
-    assert calc.getpixel((cx+dx+190, cy+dy)) == (0xb8, 0x9f, 0xf9)
+    assert calc.getpixel((cx+dx+190, cy+dy)) == (0x4d, 0x86, 0xff)
     click_at(channel, five, (cx+dx+350, cy+dy+24))
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
     print("Door draggable windows: placement, screen bounds, retained terminal input and calculator state verified in QEMU.")
+    return cx+dx+350, cy+dy+24
+
+
+def check_start(channel, serial, transcript, out, mouse, w, h):
+    x, y = (w-768)//2, (h-472)//2
+    top = x+32, y+28
+    click_at(channel, mouse, top)
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    send_key(channel, "tab")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    path = out / "door-start-menu.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        assert frame.getpixel((x+200, y+61+41+40+12)) == (0x24, 0x48, 0x78)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    send_key(channel, "m")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    click_at(channel, top, (x+60, y+61+41+80+15))
+    await_serial(serial, transcript, b"DOOR_CALC_DISPLAY 0\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door Nexus Flow Start menu: keyboard and pointer launched the native apps in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -253,11 +265,11 @@ def check_terminal_pixels(path, desktop=False):
         if desktop:
             x, y = (image.width - 608)//2, (image.height - 316)//2
             left, top = x + 20, y + 58
-            assert image.getpixel((x + 304, y)) == (0xb8, 0x9f, 0xf9)
-            assert image.getpixel((x + 574, y + 12)) == (0x4a, 0x39, 0x64)
+            assert image.getpixel((x + 304, y)) == (0x4d, 0x86, 0xff)
+            assert image.getpixel((x + 574, y + 12)) == (0x23, 0x48, 0x79)
             # System sidebar remains visible behind the terminal.
             sx, sy = (image.width - 768)//2, (image.height - 472)//2
-            assert image.getpixel((sx + 17, sy + 183)) == (0x51, 0x40, 0x73)
+            assert image.getpixel((sx + 17, sy + 183)) == (0x24, 0x48, 0x78)
             checks = checks[:4]
         for row, col, gx, gy, color in checks:
             point = left + (6*col + gx)*scale, top + (8*row + gy)*scale
@@ -317,14 +329,17 @@ def check_desktop_pixels(home, system, restored):
         assert a.tobytes() == c.tobytes()
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
         assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
-        assert a.getpixel((x+17, y+140)) == (0x51, 0x40, 0x73)
-        assert b.getpixel((x+17, y+140)) == (0x24, 0x23, 0x3a)
-        assert b.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
-        assert a.getpixel((x+654, y+246)) == (0xe6, 0xd8, 0xff)
-        assert b.getpixel((x+700, y+217)) == (0x3e, 0x34, 0x58)
+        assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
+        assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
+        assert b.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
+        mark = set(a.crop((x+548, y+156, x+700, y+307)).getdata())
+        assert any(g > 160 and bl > 200 and r < 65 for r, g, bl in mark)
+        assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
+        assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
+        assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
         # Edge coverage is blended, not limited to solid/blank glyph blocks.
         title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
-        assert (0xf3, 0xef, 0xff) in title and (0x30, 0x27, 0x45) in title
+        assert (0xf3, 0xef, 0xff) in title and (0x17, 0x28, 0x4a) in title
         assert len(title) >= 12, title
         print("Door desktop: antialiased typography, overview, system, return, and terminal validated in QEMU.")
 
@@ -419,7 +434,8 @@ def main():
                                 print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
                                 check_focus(channel, serial, transcript, out / "door-focus.png")
                                 check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
-                                check_window_drag(channel, serial, transcript, directory, out, w, h)
+                                cursor = check_window_drag(channel, serial, transcript, directory, out, w, h)
+                                check_start(channel, serial, transcript, out, cursor, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:
