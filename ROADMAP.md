@@ -2,6 +2,8 @@
 
 **Decisão:** sistema próprio com kernel x86-64, sem kernel Linux. O sistema de compilação e o runner podem usar Linux; o código que inicializa na ISO não depende dele.
 
+[Guia de compilação e testes em QEMU](docs/testar-door.md)
+
 | Marco | Entrega | Critério de aceite |
 | --- | --- | --- |
 | M0 | ISO live mínima e boot automatizado | QEMU/OVMF chega a código do Door após `ExitBootServices`. CI registra tempo, SHA-256 e log. |

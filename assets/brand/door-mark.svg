@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-labelledby="title desc">
+  <title id="title">Door</title>
+  <desc id="desc">Uma porta lilás entreaberta sobre um fundo escuro.</desc>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#302644"/>
+      <stop offset="1" stop-color="#11101d"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ede3ff"/>
+      <stop offset="1" stop-color="#9c78f3"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="186" height="186" rx="43" fill="url(#ink)" stroke="#52436d" stroke-width="2"/>
+  <path d="M57 140V51a9 9 0 0 1 9-9h63a9 9 0 0 1 9 9v89" fill="none" stroke="#d5c0ff" stroke-width="6" stroke-linecap="round"/>
+  <path d="M49 142h96" stroke="#766398" stroke-width="4" stroke-linecap="round"/>
+  <path d="M64 54 109 38a4 4 0 0 1 5 4v108a4 4 0 0 1-5 4l-45-14z" fill="url(#leaf)"/>
+  <circle cx="102" cy="98" r="4" fill="#281945"/>
+</svg>

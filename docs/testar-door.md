@@ -1,0 +1,72 @@
+# Testar o Door no QEMU
+
+Sistema operacional experimental com kernel próprio, sem kernel Linux. A primeira entrega é uma ISO de teste que inicia via UEFI e executa código do Door depois que o firmware encerra os serviços de boot.
+
+## Testar em Ubuntu 24.04 (máquina de compilação)
+
+```sh
+sudo apt-get update
+sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3
+bash scripts/build.sh
+bash scripts/smoke.sh
+```
+
+A ISO fica em `out/door.iso`. O teste usa QEMU sem rede nem disco persistente, com firmware OVMF. Sucesso exige o marcador `DOOR_KERNEL_READY after ExitBootServices` na serial. O teste confirma que o kernel trocou para a própria pilha de 32 KiB e também exige que o alocador inicial de 16 páginas passe por alocação, reutilização e esgotamento. Ele opera só na região reservada pelo carregador; ainda não gerencia toda a RAM. A tabela inicial de exceções do Door trata dois breakpoints da CPU e retorna ao kernel; o temporizador local do APIC precisa entregar pelo menos três interrupções periódicas, reconhecidas pelo kernel. O teste usa xAPIC no QEMU e não calibra o relógio nem valida hardware real. Esta imagem não serve como instalador.
+
+O kernel registra quantas páginas convencionais o firmware descreveu. A CI compara essa contagem com 256 e 768 MiB de RAM na VM. Além da reserva inicial de 16 páginas, o alocador testa uma região de 64 páginas de RAM convencional abaixo de 4 GiB. O kernel verifica se a região não se sobrepõe a outro descritor e se todas as páginas têm mapeamento de escrita por identidade antes de acessá-las.
+
+O Door copia as estruturas de paginação do OVMF para uma reserva própria de 2.048 páginas e ativa a nova raiz. As traduções de boot e seus atributos são preservados, mas nenhuma tabela do firmware permanece ativa. O teste valida leitura e escrita pela primeira página virtual de 4 KiB. A CI também executa um programa mínimo em ring 3 com raiz de paginação separada, código somente leitura/executável, pilha não executável e páginas do kernel restritas. O programa verifica que entra com registradores gerais zerados e estado x87/SSE inicializado. O kernel restaura seu próprio estado ao retornar. Este teste ainda não oferece carregamento de programas externos nem suporte a estado vetorial estendido.
+
+A ABI experimental usa `int 0x44`: `RAX=0` consulta a versão, `RAX=1` devolve o valor de 64 bits de `RDI`, e outros números retornam `-38` em `RAX`. A CI verifica os três casos, com retorno ao mesmo programa. A chamada não aceita ponteiros e só fica habilitada durante o teste.
+
+O escalonador cooperativo de teste alterna duas tarefas com espaços de endereçamento separados. As tarefas cedem a vez um número diferente de vezes e confirmam a preservação de registradores gerais, flags, SSE e pilha. Outro cenário derruba uma tarefa agendada com uma instrução inválida e verifica que a outra termina normalmente. O temporizador APIC também interrompe duas tarefas que não cedem a vez. O teste confirma que o Door retoma cada tarefa no ponto em que parou. A mesma fila alterna uma tarefa interrompida pelo temporizador e outra que cede a vez. Em imagens de teste separadas, a CPU precisa negar leitura de uma página reservada ao kernel e execução da pilha de usuário. O kernel encerra apenas a tarefa que sofreu falha de página, instrução inválida ou divisão por zero, libera seus quadros e executa outro programa em ring 3. Essas falhas no próprio kernel continuam fatais.
+
+A CI também inicia três imagens exclusivas de teste para verificar exceções reais da CPU (#UD, #NP e #PF). O teste #PF exige que a página seguinte à do novo mapeamento continue inacessível e confirma o endereço em CR2. O Door registra o vetor, o código de erro e o endereço da instrução pela serial, depois interrompe a execução. A ISO normal não provoca essas falhas. O Door carrega GDT e TSS próprias. A pilha de emergência de 16 KiB está configurada para falha dupla; a CI confirma a troca de pilha com uma interrupção de teste, sem provocar uma falha dupla.
+
+## Imagem USB para teste em VM
+
+No mesmo ambiente de compilação, instale também o pacote `gdisk` e rode:
+
+```sh
+bash scripts/build.sh
+bash scripts/build_usb.sh
+DOOR_BOOT_MEDIA=usb DOOR_SMOKE_LOGDIR=out/usb bash scripts/smoke.sh
+sha256sum -c out/door-usb.img.sha256
+```
+
+O arquivo `out/door-usb.img` usa GPT e uma partição EFI FAT32 com o executável de boot removível x86-64. A CI usa esse mesmo arquivo como único dispositivo de boot USB, em modo somente leitura, e confere seu hash depois. O teste não usa pendrive, disco interno nem firmware com Secure Boot ativo. A imagem ainda não foi validada no Dell e não é instalador.
+
+## Primeira tela do perfil padrão
+
+![Primeira tela real do Door, capturada no QEMU](door-first-frame.png)
+
+Depois do boot, o kernel pode desenhar uma porta no framebuffer linear exposto pelo firmware UEFI. O console pela serial continua funcionando mesmo sem framebuffer compatível. A CI captura o PNG diretamente do QEMU e valida as cores do símbolo e dos caracteres antes de publicá-lo na seção de artefatos da execução. [Execução que gerou a captura acima](https://github.com/eduardoferreira81/door/actions/runs/48089690274). A versão atual também desenha `DOOR` e `KERNEL ATIVO` na tela, usando caracteres do próprio kernel. Ainda é uma tela estática, sem interface interativa ou validação em hardware real.
+
+## Testar o desktop nativo
+
+Execute na raiz do repositório, no mesmo ambiente de compilação. Instale também `python3-pil` para a verificação de pixels.
+
+```sh
+DOOR_CASE=vm_desktop bash scripts/build.sh
+/usr/bin/python3 scripts/graphics_test.py --desktop
+```
+
+O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão.
+
+## Abrir o console do Door
+
+Depois de compilar a ISO no ambiente de build, execute `bash scripts/run.sh`. No prompt `door>`, use `help`, `info` ou `mem`. Com `ls` e `cat README.txt`, você acessa os arquivos incorporados à ISO e mantidos em memória. O arquivo de boot é somente leitura. Em QEMU, `sector <N>` lê um setor de 512 bytes de um disco virtio legado que anuncie somente leitura e mostra seus primeiros 16 bytes. A CI usa um disco sintético descartável. Não há driver de disco físico nem suporte a gravar setores. O comando `pci` lista os dispositivos PCI encontrados pelo kernel e não modifica configurações. Para fechar o QEMU com esse comando, pressione Ctrl+C no terminal. A VM não tem rede nem disco persistente. Esse é um console de diagnóstico pela serial, não uma área de trabalho gráfica.
+
+Em um disco virtual virtio legado somente leitura com FAT16 diretamente no setor zero, `diskls` lista arquivos e pastas. Use `diskls PASTA` para listar uma pasta ou `diskcat PASTA/LEIA.TXT` para ler até 4 KiB de texto. O teste automatizado cria esse disco separadamente da ISO, com um arquivo que atravessa vários clusters. O leitor ainda não suporta partições, nomes longos ou outros formatos. Caminhos são relativos à raiz, com até quatro componentes curtos, sem `..`. Para detalhes do formato, consulte a [especificação FAT da Microsoft](https://www.pcjs.org/documents/papers/microsoft/MS_FAT_OVERVIEW_103-2000-12-06.pdf).
+
+A variante de teste `DOOR_CASE=vm_keyboard` recebe pelo teclado PS/2 virtual comandos digitados no QEMU; a primeira tecla abre o console gráfico simples. As respostas aparecem na tela e na serial. A CI envia e edita `info` pelo dispositivo virtual e confirma os caracteres em uma captura da tela e testa que a serial continua respondendo. A ISO padrão não sonda esse controlador e não há suporte a teclados físicos.
+
+## Inspeção de executáveis PE x64
+
+`peinfo PASTA/PROBE.EXE` lê apenas os primeiros 4096 bytes de um arquivo no FAT16 e, se reconhecer o cabeçalho PE32+ AMD64, mostra o subsistema, as seções, a entrada, o tamanho do arquivo e o tamanho declarado dos diretórios de importação e relocação. A CI usa um arquivo de console PE produzido por `lld-link` maior que 4 KiB e confere também a rejeição de um cabeçalho truncado. `peimports PASTA/IMPORT.EXE` lê as tabelas e nomes por posição no FAT16, sem carregar o arquivo inteiro. Inspeciona até 16 DLLs e 192 importações por nome ou ordinal, e exibe as primeiras 64. `pecheck PASTA/IMPORT.EXE` conta os nomes que o laboratório oferece e os ausentes, exibindo até os oito primeiros ausentes. Nenhum dos dois confirma que o executável pode rodar nem carrega DLLs ou executa código. Referência: [formato PE da Microsoft](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format).
+
+## Programa externo de teste
+
+A variante de VM `DOOR_CASE=vm_user_file` inclui `run APPS/OK.APP`. O arquivo vem de um disco FAT16 virtual somente leitura e é compilado à parte com `bash scripts/build_test_apps.sh`; nenhum dos programas de teste é embutido no kernel. O formato interno DOORAPP1 aceita até 4 KiB no arquivo inteiro: oito bytes de assinatura, tamanho de código, deslocamento de entrada e flags zero (três campos de 32 bits em little-endian), seguidos de código x86-64 independente de posição. O kernel copia o código para uma página somente leitura/executável e inicia a tarefa em ring 3, com pilha separada não executável e uma única fatia do temporizador. A CI verifica um programa válido, um arquivo malformado, uma falha da tarefa, um prazo excedido e uma nova execução após esses casos. A extensão DOORAPP2 acrescenta dois campos de 32 bits (dados inicializados e área inicialmente zerada, BSS). Os primeiros bytes dessa página vêm do arquivo, após o código; o restante começa em zero. Código, pilha e dados ficam em páginas distintas. Os dados são graváveis, não executáveis e separados da pilha por uma página não mapeada. A CI executa `DATA.APP` duas vezes para checar os valores, a gravação e a limpeza entre execuções. Apenas nessa variante, o programa pode chamar `int 0x44` com `RAX=2` e um byte ASCII em `RDI`. O kernel aceita texto imprimível ou quebra de linha, limita a saída a 96 bytes e só a publica após uma saída válida. A operação retorna `0`, `-22` para byte inválido ou `-28` para limite atingido. Falha ou prazo excedido descartam a saída. `bash scripts/build_c_app.sh` compila `apps/hello.c`, vincula a entrada e empacota `HELLOC.APP` para a mesma VM. A função `door_main` retorna um inteiro que o código de entrada entrega em `EDI` ao encerrar; o console mostra seu valor sem sinal de 32 bits. O teste confirma texto, dados, limpeza da BSS e retorno 42. O ELF intermediário é apenas um arquivo de compilação; o kernel carrega DOORAPP2. Na mesma imagem, `runpe APPS/DOORPE.EXE` executa um PE32+ **feito para a ABI do Door**. O teste usa uma única seção de código somente leitura/executável no endereço fixo esperado, até 4 KiB no arquivo, e nenhum diretório PE. O kernel não mapeia cabeçalhos ou DLLs, nem implementa Win32, importações, relocação ou TLS. O exemplo imprime texto e retorna 73; a CI também rejeita um arquivo com outro endereço-base. Isso não executa aplicativos Windows comuns. Use esta imagem de laboratório apenas com os arquivos de teste. A ISO e a imagem USB padrão não incluem os comandos de teste.
+
+[Roadmap](../ROADMAP.md)
