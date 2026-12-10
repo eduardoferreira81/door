@@ -352,6 +352,48 @@ def check_minimize(channel, serial, transcript, out, mouse, w, h):
     send_key(channel, "ret")
     display(b"10")
     print("Door minimize: mouse/F4, dock/F3 restore, task indicators and preserved app state passed in QEMU.")
+    return cx+380-68,cy+24
+
+
+def check_reveal(channel, serial, transcript, out, mouse, w, h):
+    def wait(marker):
+        await_serial(serial, transcript, marker, 5)
+
+    x,y=(w-768)//2,(h-472)//2
+    calc=(w//2,(h-368)//2)
+    terminal=((w-608)//2+64,(h-316)//2)
+    blue=(0x4d,0x86,0xff)
+    send_key(channel,"f5")
+    wait(b"DOOR_WORKSPACE_REVEALED\r\n")
+    path=out/"door-show-desktop.png"
+    execute(channel,"screendump",{"filename":str(path),"format":"png"})
+    with Image.open(path) as frame:
+        assert frame.getpixel((x+486,y+463))[:3]==(0x8b,0x9e,0xbd)
+        assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
+        assert frame.getpixel(calc)[:3]!=blue and frame.getpixel(terminal)[:3]!=blue
+    button=(x+731,y+449)
+    click_at(channel,mouse,button)
+    wait(b"DOOR_WORKSPACE_RESTORED\r\n")
+    # '+' on the calculator keypad, avoiding host keyboard layout assumptions.
+    plus=((w-380)//2+16+3*89+40,(h-368)//2+128+3*58+24)
+    click_at(channel,button,plus)
+    wait(b"DOOR_CALC_DISPLAY 10\r\n")
+    send_key(channel,"6")
+    wait(b"DOOR_CALC_DISPLAY 6\r\n")
+    send_key(channel,"ret")
+    wait(b"DOOR_CALC_DISPLAY 16\r\n")
+    calc_task=(x+615,y+448)
+    click_at(channel,plus,calc_task)
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    send_key(channel,"f5")
+    wait(b"DOOR_WORKSPACE_REVEALED\r\n")
+    click_at(channel,calc_task,button)
+    wait(b"DOOR_WORKSPACE_RESTORED\r\n")
+    execute(channel,"screendump",{"filename":str(out/"door-workspace-restored.png"),"format":"png"})
+    with Image.open(out/"door-workspace-restored.png") as frame:
+        assert frame.getpixel(terminal)[:3]==blue
+        assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
+    print("Door Show Desktop: keyboard hide, pointer restore, preserved focus and previously minimized apps verified in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -545,7 +587,8 @@ def main():
                                 cursor = check_window_drag(channel, serial, transcript, directory, out, w, h)
                                 cursor = check_start(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
-                                check_minimize(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
+                                check_reveal(channel, serial, transcript, out, cursor, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:

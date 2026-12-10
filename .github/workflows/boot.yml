@@ -120,6 +120,8 @@ jobs:
             out/vm_desktop/door-two-windows.png
             out/vm_desktop/door-minimized.png
             out/vm_desktop/door-restored-terminal.png
+            out/vm_desktop/door-show-desktop.png
+            out/vm_desktop/door-workspace-restored.png
           if-no-files-found: error
           retention-days: 30
       - name: Load an external program in QEMU

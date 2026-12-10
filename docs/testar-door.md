@@ -38,9 +38,7 @@ O arquivo `out/door-usb.img` usa GPT e uma partição EFI FAT32 com o executáve
 
 ## Primeira tela do perfil padrão
 
-![Primeira tela real do Door, capturada no QEMU](door-first-frame.png)
-
-Depois do boot, o kernel pode desenhar uma porta no framebuffer linear exposto pelo firmware UEFI. O console pela serial continua funcionando mesmo sem framebuffer compatível. A CI captura o PNG diretamente do QEMU e valida as cores do símbolo e dos caracteres antes de publicá-lo na seção de artefatos da execução. [Execução que gerou a captura acima](https://github.com/eduardoferreira81/door/actions/runs/48089690274). A versão atual também desenha `DOOR` e `KERNEL ATIVO` na tela, usando caracteres do próprio kernel. Ainda é uma tela estática, sem interface interativa ou validação em hardware real.
+A imagem padrão desenha a marca Nexus Flow depois que o Door assume o framebuffer UEFI. O console de diagnóstico continua disponível pela serial, mesmo se o framebuffer não for compatível. [Captura do boot no QEMU](https://github.com/eduardoferreira81/door/actions/runs/48459826305/artifacts/16359568760) · [Composição vetorial do boot](../assets/branding/boot/nexus-flow-preview.svg). A captura antiga da primeira tela está preservada como [registro histórico](door-first-frame.png).
 
 ## Testar o desktop nativo
 
@@ -52,6 +50,11 @@ DOOR_CASE=vm_desktop bash scripts/build.sh
 ```
 
 O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão.
+
+- Clique no símbolo Nexus Flow ou pressione **M** para abrir o menu Iniciar quando nenhuma janela estiver com o teclado.
+- **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
+- **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
+- A barra inferior traz uma janela à frente, restaura uma minimizada ou minimiza a janela que já está à frente. O botão mais à direita faz o mesmo que **F5**.
 
 ## Abrir o console do Door
 

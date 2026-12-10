@@ -81,7 +81,8 @@ static unsigned start_selected;
 static bool terminal_hidden, calc_hidden;
 static DoorCalculator calculator;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
-static enum DoorApp front_app;
+static enum DoorApp front_app, reveal_previous;
+static unsigned reveal_mask;
 static DoorWindow terminal_window, calc_window;
 static bool dragging, drag_moved;
 static int drag_x, drag_y;
@@ -157,6 +158,7 @@ static void desktop_refresh(void) {
     door_frame_pointer_hide(&boot_frame);
     door_frame_desktop(&boot_frame, desktop_page);
     if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
+    if (reveal_mask) door_frame_desktop_reveal(&boot_frame, true);
     if (terminal_open) door_frame_desktop_task(&boot_frame, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
     if (calc_open) door_frame_desktop_task(&boot_frame, 3, front_app == APP_CALC && !start_open, calc_hidden);
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(APP_TERMINAL, false);
@@ -218,7 +220,8 @@ static void desktop_toggle_start(void) {
 
 static void desktop_action(int action) {
     if (action == 4) { desktop_toggle_start(); return; }
-    if (action < 0) return;
+    if (action < 0 || action > 3) return;
+    if (action >= 2) reveal_mask = 0;
     const bool menu_was_open = start_open;
     start_open = false;
     if (action == 3 && !calc_open) {
@@ -287,6 +290,29 @@ static void desktop_minimize(void) {
     }
 }
 
+static void desktop_reveal(void) {
+    if (reveal_mask) {
+        if (reveal_mask & 1u) terminal_hidden = false;
+        if (reveal_mask & 2u) calc_hidden = false;
+        front_app = reveal_previous;
+        reveal_mask = 0;
+        desktop_refresh();
+        serial_write("DOOR_WORKSPACE_RESTORED\r\n");
+    } else {
+        const bool terminal_visible = terminal_open && !terminal_hidden;
+        const bool calc_visible = calc_open && !calc_hidden;
+        if (!(terminal_visible || calc_visible)) return;
+        reveal_mask = (terminal_visible ? 1u : 0u) | (calc_visible ? 2u : 0u);
+        reveal_previous = front_app;
+        if (terminal_visible) terminal_hidden = true;
+        if (calc_visible) calc_hidden = true;
+        front_app = APP_NONE;
+        dragging = false;
+        desktop_refresh();
+        serial_write("DOOR_WORKSPACE_REVEALED\r\n");
+    }
+}
+
 static int desktop_click(unsigned x, unsigned y) {
     if (start_open) {
         const int item = door_frame_start_hit(&boot_frame, x, y);
@@ -296,7 +322,11 @@ static int desktop_click(unsigned x, unsigned y) {
     }
     const enum DoorApp app = desktop_hit_app(x, y);
     if (app == APP_NONE) {
-        desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+        const int task = door_frame_desktop_task_hit(&boot_frame, x, y);
+        if (task == 5) desktop_reveal();
+        else if ((task == 2 && front_app == APP_TERMINAL) ||
+                 (task == 3 && front_app == APP_CALC)) desktop_minimize();
+        else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
         return -1;
     }
     desktop_raise(app);
@@ -350,6 +380,7 @@ static int console_read(void) {
             desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
             return -1;
         }
+        if (!start_open && key == DOOR_KEY_F5) { desktop_reveal(); return -1; }
         if (!start_open && key == DOOR_KEY_F4) { desktop_minimize(); return -1; }
         if (key == DOOR_KEY_F6) {
             if (!start_open && terminal_open && !terminal_hidden && calc_open && !calc_hidden)

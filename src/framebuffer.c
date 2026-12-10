@@ -256,6 +256,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
     app_icon(f,x+309,y+438,1);
     app_icon(f,x+475,y+438,2);
     app_icon(f,x+662,y+438,3);
+    door_frame_desktop_reveal(f,false);
     __asm__ volatile("sfence" ::: "memory");
     return true;
 }
@@ -346,6 +347,24 @@ int door_frame_start_hit(const DoorFrame *f, unsigned x, unsigned y) {
     if (x<left+8 || x>=left+230 || y<top+41 || y>=top+161) return -1;
     y-=top+41;
     return y%40<35 ? (int)(y/40)+1 : -1;
+}
+
+void door_frame_desktop_reveal(const DoorFrame *f, bool restoring) {
+    const unsigned x=(f->width-768)/2+711, y=(f->height-472)/2+433;
+    round_box(f,x,y,40,32,9,restoring?0x244878:0x20365a);
+    round_box(f,x+10,y+8,20,15,3,0x79dcff);
+    round_box(f,x+12,y+10,16,11,2,restoring?0x244878:0x20365a);
+    fill(f,(Rect){x+13,y+18,x+27,y+20},restoring?0x00c8ff:0x79dcff);
+}
+
+int door_frame_desktop_task_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    const unsigned left=(f->width-768)/2, top=(f->height-472)/2;
+    if (y<top+426 || y>=top+472 || x<left) return -1;
+    x-=left;
+    if (x>=348 && x<520) return 2;
+    if (x>=520 && x<690) return 3;
+    if (x>=701 && x<760) return 5;
+    return -1;
 }
 
 int door_frame_desktop_hit(const DoorFrame *f, unsigned x, unsigned y) {
