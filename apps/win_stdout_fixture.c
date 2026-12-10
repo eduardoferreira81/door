@@ -13,6 +13,8 @@ __declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
 __declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
 __declspec(dllimport) uint32 GetFileAttributesW(const unsigned short *);
 __declspec(dllimport) int GetFileAttributesExW(const unsigned short *, int, void *);
+__declspec(dllimport) void *CreateFileW(const unsigned short *, uint32, uint32, void *, uint32, uint32, void *);
+__declspec(dllimport) int CloseHandle(void *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
@@ -201,6 +203,36 @@ static void check_file_attributes(void) {
     if (GetFileAttributesW(L"D:/") != ~0ul || GetLastError() != 170) ExitProcess(67);
 }
 
+static void check_file_handles(void) {
+    void *const invalid = (void *)-1;
+    const uint32 read = 0x80000000ul;
+    SetLastError(736);
+    void *first = CreateFileW(L"D:\\GRANDE.TXT", read, 1, 0, 3, 0x80, 0);
+    if (!first || first == invalid || GetLastError() != 736 ||
+        CreateFileW(L"LEIA.TXT", read, 0, 0, 3, 0, 0) != invalid || GetLastError() != 170)
+        ExitProcess(76);
+    if (CloseHandle((void *)((unsigned long long)first | (1ull << 32))) || GetLastError() != 6 ||
+        !CloseHandle(first) || CloseHandle(first) || GetLastError() != 6)
+        ExitProcess(77);
+    void *second = CreateFileW(L"PASTA/INTERNA/NESTED.TXT", read, 0, 0, 3, 0, 0);
+    if (!second || second == invalid || second == first ||
+        CloseHandle(first) || GetLastError() != 6 || !CloseHandle(second))
+        ExitProcess(78);
+    if (CreateFileW(L"GRANDE.TXT", 0x40000000ul, 0, 0, 3, 0, 0) != invalid || GetLastError() != 5 ||
+        CreateFileW(L"GRANDE.TXT", read, 0, 0, 2, 0, 0) != invalid || GetLastError() != 5 ||
+        CreateFileW(L"GRANDE.TXT", read, 2, 0, 3, 0, 0) != invalid || GetLastError() != 87 ||
+        CreateFileW(L"GRANDE.TXT", read, 1, 0, 3, 0x40000000ul, 0) != invalid || GetLastError() != 87)
+        ExitProcess(79);
+    if (CreateFileW(L"D:/", read, 0, 0, 3, 0, 0) != invalid || GetLastError() != 5 ||
+        CreateFileW(L"PASTA", read, 0, 0, 3, 0, 0) != invalid || GetLastError() != 5 ||
+        CreateFileW(L"AUSENTE.TXT", read, 0, 0, 3, 0, 0) != invalid || GetLastError() != 2 ||
+        CreateFileW(L"C:/GRANDE.TXT", read, 0, 0, 3, 0, 0) != invalid || GetLastError() != 15)
+        ExitProcess(80);
+    /* Deliberately leave one handle open; the next launch must start clean. */
+    void *left = CreateFileW(L"LEIA.TXT", read, 1, 0, 3, 0, 0);
+    if (!left || left == invalid) ExitProcess(81);
+}
+
 static void check_utf8(void) {
     static const char text[] = "A\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80";
     static const char invalid[] = "\xe2\x82" "A";
@@ -323,6 +355,7 @@ void win_print(void) {
         line[pos - 3] != 'E' || line[pos - 2] != 'X' || line[pos - 1] != 'E') ExitProcess(13);
     check_paths(line, pos);
     check_file_attributes();
+    check_file_handles();
     unsigned status = 74;
     if (line[pos]) {
         static const char expected[] = "  :memory: \"SELECT 1;\"";

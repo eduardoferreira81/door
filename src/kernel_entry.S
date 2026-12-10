@@ -360,6 +360,10 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_META, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_OPEN, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_CLOSE, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -393,6 +397,7 @@ door_user_syscall_entry:
     fxsave64 door_stat_user_fx(%rip)
     fxrstor64 door_kernel_fx(%rip)
     cld
+    movq %rcx, %rdx /* Scalar handle for close; never a user pointer. */
     leal -DOOR_SYSCALL_PE_FILE_ATTR(%rax), %ecx
     callq door_win_stat_dispatch
     fxrstor64 door_stat_user_fx(%rip)
@@ -1652,6 +1657,40 @@ door_win_file_attr_ex_w:
     jnz .Lwin_attr_param
     testq %r8, %r8
     jz .Lwin_attr_param
+    jmp .Lwin_attr_begin
+
+    .globl door_win_file_open
+door_win_file_open:
+    cmpl $DOOR_WIN_GENERIC_READ, %edx
+    jne .Lwin_open_access
+    /* No write/delete sharing, security, creation, special flags or template. */
+    cmpl $1, %r8d
+    ja .Lwin_open_param
+    testq %r9, %r9
+    jnz .Lwin_open_param
+    cmpl $DOOR_WIN_OPEN_EXISTING, 40(%rsp)
+    jne .Lwin_open_access
+    movl 48(%rsp), %eax
+    testl $~DOOR_WIN_NORMAL_ATTRIBUTE, %eax
+    jnz .Lwin_open_param
+    cmpq $0, 56(%rsp)
+    jne .Lwin_open_param
+    movl $DOOR_SYSCALL_PE_FILE_OPEN, %r9d
+    jmp .Lwin_attr_begin
+.Lwin_open_access:
+    door_last_error 5
+    movq $-1, %rax
+    ret
+.Lwin_open_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    movq $-1, %rax
+    ret
+
+    .globl door_win_file_close
+door_win_file_close:
+    movl $DOOR_SYSCALL_PE_FILE_CLOSE, %r9d
+    jmp .Lwin_attr_query
+
 .Lwin_attr_begin:
     testq %rcx, %rcx
     jz .Lwin_attr_param
@@ -1693,9 +1732,14 @@ door_win_file_attr_ex_w:
     door_last_error DOOR_WIN_ERROR_PARAM
 .Lwin_attr_failure:
     xorl %eax, %eax
+    cmpl $DOOR_SYSCALL_PE_FILE_OPEN, %r9d
+    je .Lwin_open_invalid
     cmpl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
     jne .Lwin_attr_result
     decl %eax
+    ret
+.Lwin_open_invalid:
+    decq %rax
     ret
 door_win_exit_blob_end:
 #endif
