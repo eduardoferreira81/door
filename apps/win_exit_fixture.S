@@ -52,6 +52,9 @@ GetCurrentThreadId:
     .globl GetStartupInfoW
 GetStartupInfoW:
     ud2
+    .globl GetSystemInfo
+GetSystemInfo:
+    ud2
 #else
     .globl win_probe
 win_probe:

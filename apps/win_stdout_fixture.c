@@ -21,6 +21,16 @@ __declspec(dllimport) uint32 GetCurrentThreadId(void);
 typedef struct { uint32 cb; unsigned char tail[100]; } StartupInfo;
 _Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
 __declspec(dllimport) void GetStartupInfoW(StartupInfo *);
+typedef struct {
+    unsigned short architecture, reserved;
+    uint32 page_size;
+    const void *lower, *upper;
+    unsigned long long cpu_mask;
+    uint32 cpu_count, cpu_type, allocation_granularity;
+    unsigned short cpu_level, cpu_revision;
+} SystemInfo;
+_Static_assert(sizeof(SystemInfo) == 48, "Win64 SYSTEM_INFO size");
+__declspec(dllimport) void GetSystemInfo(SystemInfo *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -83,6 +93,21 @@ void win_print(void) {
     if (startup.cb != sizeof startup || GetLastError() != 715) ExitProcess(29);
     for (unsigned i = 0; i < sizeof startup.tail; ++i)
         if (startup.tail[i]) ExitProcess(30);
+    struct { unsigned long long before; SystemInfo info; unsigned long long after; } bounds;
+    bounds.before = 0xab12cd34ULL;
+    bounds.after = 0x4321abcdULL;
+    GetSystemInfo(&bounds.info);
+    const SystemInfo *sys = &bounds.info;
+    const unsigned long long lo = (unsigned long long)sys->lower;
+    const unsigned long long hi = (unsigned long long)sys->upper;
+    const unsigned long long stack = (unsigned long long)sys;
+    const unsigned long long args = (unsigned long long)GetCommandLineW();
+    if (GetLastError() != 715 || bounds.before != 0xab12cd34ULL || bounds.after != 0x4321abcdULL ||
+        sys->architecture != 9 || sys->reserved || sys->page_size != 4096 ||
+        sys->cpu_mask != 1 || sys->cpu_count != 1 || sys->cpu_type != 8664 ||
+        sys->allocation_granularity != 65536 || !sys->cpu_level ||
+        lo != 0x00007f8000000000ULL || hi != lo + 0xa10fff || stack > hi || stack < lo ||
+        args < lo || args > hi) ExitProcess(31);
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW() ||
         ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))

@@ -1064,5 +1064,54 @@ door_win_startup:
     popq %rdi
 .Lwin_startup_return:
     ret
+    .globl door_win_system_info
+door_win_system_info:
+    /* Win64 SYSTEM_INFO, 48 bytes. Only the Door guest and its mapped slot. */
+    testq %rcx, %rcx
+    jz .Lwin_sysinfo_return
+    movl $9, 0(%rcx)       /* PROCESSOR_ARCHITECTURE_AMD64, reserved zero. */
+    movl $4096, 4(%rcx)
+    movabsq $DOOR_USER_TEXT, %rax
+    movq %rax, 8(%rcx)
+    movabsq $(DOOR_USER_PE_STACK_TOP - 1), %rax
+    movq %rax, 16(%rcx)
+    movq $1, 24(%rcx)      /* Door's one active logical processor. */
+    movl $1, 32(%rcx)
+    movl $8664, 36(%rcx)   /* PROCESSOR_AMD_X8664 */
+    movl $DOOR_PE_LAB_STRIDE, 40(%rcx)
+    movq %rcx, %r8
+    pushq %rbx             /* The Win64 ABI preserves RBX. */
+    movl $1, %eax
+    cpuid
+    popq %rbx
+    movl %eax, %ecx
+    shrl $8, %ecx
+    andl $15, %ecx         /* Base family. */
+    movl %eax, %edx
+    shrl $4, %edx
+    andl $15, %edx         /* Base model. */
+    cmpl $15, %ecx
+    jne .Lwin_sysinfo_extended_model
+    movl %eax, %r9d
+    shrl $20, %r9d
+    andl $255, %r9d
+    addl %r9d, %ecx
+    jmp .Lwin_sysinfo_model
+.Lwin_sysinfo_extended_model:
+    cmpl $6, %ecx
+    jne .Lwin_sysinfo_revision
+.Lwin_sysinfo_model:
+    movl %eax, %r9d
+    shrl $12, %r9d
+    andl $0xf0, %r9d
+    orl %r9d, %edx
+.Lwin_sysinfo_revision:
+    movw %cx, 44(%r8)
+    shll $8, %edx
+    andl $15, %eax
+    orl %eax, %edx
+    movw %dx, 46(%r8)
+.Lwin_sysinfo_return:
+    ret
 door_win_exit_blob_end:
 #endif
