@@ -254,9 +254,29 @@ static void app_icon(const DoorFrame *f, unsigned x, unsigned y, unsigned action
     }
 }
 
+static const DeskLabel *const number_glyphs[10] = {
+    &label_calc_0, &label_calc_1, &label_calc_2, &label_calc_3, &label_calc_4,
+    &label_calc_5, &label_calc_6, &label_calc_7, &label_calc_8, &label_calc_9,
+};
+
+static unsigned desk_number(const DoorFrame *f, unsigned x, unsigned y,
+                            uint64_t value, uint32_t ink) {
+    unsigned char digits[20];
+    unsigned count = 0;
+    do {
+        digits[count++] = value % 10;
+        value /= 10;
+    } while (value);
+    for (; count; x += 18) {
+        const DeskLabel *glyph = number_glyphs[digits[--count]];
+        desk_text(f, x + (18 - glyph->width) / 2, y, glyph, ink);
+    }
+    return x;
+}
+
 /* A native framebuffer preview. Every input and repaint runs under Door,
  * but this is not yet a compositor or a window manager. */
-bool door_frame_desktop(const DoorFrame *f, unsigned page) {
+bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional_pages) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
     if (!desktop_wallpaper(f)) fill(f, (Rect){0, 0, f->width, f->height}, 0x080e2c);
@@ -297,6 +317,19 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
         round_box(f, x + 213, y + 253, 522, 63, 12, 0x20365a);
         desk_text(f, x + 229, y + 267, &label_environment, lilac);
         desk_text(f, x + 229, y + 284, &label_virtual, light);
+
+        fill(f, (Rect){x+459,y+190,x+460,y+227}, 0x345077);
+        fill(f, (Rect){x+459,y+266,x+460,y+303}, 0x345077);
+        desk_text(f, x + 482, y + 191, &label_memory_boot, lilac);
+        desk_text(f, x + 482, y + 267, &label_display_size, lilac);
+        /* This is the conventional memory in the boot map, not current free RAM. */
+        const uint64_t mib = conventional_pages >> 8;
+        const bool large = mib >= UINT64_C(1000000000);
+        const unsigned unit_x = desk_number(f, x + 482, y + 210, large ? mib >> 10 : mib, light);
+        desk_text(f, unit_x + 5, y + 217, large ? &label_unit_gib : &label_unit_mib, muted);
+        const unsigned sign_x = desk_number(f, x + 482, y + 286, f->width, light);
+        desk_text(f, sign_x + 5, y + 290, &label_calc_12, muted);
+        desk_number(f, sign_x + 24, y + 286, f->height, light);
     }
 
     round_box(f, x, y + 426, 768, 46, 15, 0x111e37);
@@ -668,15 +701,13 @@ enum { KEYPAD_X = 16, KEYPAD_Y = 128, KEY_W = 80, KEY_H = 49, KEY_GAP = 9 };
 static const char calc_keys[] = "789/456*123-C0=+";
 static const DeskLabel *calc_glyph(char key) {
     static const DeskLabel *const labels[] = {
-        &label_calc_0, &label_calc_1, &label_calc_2, &label_calc_3, &label_calc_4,
-        &label_calc_5, &label_calc_6, &label_calc_7, &label_calc_8, &label_calc_9,
         &label_calc_10, &label_calc_11, &label_calc_12, &label_calc_13,
         &label_calc_14, &label_calc_15,
     };
-    if (key >= '0' && key <= '9') return labels[key-'0'];
+    if (key >= '0' && key <= '9') return number_glyphs[key-'0'];
     switch (key) {
-    case '+': return labels[10]; case '-': return labels[11]; case '*': return labels[12];
-    case '/': return labels[13]; case '=': return labels[14]; case 'C': return labels[15];
+    case '+': return labels[0]; case '-': return labels[1]; case '*': return labels[2];
+    case '/': return labels[3]; case '=': return labels[4]; case 'C': return labels[5];
     default: return &label_calc_error;
     }
 }

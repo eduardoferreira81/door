@@ -50,6 +50,10 @@ LABELS = (
     ("calc_13", "÷", 26, "SemiBold"),
     ("calc_14", "=", 26, "SemiBold"),
     ("calc_15", "C", 26, "SemiBold"),
+    ("memory_boot", "RAM convencional no boot", 14, "Regular"),
+    ("display_size", "Resolução", 14, "Regular"),
+    ("unit_mib", "MiB", 16, "Regular"),
+    ("unit_gib", "GiB", 16, "Regular"),
 )
 
 

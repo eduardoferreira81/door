@@ -1,6 +1,7 @@
 """Capture pixels drawn by the Door kernel, not the UEFI console."""
 import argparse
 import json
+import re
 import select
 import shutil
 import subprocess
@@ -507,7 +508,44 @@ def check_desktop_wallpaper(frame, top, bottom):
     print("Door desktop wallpaper: framebuffer matches the official Nexus Flow source and cover crop.")
 
 
-def check_desktop_pixels(home, system, restored):
+def check_session_numbers(frame, x, y, pages):
+    header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
+    background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
+
+    def label(key, left, top, ink, cell=0):
+        dimensions = re.search(r"label_" + key + r" = \{(\d+), (\d+),", header)
+        encoded = re.search(r"mask_" + key + r"\[\] = \{([^}]*)\}", header)
+        assert dimensions and encoded, key
+        w, h = (int(n) for n in dimensions.groups())
+        alpha = []
+        for byte in re.findall(r"0x([0-9a-f]{2})", encoded[1]):
+            run = int(byte, 16)
+            alpha.extend([run & 15] * ((run >> 4) + 1))
+        assert len(alpha) == w * h
+        if cell:
+            left += (cell - w) // 2
+        expected = [tuple((b * (15 - a) + fg * a + 7) // 15
+                          for b, fg in zip(background, ink)) for a in alpha]
+        assert list(frame.crop((left, top, left + w, top + h)).getdata()) == expected, key
+
+    def number(value, left, top):
+        for digit in str(value):
+            label("calc_" + digit, left, top, foreground, cell=18)
+            left += 18
+        return left
+
+    muted = (0xa9, 0xba, 0xdb)
+    mib = pages // 256
+    large = mib >= 10**9
+    unit = number(mib // 1024 if large else mib, x + 482, y + 210)
+    label("unit_gib" if large else "unit_mib", unit + 5, y + 217, muted)
+    sign = number(frame.width, x + 482, y + 286)
+    label("calc_12", sign + 5, y + 290, muted)
+    number(frame.height, sign + 24, y + 286)
+    print(f"Door desktop system: boot map {mib} MiB and {frame.width}x{frame.height} framebuffer verified.")
+
+
+def check_desktop_pixels(home, system, restored, pages):
     with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
         assert overview.size == details.size == back.size
         a, b, c = (im.convert("RGB") for im in (overview, details, back))
@@ -523,6 +561,7 @@ def check_desktop_pixels(home, system, restored):
         assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
         assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
         assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
+        check_session_numbers(b, x, y, pages)
         # Edge coverage is blended, not limited to solid/blank glyph blocks.
         title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
         assert (0xf3, 0xef, 0xff) in title and (0x17, 0x28, 0x4a) in title
@@ -576,6 +615,10 @@ def main():
                         if opts.desktop:
                             assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
                             assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
+                            memory = re.search(rb"DOOR_MEMMAP_OK conventional_pages=([0-9a-f]{16})", boot)
+                            assert memory, boot[:512]
+                            pages = int(memory[1], 16)
+                            assert pages > 0
                     else:
                         await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
                     with connect(str(qmp_path), qemu) as qmp:
@@ -626,7 +669,7 @@ def main():
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
                                 check_reveal(channel, serial, transcript, out, cursor, w, h)
                 if opts.desktop:
-                    check_desktop_pixels(capture, system, restored)
+                    check_desktop_pixels(capture, system, restored, pages)
                 else:
                     check_pixels(capture)
                 if keyboard:

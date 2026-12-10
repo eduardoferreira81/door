@@ -87,6 +87,7 @@ static DoorWindow terminal_window, calc_window;
 static bool dragging, drag_moved;
 static int drag_x, drag_y;
 static unsigned desktop_page, pointer_x, pointer_y;
+static uint64_t desktop_conventional_pages;
 static int desktop_focus = -1;
 static bool pointer_ready, pointer_left;
 #endif
@@ -155,7 +156,7 @@ static void desktop_paint_app(const DoorFrame *draw, enum DoorApp app, bool acti
 }
 
 static void desktop_paint(const DoorFrame *draw) {
-    door_frame_desktop(draw, desktop_page);
+    door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
     if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
@@ -688,7 +689,9 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
     else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
 #ifdef DOOR_VM_DESKTOP
-    if (boot_frame_visible) desktop_active = door_frame_desktop(&boot_frame, 0);
+    desktop_conventional_pages = memory.conventional_pages;
+    if (boot_frame_visible)
+        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages);
     if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
     if (desktop_active && door_mouse_vm_init()) {
         pointer_ready = true;

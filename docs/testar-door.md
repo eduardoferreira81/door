@@ -49,7 +49,7 @@ DOOR_CASE=vm_desktop bash scripts/build.sh
 /usr/bin/python3 scripts/graphics_test.py --desktop
 ```
 
-O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão.
+O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão. A tela **Sistema** mostra a resolução efetiva do framebuffer e a RAM convencional declarada no mapa UEFI de boot, que não é a RAM livre no momento.
 
 O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) na proporção original com recorte central. A prévia usa uma cópia de 640 × 360 com cores indexadas para renderizar sem leitor JPEG no kernel. Para regenerar somente essa cópia após uma alteração aprovada na fonte:
 
