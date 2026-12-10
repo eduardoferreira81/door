@@ -143,30 +143,36 @@ static DoorWindow *desktop_window(enum DoorApp app) {
     return app == APP_TERMINAL ? &terminal_window : &calc_window;
 }
 
-static void desktop_paint_app(enum DoorApp app, bool active) {
+static void desktop_paint_app(const DoorFrame *draw, enum DoorApp app, bool active) {
     if (app == APP_TERMINAL) {
-        door_frame_terminal_repaint(&boot_frame, &terminal_window, active);
+        door_frame_terminal_repaint(draw, &terminal_window, active);
     } else if (app == APP_CALC) {
         char output[12];
         door_calc_text(&calculator, output);
-        door_frame_calc_paint(&boot_frame, &calc_window, active);
-        door_frame_calc_display(&boot_frame, &calc_window, output, calculator.op);
+        door_frame_calc_paint(draw, &calc_window, active);
+        door_frame_calc_display(draw, &calc_window, output, calculator.op);
     }
 }
 
-static void desktop_refresh(void) {
+static void desktop_paint(const DoorFrame *draw) {
+    door_frame_desktop(draw, desktop_page);
+    if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
+    if (reveal_mask) door_frame_desktop_reveal(draw, true);
+    if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
+    if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
+    if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
+    if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(draw, APP_CALC, false);
+    desktop_paint_app(draw, front_app, !start_open);
+    if (start_open) door_frame_start_menu(draw, start_selected);
+}
+
+static void desktop_refresh_frame(const DoorFrame *draw) {
     door_frame_pointer_hide(&boot_frame);
-    door_frame_desktop(&boot_frame, desktop_page);
-    if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
-    if (reveal_mask) door_frame_desktop_reveal(&boot_frame, true);
-    if (terminal_open) door_frame_desktop_task(&boot_frame, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
-    if (calc_open) door_frame_desktop_task(&boot_frame, 3, front_app == APP_CALC && !start_open, calc_hidden);
-    if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(APP_TERMINAL, false);
-    if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(APP_CALC, false);
-    desktop_paint_app(front_app, !start_open);
-    if (start_open) door_frame_start_menu(&boot_frame, start_selected);
+    desktop_paint(draw);
     if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
 }
+
+static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
 
 static void desktop_cycle_focus(bool backwards) {
     if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
@@ -359,9 +365,13 @@ static int console_read(void) {
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
         if (dragging) {
-            if (door_frame_window_move(&boot_frame, desktop_window(front_app), (int)x - drag_x, (int)y - drag_y)) {
+            DoorWindow *win = desktop_window(front_app);
+            const DoorWindow before = *win;
+            if (door_frame_window_move(&boot_frame, win, (int)x - drag_x, (int)y - drag_y)) {
+                DoorFrame dirty;
+                door_frame_window_damage(&boot_frame, &dirty, &before, win);
                 drag_moved = true;
-                desktop_refresh();
+                desktop_refresh_frame(&dirty);
             } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
             if (!mouse.left) {
                 dragging = false;

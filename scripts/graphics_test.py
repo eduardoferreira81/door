@@ -167,6 +167,7 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     tx, ty = (w-608)//2, (h-316)//2
     cx, cy = (w-380)//2, (h-368)//2
     mouse = cx+350, cy+24  # Calculator close in the previous test.
+    background = capture(directory / "before-terminal.png")
     send_key(channel, "t")
     await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
     send_key(channel, "i")
@@ -182,6 +183,16 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
     assert after.getpixel((tx+dx+304, ty+dy)) == (0x4d, 0x86, 0xff)
     assert before.crop(box).tobytes() == after.crop(dest).tobytes()
+    exposed = tx+100, ty, tx+400, ty+dy
+    assert after.crop(exposed).tobytes() == background.crop(exposed).tobytes()
+    # Force the normal full-scene path and compare every pixel at the same cursor position.
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    full = capture(directory / "full-repaint.png")
+    assert after.tobytes() == full.tobytes(), "partial drag repaint differs from full repaint"
+    print("Door dirty redraw: exposed desktop and full framebuffer equivalence verified in QEMU.")
     for key in "nfo":
         send_key(channel, key)
         await_serial(serial, transcript, key.encode(), 5)

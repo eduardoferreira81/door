@@ -8,6 +8,11 @@ enum { DOOR_PIXEL_RGB = 0, DOOR_PIXEL_BGR = 1 };
 typedef struct {
     uint64_t base, bytes;
     uint32_t width, height, stride, format;
+#ifdef DOOR_VM_DESKTOP
+    /* Optional, half-open draw region. Cursor save/restore uses the full frame. */
+    bool clipped;
+    unsigned clip_x0, clip_y0, clip_x1, clip_y1;
+#endif
 } DoorFrame;
 
 bool door_frame_span(const DoorFrame *, uint64_t *bytes);
@@ -15,6 +20,8 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
 typedef struct { unsigned x, y, w, h; } DoorWindow;
+void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
+                              const DoorWindow *before, const DoorWindow *after);
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
 bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
 bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
