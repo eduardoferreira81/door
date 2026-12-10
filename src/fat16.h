@@ -51,6 +51,7 @@ DoorFatStatus door_fat_prefix(const DoorFat16 *, const char *, unsigned char *,
 typedef struct {
     const DoorFat16 *fs;
     uint32_t size, fat_tag, data_tag;
+    DoorFatMeta meta; /* Captured from the same directory entry on open. */
     unsigned indexed;
     uint16_t chain[DOOR_FAT_RANGE_CLUSTERS];
     unsigned char seen[8192], fat_sector[DOOR_FAT_SECTOR], data_sector[DOOR_FAT_SECTOR];

@@ -372,6 +372,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_TYPE, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_TIME, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -1842,5 +1844,28 @@ door_win_file_seek:
 .Lwin_file_u64_done:
     movl $1, %eax
     ret
+    .globl door_win_file_time
+door_win_file_time:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_TIME, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* Optional FILETIME outputs: only user code dereferences these pointers. */
+    testq %rdx, %rdx
+    jz .Lwin_time_access
+    movq (%r10), %r11
+    movq %r11, (%rdx)
+.Lwin_time_access:
+    testq %r8, %r8
+    jz .Lwin_time_write
+    movq 8(%r10), %r11
+    movq %r11, (%r8)
+.Lwin_time_write:
+    testq %r9, %r9
+    jz .Lwin_file_u64_done
+    movq 16(%r10), %r11
+    movq %r11, (%r9)
+    jmp .Lwin_file_u64_done
 door_win_exit_blob_end:
 #endif

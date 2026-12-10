@@ -106,6 +106,9 @@ GetFileSizeEx:
     .globl SetFilePointerEx
 SetFilePointerEx:
     ud2
+    .globl GetFileTime
+GetFileTime:
+    ud2
 #else
     .globl win_probe
 win_probe:

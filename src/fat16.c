@@ -218,6 +218,15 @@ DoorFatStatus door_fat_list(const DoorFat16 *fs, const char *path,
     return scan_directory(fs, cluster, &search);
 }
 
+static DoorFatMeta entry_metadata(FatEntry entry) {
+    return (DoorFatMeta){
+        .size = entry.size, .attributes = entry.attributes,
+        .created_date = entry.created_date, .created_time = entry.created_time,
+        .accessed_date = entry.accessed_date, .created_fraction = entry.created_fraction,
+        .modified_date = entry.modified_date, .modified_time = entry.modified_time,
+    };
+}
+
 DoorFatStatus door_fat_stat(const DoorFat16 *fs, const char *path, DoorFatMeta *out) {
     if (!fs || !fs->read || !out) return DOOR_FAT_FORMAT;
     if (!path || !*path) {
@@ -230,12 +239,7 @@ DoorFatStatus door_fat_stat(const DoorFat16 *fs, const char *path, DoorFatMeta *
     if (!entry.directory && ((!entry.size && entry.first) ||
                             (entry.size && !valid_cluster(fs, entry.first))))
         return DOOR_FAT_FORMAT;
-    *out = (DoorFatMeta){
-        .size = entry.size, .attributes = entry.attributes,
-        .created_date = entry.created_date, .created_time = entry.created_time,
-        .accessed_date = entry.accessed_date, .created_fraction = entry.created_fraction,
-        .modified_date = entry.modified_date, .modified_time = entry.modified_time,
-    };
+    *out = entry_metadata(entry);
     return DOOR_FAT_OK;
 }
 
@@ -306,6 +310,7 @@ DoorFatStatus door_fat_open(const DoorFat16 *fs, const char *path, DoorFatFile *
     out->chain[0] = file.first;
     out->seen[file.first / 8u] = (unsigned char)(1u << (file.first % 8u));
     out->size = file.size;
+    out->meta = entry_metadata(file);
     out->fat_tag = out->data_tag = UINT32_MAX;
     out->fs = fs;
     return DOOR_FAT_OK;

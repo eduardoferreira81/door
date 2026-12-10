@@ -400,7 +400,7 @@ extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
-extern const unsigned char door_win_file_size[], door_win_file_seek[];
+extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -651,7 +651,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILE_CLOSE] = door_win_file_close,
         [DOOR_WIN_FILE_READ] = door_win_file_read,
         [DOOR_WIN_FILE_SIZE] = door_win_file_size,
-        [DOOR_WIN_FILE_SEEK] = door_win_file_seek
+        [DOOR_WIN_FILE_SEEK] = door_win_file_seek,
+        [DOOR_WIN_FILE_TIME] = door_win_file_time
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -746,6 +747,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_SIZE) *modes |= 32u;
         if (pe->imports[j] == DOOR_WIN_FILE_SEEK) *modes |= 64u;
         if (pe->imports[j] == DOOR_WIN_FILE_TYPE) *modes |= 128u;
+        if (pe->imports[j] == DOOR_WIN_FILE_TIME) *modes |= 256u;
     }
     if (*modes) {
         const uintptr_t frame = (uintptr_t)image->frames[first];
@@ -817,6 +819,12 @@ static void stat_store_time(volatile uint32_t *out, uint64_t ticks) {
     out[1] = (uint32_t)(ticks >> 32);
 }
 
+static void stat_store_times(volatile uint32_t *out, const DoorFatMeta *meta) {
+    stat_store_time(out, stat_filetime(meta->created_date, meta->created_time, meta->created_fraction));
+    stat_store_time(out + 2, stat_filetime(meta->accessed_date, 0, 0));
+    stat_store_time(out + 4, stat_filetime(meta->modified_date, meta->modified_time, 0));
+}
+
 uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
     enum { FILE_NOT_FOUND = 2, PATH_NOT_FOUND = 3, ACCESS_DENIED = 5, INVALID_DRIVE = 15, READ_FAULT = 30,
            NOT_SUPPORTED = 50, INVALID_NAME = 123, BUSY = 170, FILE_CORRUPT = 1392,
@@ -827,12 +835,17 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
             return failure | DOOR_WIN_ERROR_HANDLE;
         return DOOR_WIN_FILE_TYPE_DISK;
     }
-    if (!stat_mailbox || !stat_volume || mode > 6 || !(stat_modes & (1u << mode)))
+    if (!stat_mailbox || !stat_volume || mode > 8 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 3) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
         close_lab_file();
         return 1;
+    }
+    if (mode == 8) {
+        if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
+        stat_store_times((volatile uint32_t *)stat_mailbox, &open_file.meta);
+        return 0;
     }
     if (mode == 5 || mode == 6) {
         enum { NEGATIVE_SEEK = 131 };
@@ -943,9 +956,7 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
              * are the nine DWORDs of WIN32_FILE_ATTRIBUTE_DATA, no padding. */
             volatile uint32_t *out = (volatile uint32_t *)stat_mailbox;
             out[0] = attributes;
-            stat_store_time(out + 1, stat_filetime(meta.created_date, meta.created_time, meta.created_fraction));
-            stat_store_time(out + 3, stat_filetime(meta.accessed_date, 0, 0));
-            stat_store_time(out + 5, stat_filetime(meta.modified_date, meta.modified_time, 0));
+            stat_store_times(out + 1, &meta);
             out[7] = 0;
             out[8] = meta.size;
         }
