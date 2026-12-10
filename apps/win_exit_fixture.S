@@ -91,6 +91,12 @@ GetFileAttributesW:
     .globl GetFileAttributesExW
 GetFileAttributesExW:
     ud2
+    .globl CreateFileW
+CreateFileW:
+    ud2
+    .globl CloseHandle
+CloseHandle:
+    ud2
 #else
     .globl win_probe
 win_probe:
