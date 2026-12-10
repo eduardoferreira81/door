@@ -38,6 +38,8 @@ __declspec(dllimport) uint32 GetOEMCP(void);
 __declspec(dllimport) int GetCPInfo(uint32, CPInfo *);
 __declspec(dllimport) int MultiByteToWideChar(uint32, uint32, const char *, int,
                                               unsigned short *, int);
+__declspec(dllimport) int WideCharToMultiByte(uint32, uint32, const unsigned short *, int,
+                                              char *, int, const char *, int *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -111,9 +113,36 @@ static void check_utf8(void) {
         MultiByteToWideChar(1252, 0, text, -1, out, 8) || GetLastError() != 87 ||
         MultiByteToWideChar(65001, 0, text, 4097, out, 8) || GetLastError() != 87)
         ExitProcess(42);
+    char reverse[18];
+    for (unsigned i=0;i<sizeof reverse;++i) reverse[i]='?';
+    SetLastError(726);
+    if (WideCharToMultiByte(65001, 0x80, expected, -1, 0, 0, 0, 0) != sizeof text ||
+        WideCharToMultiByte(0, 0, expected, 5, reverse, sizeof reverse, 0, 0) != sizeof text-1 ||
+        reverse[sizeof text-1] != '?' || GetLastError() != 726) ExitProcess(44);
+    for (unsigned i=0;i<sizeof text-1;++i) if (reverse[i] != text[i]) ExitProcess(45);
+    if (WideCharToMultiByte(1, 0x80, expected, -1, reverse, sizeof text, 0, 0) != sizeof text ||
+        reverse[sizeof text-1] || reverse[sizeof text] != '?' || GetLastError() != 726)
+        ExitProcess(46);
+    static const unsigned short bad[] = {'B', 0xd800, 'C'};
+    if (WideCharToMultiByte(65001, 0x80, bad, 3, reverse, sizeof reverse, 0, 0) ||
+        GetLastError() != 1113 || reverse[0] != 'A' ||
+        WideCharToMultiByte(65001, 0, expected, -1, reverse, 1, 0, 0) ||
+        GetLastError() != 122 || reverse[0] != 'A') ExitProcess(47);
+    if (WideCharToMultiByte(3, 0, bad, 3, reverse, sizeof reverse, 0, 0) != 5 ||
+        reverse[0] != 'B' || (unsigned char)reverse[1] != 0xef ||
+        (unsigned char)reverse[2] != 0xbf || (unsigned char)reverse[3] != 0xbd ||
+        reverse[4] != 'C') ExitProcess(48);
+    if (WideCharToMultiByte(65001, 1, expected, -1, reverse, sizeof reverse, 0, 0) ||
+        GetLastError() != 1004 ||
+        WideCharToMultiByte(65001, 0, expected, -1, reverse, sizeof reverse, "?", 0) ||
+        GetLastError() != 87 ||
+        WideCharToMultiByte(65001, 0, expected, 4097, reverse, sizeof reverse, 0, 0) ||
+        GetLastError() != 87) ExitProcess(49);
     unsigned short overlap[4];
     overlap[0] = 0x0041;
     if (MultiByteToWideChar(65001, 0, (const char *)overlap, -1, overlap, 4) ||
+        overlap[0] != 0x0041 || GetLastError() != 87 ||
+        WideCharToMultiByte(65001, 0, overlap, -1, (char *)overlap, 4, 0, 0) ||
         overlap[0] != 0x0041 || GetLastError() != 87) ExitProcess(43);
 }
 

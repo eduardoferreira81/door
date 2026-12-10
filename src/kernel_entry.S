@@ -1345,5 +1345,170 @@ door_win_mb_to_wide:
 .Lmb_bad:
     stc
     ret
+    .globl door_win_wide_to_mb
+door_win_wide_to_mb:
+    /* WideCharToMultiByte, UTF-8 and the lab's three UTF-8 aliases. */
+    cmpl $DOOR_WIN_CP_UTF8, %ecx
+    je .Lwmb_page_ok
+    cmpl $3, %ecx
+    ja .Lwmb_early_param
+    cmpl $2, %ecx
+    je .Lwmb_early_param
+.Lwmb_page_ok:
+    testl $~0x80, %edx
+    jnz .Lwmb_early_flags
+    testq %r8, %r8
+    jz .Lwmb_early_param
+    cmpq $0, 56(%rsp)
+    jne .Lwmb_early_param
+    cmpq $0, 64(%rsp)
+    jne .Lwmb_early_param
+    movq 40(%rsp), %r10
+    movl 48(%rsp), %r11d
+    testl %r11d, %r11d
+    js .Lwmb_early_param
+    jz .Lwmb_args_ok
+    testq %r10, %r10
+    jz .Lwmb_early_buffer
+.Lwmb_args_ok:
+    pushq %rbp
+    pushq %rsi
+    pushq %rdi
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %r10, %r13       /* Original destination. */
+    movl %r11d, %r14d     /* Output capacity. */
+    movl %edx, %r15d      /* Flags. */
+    movq %r8, %rdx        /* Reuse the UTF-16 scalar decoder. */
+    cmpl $-1, %r9d
+    jne .Lwmb_explicit
+    xorl %r9d, %r9d
+.Lwmb_find_null:
+    cmpl $DOOR_WIN_CONVERT_LIMIT, %r9d
+    jae .Lwmb_param
+    cmpw $0, (%rdx,%r9,2)
+    leal 1(%r9), %r9d
+    jne .Lwmb_find_null
+.Lwmb_explicit:
+    leal -1(%r9), %eax
+    cmpl $(DOOR_WIN_CONVERT_LIMIT-1), %eax
+    ja .Lwmb_param
+    movl %r9d, %r8d
+    leaq (%r8,%r8), %rcx
+    addq %rdx, %rcx
+    jc .Lwmb_param
+    movq %rcx, %r9       /* End of source. */
+    xorl %r12d, %r12d    /* No writes during sizing. */
+.Lwmb_begin:
+    xorl %r10d, %r10d
+    xorl %ebp, %ebp
+.Lwmb_pass:
+    call .Lwide_decode
+    jnc .Lwmb_scalar
+    testl $0x80, %r15d
+    jnz .Lwmb_unicode
+    movl $0xfffd, %edi
+.Lwmb_scalar:
+    movl $1, %esi
+    cmpl $0x80, %edi
+    jb .Lwmb_width
+    incl %esi
+    cmpl $0x800, %edi
+    jb .Lwmb_width
+    incl %esi
+    cmpl $0x10000, %edi
+    jb .Lwmb_width
+    incl %esi
+.Lwmb_width:
+    addl %esi, %ebp
+    testq %r12, %r12
+    jz .Lwmb_next
+    cmpl $1, %esi
+    je .Lwmb_ascii
+    movl %edi, %eax
+    movl %esi, %ecx
+.Lwmb_tail_loop:
+    decl %ecx
+    movl %eax, %r11d
+    andl $0x3f, %r11d
+    orl $0x80, %r11d
+    movb %r11b, (%r12,%rcx)
+    shrl $6, %eax
+    cmpl $1, %ecx
+    jne .Lwmb_tail_loop
+    cmpl $2, %esi
+    je .Lwmb_lead2
+    cmpl $3, %esi
+    je .Lwmb_lead3
+    orl $0xf0, %eax
+    jmp .Lwmb_first
+.Lwmb_lead3:
+    orl $0xe0, %eax
+    jmp .Lwmb_first
+.Lwmb_lead2:
+    orl $0xc0, %eax
+    jmp .Lwmb_first
+.Lwmb_ascii:
+    movl %edi, %eax
+.Lwmb_first:
+    movb %al, (%r12)
+    addq %rsi, %r12
+.Lwmb_next:
+    cmpl %r8d, %r10d
+    jb .Lwmb_pass
+    testq %r12, %r12
+    jnz .Lwmb_success
+    testl %r14d, %r14d
+    jz .Lwmb_success
+    cmpl %ebp, %r14d
+    jb .Lwmb_buffer
+    movq %r13, %rax
+    addq %rbp, %rax
+    jc .Lwmb_param
+    cmpq %r9, %r13
+    jae .Lwmb_write
+    cmpq %rdx, %rax
+    ja .Lwmb_param
+.Lwmb_write:
+    movq %r13, %r12
+    jmp .Lwmb_begin
+.Lwmb_success:
+    movl %ebp, %eax
+    jmp .Lwmb_restore
+.Lwmb_param:
+    movl $DOOR_WIN_ERROR_PARAM, %ecx
+    jmp .Lwmb_error
+.Lwmb_buffer:
+    movl $DOOR_WIN_ERROR_BUFFER, %ecx
+    jmp .Lwmb_error
+.Lwmb_unicode:
+    movl $1113, %ecx
+.Lwmb_error:
+    movabsq $DOOR_USER_PE_LASTERR, %rax
+    movl %ecx, (%rax)
+    xorl %eax, %eax
+.Lwmb_restore:
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rdi
+    popq %rsi
+    popq %rbp
+    ret
+.Lwmb_early_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+.Lwmb_early_buffer:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+.Lwmb_early_flags:
+    door_last_error 1004
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif

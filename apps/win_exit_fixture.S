@@ -67,6 +67,9 @@ GetCPInfo:
     .globl MultiByteToWideChar
 MultiByteToWideChar:
     ud2
+    .globl WideCharToMultiByte
+WideCharToMultiByte:
+    ud2
 #else
     .globl win_probe
 win_probe:
