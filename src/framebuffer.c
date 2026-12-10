@@ -786,6 +786,7 @@ static const DeskLabel *calc_glyph(char key) {
 void door_frame_calc_paint(const DoorFrame *f, const DoorWindow *win, bool active) {
     const unsigned x = win->x, y = win->y;
     app_chrome(f, x, y, win->w, win->h, &label_calc_title, active);
+    round_box(f, x+16, y+52, CALC_W-32, 62, 12, 0x181525);
     for (unsigned i = 0; i < 16; ++i) {
         const unsigned a = x+KEYPAD_X+(i%4)*(KEY_W+KEY_GAP);
         const unsigned b = y+KEYPAD_Y+(i/4)*(KEY_H+KEY_GAP);
@@ -802,7 +803,8 @@ void door_frame_calc_paint(const DoorFrame *f, const DoorWindow *win, bool activ
 void door_frame_calc_display(const DoorFrame *f, const DoorWindow *win,
                              const char *digits, char op) {
     const unsigned x = win->x, y = win->y;
-    round_box(f, x+16, y+52, CALC_W-32, 62, 12, 0x181525);
+    /* Updating digits must not blend the display rim a second time. */
+    fill(f, (Rect){x+20,y+65,x+CALC_W-20,y+101}, 0x181525);
     if (op) {
         const DeskLabel *label = calc_glyph(op);
         desk_text(f, x+30, y+83-label->height/2, label, 0x79dcff);
