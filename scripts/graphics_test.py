@@ -170,6 +170,70 @@ def check_calc(channel, serial, transcript, path, mouse, w, h):
     print("Door calculator: keyboard and pointer, 7 + 5 = 12, divide-by-zero, and close verified in QEMU.")
 
 
+def check_window_drag(channel, serial, transcript, directory, out, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as picture:
+            return picture.convert("RGB")
+
+    moved = b"DOOR_WINDOW_MOVED\r\n"
+    display = b"DOOR_CALC_DISPLAY "
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    mouse = cx+350, cy+24  # Calculator close in the previous test.
+    send_key(channel, "t")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "i")
+    await_serial(serial, transcript, b"i", 5)
+    before = capture(directory / "before-drag.png")
+    title = tx+180, ty+24
+    dx, dy = -72, 57
+    mouse2 = title[0]+dx, title[1]+dy
+    drag_at(channel, mouse, title, mouse2)
+    await_serial(serial, transcript, moved, 5)
+    after = capture(out / "door-terminal-moved.png")
+    box = tx+12, ty+50, tx+596, ty+304
+    dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
+    assert after.getpixel((tx+dx+304, ty+dy)) == (0xb8, 0x9f, 0xf9)
+    assert before.crop(box).tobytes() == after.crop(dest).tobytes()
+    for key in "nfo":
+        send_key(channel, key)
+        await_serial(serial, transcript, key.encode(), 5)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
+
+    drag_at(channel, mouse2, mouse2, (0, 0))
+    await_serial(serial, transcript, moved, 5)
+    clamped = capture(directory / "clamped.png")
+    assert clamped.getpixel((8+304, 8)) == (0xb8, 0x9f, 0xf9)
+    mouse = 8+580, 8+24
+    click_at(channel, (0, 0), mouse)
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+
+    send_key(channel, "c")
+    await_serial(serial, transcript, display+b"0\r\n", 5)
+    send_key(channel, "7")
+    await_serial(serial, transcript, display+b"7\r\n", 5)
+    plus = cx+16+307, cy+128+3*58+24
+    click_at(channel, mouse, plus)
+    await_serial(serial, transcript, display+b"7\r\n", 5)
+    title = cx+150, cy+24
+    dx, dy = 64, 55
+    mouse = title[0]+dx, title[1]+dy
+    drag_at(channel, plus, title, mouse)
+    await_serial(serial, transcript, moved, 5)
+    five = cx+dx+16+89+40, cy+dy+128+58+24
+    click_at(channel, mouse, five)
+    await_serial(serial, transcript, display+b"5\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, display+b"12\r\n", 5)
+    calc = capture(out / "door-calculator-moved.png")
+    assert calc.getpixel((cx+dx+190, cy+dy)) == (0xb8, 0x9f, 0xf9)
+    click_at(channel, five, (cx+dx+350, cy+dy+24))
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door draggable windows: placement, screen bounds, retained terminal input and calculator state verified in QEMU.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -202,7 +266,7 @@ def check_terminal_pixels(path, desktop=False):
         print("Door console screenshot validated: corrected command and visible responses.")
 
 
-def click_at(channel, start, target):
+def move_at(channel, start, target):
     dx, dy = target[0] - start[0], target[1] - start[1]
     while dx or dy:
         x, y = max(-100, min(100, dx)), max(-100, min(100, dy))
@@ -212,10 +276,25 @@ def click_at(channel, start, target):
         ]})
         time.sleep(0.06)
         dx, dy = dx - x, dy - y
-    for down in (True, False):
-        execute(channel, "input-send-event", {"events": [
-            {"type": "btn", "data": {"down": down, "button": "left"}}
-        ]})
+def left_button(channel, down):
+    execute(channel, "input-send-event", {"events": [
+        {"type": "btn", "data": {"down": down, "button": "left"}}
+    ]})
+
+
+def click_at(channel, start, target):
+    move_at(channel, start, target)
+    left_button(channel, True)
+    left_button(channel, False)
+
+
+def drag_at(channel, start, title, release):
+    move_at(channel, start, title)
+    left_button(channel, True)
+    time.sleep(0.06)
+    move_at(channel, title, release)
+    left_button(channel, False)
+
 
 def click_system_with_mouse(channel, serial, transcript, overview, capture):
     with Image.open(overview) as frame:
@@ -340,6 +419,7 @@ def main():
                                 print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
                                 check_focus(channel, serial, transcript, out / "door-focus.png")
                                 check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
+                                check_window_drag(channel, serial, transcript, directory, out, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:

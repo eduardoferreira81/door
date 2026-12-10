@@ -392,6 +392,34 @@ void door_frame_console_start(const DoorFrame *f) {
 
 #ifdef DOOR_VM_DESKTOP
 enum { WINDOW_W = 608, WINDOW_H = 316, CALC_W = 380, CALC_H = 368 };
+void door_frame_window_center(const DoorFrame *f, DoorWindow *win, bool calculator) {
+    win->w = calculator ? CALC_W : WINDOW_W;
+    win->h = calculator ? CALC_H : WINDOW_H;
+    win->x = (f->width - win->w) / 2;
+    win->y = (f->height - win->h) / 2;
+}
+
+bool door_frame_window_move(const DoorFrame *f, DoorWindow *win, int x, int y) {
+    /* Keep the whole window, including its shadow and close button, on screen. */
+    const unsigned maxx = f->width - win->w - 8, maxy = f->height - win->h - 16;
+    const unsigned a = x < 8 ? 8 : (unsigned)x > maxx ? maxx : (unsigned)x;
+    const unsigned b = y < 8 ? 8 : (unsigned)y > maxy ? maxy : (unsigned)y;
+    if (a == win->x && b == win->y) return false;
+    win->x = a;
+    win->y = b;
+    return true;
+}
+
+bool door_frame_window_title_hit(const DoorWindow *win, unsigned x, unsigned y) {
+    return x >= win->x+8 && x < win->x+win->w-46 &&
+           y >= win->y+5 && y < win->y+45;
+}
+
+bool door_frame_window_close_hit(const DoorWindow *win, unsigned x, unsigned y) {
+    return x >= win->x+win->w-46 && x < win->x+win->w-10 &&
+           y >= win->y+8 && y < win->y+40;
+}
+
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
                        const DeskLabel *title) {
     round_box(f, x, y + 8, w, h, 18, 0x141021);
@@ -406,23 +434,29 @@ static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, u
     }
 }
 
-void door_frame_terminal_open(const DoorFrame *f) {
-    const unsigned x = (f->width - WINDOW_W) / 2;
-    const unsigned y = (f->height - WINDOW_H) / 2;
-    app_chrome(f, x, y, WINDOW_W, WINDOW_H, &label_terminal);
-    console_at(f, (Rect){x+12, y+50, x+WINDOW_W-12, y+WINDOW_H-12});
+static Rect terminal_box(const DoorWindow *win) {
+    return (Rect){win->x+12, win->y+50, win->x+win->w-12, win->y+win->h-12};
+}
+
+void door_frame_terminal_open(const DoorFrame *f, const DoorWindow *win) {
+    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal);
+    console_at(f, terminal_box(win));
+}
+
+void door_frame_terminal_repaint(const DoorFrame *f, const DoorWindow *win) {
+    if (!term.frame) return;
+    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal);
+    const Rect box = terminal_box(win);
+    fill(f, box, TERM_BACK);
+    term.x = box.x0 + TERM_MARGIN;
+    term.y = box.y0 + TERM_MARGIN;
+    for (unsigned y = 0; y < term.rows; ++y)
+        for (unsigned x = 0; x < term.cols; ++x)
+            if (term.cells[y][x] != ' ') draw_cell(x, y);
+    __asm__ volatile("sfence" ::: "memory");
 }
 
 void door_frame_terminal_close(void) { term.frame = 0; }
-
-static bool app_close_hit(unsigned left, unsigned top, unsigned width, unsigned x, unsigned y) {
-    return x >= left+width-46 && x < left+width-10 &&
-           y >= top+8 && y < top+40;
-}
-
-bool door_frame_terminal_close_hit(const DoorFrame *f, unsigned x, unsigned y) {
-    return app_close_hit((f->width-WINDOW_W)/2, (f->height-WINDOW_H)/2, WINDOW_W, x, y);
-}
 
 enum { KEYPAD_X = 16, KEYPAD_Y = 128, KEY_W = 80, KEY_H = 49, KEY_GAP = 9 };
 static const char calc_keys[] = "789/456*123-C0=+";
@@ -441,9 +475,9 @@ static const DeskLabel *calc_glyph(char key) {
     }
 }
 
-void door_frame_calc_open(const DoorFrame *f) {
-    const unsigned x = (f->width-CALC_W)/2, y = (f->height-CALC_H)/2;
-    app_chrome(f, x, y, CALC_W, CALC_H, &label_calc_title);
+void door_frame_calc_paint(const DoorFrame *f, const DoorWindow *win) {
+    const unsigned x = win->x, y = win->y;
+    app_chrome(f, x, y, win->w, win->h, &label_calc_title);
     for (unsigned i = 0; i < 16; ++i) {
         const unsigned a = x+KEYPAD_X+(i%4)*(KEY_W+KEY_GAP);
         const unsigned b = y+KEYPAD_Y+(i/4)*(KEY_H+KEY_GAP);
@@ -457,8 +491,9 @@ void door_frame_calc_open(const DoorFrame *f) {
     }
 }
 
-void door_frame_calc_display(const DoorFrame *f, const char *digits, char op) {
-    const unsigned x = (f->width-CALC_W)/2, y = (f->height-CALC_H)/2;
+void door_frame_calc_display(const DoorFrame *f, const DoorWindow *win,
+                             const char *digits, char op) {
+    const unsigned x = win->x, y = win->y;
     round_box(f, x+16, y+52, CALC_W-32, 62, 12, 0x181525);
     if (op) {
         const DeskLabel *label = calc_glyph(op);
@@ -480,9 +515,9 @@ void door_frame_calc_display(const DoorFrame *f, const char *digits, char op) {
     __asm__ volatile("sfence" ::: "memory");
 }
 
-int door_frame_calc_hit(const DoorFrame *f, unsigned x, unsigned y) {
-    const unsigned left = (f->width-CALC_W)/2, top = (f->height-CALC_H)/2;
-    if (app_close_hit(left, top, CALC_W, x, y)) return 27;
+int door_frame_calc_hit(const DoorWindow *win, unsigned x, unsigned y) {
+    const unsigned left = win->x, top = win->y;
+    if (door_frame_window_close_hit(win, x, y)) return 27;
     if (x < left+KEYPAD_X || y < top+KEYPAD_Y) return -1;
     x -= left+KEYPAD_X;
     y -= top+KEYPAD_Y;

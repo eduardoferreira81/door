@@ -78,6 +78,9 @@ static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
 static bool desktop_active, terminal_open, calc_open;
 static DoorCalculator calculator;
+static DoorWindow window;
+static bool dragging, drag_moved;
+static int drag_x, drag_y;
 static unsigned desktop_page, pointer_x, pointer_y;
 static int desktop_focus = -1;
 static bool pointer_ready, pointer_left;
@@ -131,10 +134,21 @@ static unsigned pointer_clamp(int pos, unsigned dimension) {
     return (unsigned)pos < dimension ? (unsigned)pos : dimension - 1;
 }
 
+static void desktop_calc_paint(void) {
+    char output[12];
+    door_calc_text(&calculator, output);
+    door_frame_calc_display(&boot_frame, &window, output, calculator.op);
+}
+
 static void desktop_refresh(void) {
     door_frame_pointer_hide(&boot_frame);
     door_frame_desktop(&boot_frame, desktop_page);
     if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
+    if (terminal_open) door_frame_terminal_repaint(&boot_frame, &window);
+    if (calc_open) {
+        door_frame_calc_paint(&boot_frame, &window);
+        desktop_calc_paint();
+    }
     if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
 }
 
@@ -151,7 +165,7 @@ static void desktop_cycle_focus(bool backwards) {
 static void desktop_calc_update(void) {
     char output[12];
     door_calc_text(&calculator, output);
-    door_frame_calc_display(&boot_frame, output, calculator.op);
+    door_frame_calc_display(&boot_frame, &window, output, calculator.op);
     serial_write("DOOR_CALC_DISPLAY ");
     serial_write(output);
     serial_write("\r\n");
@@ -159,7 +173,7 @@ static void desktop_calc_update(void) {
 
 static void desktop_calc_key(int key) {
     if (key == 27) {
-        calc_open = false;
+        calc_open = dragging = false;
         desktop_refresh();
         serial_write("DOOR_CALC_CLOSED\r\n");
     } else if (door_calc_key(&calculator, key)) {
@@ -174,12 +188,14 @@ static void desktop_action(int action) {
         door_frame_pointer_hide(&boot_frame);
         calc_open = true;
         door_calc_reset(&calculator);
-        door_frame_calc_open(&boot_frame);
+        door_frame_window_center(&boot_frame, &window, true);
+        door_frame_calc_paint(&boot_frame, &window);
         desktop_calc_update();
         if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
     } else if (action == 2) {
         door_frame_pointer_hide(&boot_frame);
-        door_frame_terminal_open(&boot_frame);
+        door_frame_window_center(&boot_frame, &window, false);
+        door_frame_terminal_open(&boot_frame, &window);
         terminal_open = true;
         if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
         serial_write("DOOR_DESKTOP_TERMINAL\r\n");
@@ -192,7 +208,7 @@ static void desktop_action(int action) {
 
 static int desktop_close_terminal(void) {
     door_frame_terminal_close();
-    terminal_open = false;
+    terminal_open = dragging = false;
     desktop_refresh();
     serial_write("DOOR_DESKTOP_TERMINAL_CLOSED\r\n");
     return DOOR_CONSOLE_CANCEL_LINE;
@@ -208,20 +224,35 @@ static int console_read(void) {
     if (door_mouse_vm_take(&mouse) && desktop_active) {
         const unsigned x = pointer_clamp((int)pointer_x + mouse.dx, boot_frame.width);
         const unsigned y = pointer_clamp((int)pointer_y + mouse.dy, boot_frame.height);
-        if (x != pointer_x || y != pointer_y) {
-            pointer_x = x;
-            pointer_y = y;
-            door_frame_pointer_show(&boot_frame, x, y);
-        }
+        const bool new_position = x != pointer_x || y != pointer_y;
+        pointer_x = x;
+        pointer_y = y;
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
-        if (click && terminal_open && door_frame_terminal_close_hit(&boot_frame, x, y))
-            return desktop_close_terminal();
-        if (click && calc_open) {
-            desktop_calc_key(door_frame_calc_hit(&boot_frame, x, y));
-            return -1;
+        if (dragging) {
+            if (door_frame_window_move(&boot_frame, &window, (int)x - drag_x, (int)y - drag_y)) {
+                drag_moved = true;
+                desktop_refresh();
+            } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (!mouse.left) {
+                dragging = false;
+                if (drag_moved) serial_write("DOOR_WINDOW_MOVED\r\n");
+            }
+        } else {
+            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (click && (terminal_open || calc_open) && door_frame_window_title_hit(&window, x, y)) {
+                drag_x = (int)x - (int)window.x;
+                drag_y = (int)y - (int)window.y;
+                dragging = true;
+                drag_moved = false;
+            } else if (click && terminal_open && door_frame_window_close_hit(&window, x, y)) {
+                return desktop_close_terminal();
+            } else if (click && calc_open) {
+                desktop_calc_key(door_frame_calc_hit(&window, x, y));
+            } else if (click && !terminal_open) {
+                desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+            }
         }
-        if (click && !terminal_open) desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
     }
     if (desktop_active && calc_open) {
         desktop_calc_key(key);

@@ -14,14 +14,19 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 /* Caller first validates span and mapping. */
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
+typedef struct { unsigned x, y, w, h; } DoorWindow;
+void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
+bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
+bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
+bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_desktop(const DoorFrame *, unsigned page);
-void door_frame_terminal_open(const DoorFrame *);
+void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
+void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *);
 void door_frame_terminal_close(void);
-bool door_frame_terminal_close_hit(const DoorFrame *, unsigned x, unsigned y);
 void door_frame_desktop_focus(const DoorFrame *, unsigned control);
-void door_frame_calc_open(const DoorFrame *);
-void door_frame_calc_display(const DoorFrame *, const char *digits, char op);
-int door_frame_calc_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_calc_paint(const DoorFrame *, const DoorWindow *);
+void door_frame_calc_display(const DoorFrame *, const DoorWindow *, const char *digits, char op);
+int door_frame_calc_hit(const DoorWindow *, unsigned x, unsigned y);
 int door_frame_desktop_hit(const DoorFrame *, unsigned x, unsigned y);
 void door_frame_pointer_hide(const DoorFrame *);
 void door_frame_pointer_show(const DoorFrame *, unsigned x, unsigned y);
