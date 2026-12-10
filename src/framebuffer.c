@@ -189,6 +189,9 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page) {
     desk_text(f, x + 50, y + 442, &label_overview, muted);
     desk_text(f, x + 229, y + 443, &label_system, muted);
     desk_text(f, x + 395, y + 442, &label_terminal, muted);
+    round_box(f, x + 531, y + 436, 24, 26, 7, 0x3b3259);
+    desk_text(f, x + 539, y + 443, &label_key_c, light);
+    desk_text(f, x + 567, y + 442, &label_calculator, muted);
     __asm__ volatile("sfence" ::: "memory");
     return true;
 }
@@ -242,13 +245,13 @@ void door_frame_pointer_show(const DoorFrame *f, unsigned x, unsigned y) {
 
 /* Keyboard focus is distinct from the currently displayed page. */
 void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
-    if (control > 2) return;
+    if (control > 3) return;
     const unsigned x = (f->width - 768) / 2;
     const unsigned y = (f->height - 472) / 2;
-    const unsigned left = x + (control == 2 ? 352 : 8);
-    const unsigned top = y + (control == 2 ? 430 : control == 1 ? 156 : 113);
-    const unsigned width = control == 2 ? 161 : 148;
-    const unsigned height = control == 2 ? 37 : 42;
+    const unsigned left = x + (control == 3 ? 522 : control == 2 ? 352 : 8);
+    const unsigned top = y + (control >= 2 ? 430 : control == 1 ? 156 : 113);
+    const unsigned width = control >= 2 ? 161 : 148;
+    const unsigned height = control >= 2 ? 37 : 42;
     const unsigned right = left + width, bottom = top + height;
     const uint32_t ring = 0xd6c5ff;
     fill(f, (Rect){left+3,top,right-3,top+2}, ring);
@@ -271,6 +274,7 @@ int door_frame_desktop_hit(const DoorFrame *f, unsigned x, unsigned y) {
         if (x < 180) return 0;
         if (x < 348) return 1;
         if (x < 520) return 2;
+        if (x < 690) return 3;
     }
     return -1;
 }
@@ -387,29 +391,106 @@ void door_frame_console_start(const DoorFrame *f) {
 }
 
 #ifdef DOOR_VM_DESKTOP
-enum { WINDOW_W = 608, WINDOW_H = 316 };
-void door_frame_terminal_open(const DoorFrame *f) {
-    const unsigned x = (f->width - WINDOW_W) / 2;
-    const unsigned y = (f->height - WINDOW_H) / 2;
-    round_box(f, x, y + 8, WINDOW_W, WINDOW_H, 18, 0x141021);
-    round_box(f, x, y, WINDOW_W, WINDOW_H, 16, 0xb89ff9);
-    round_box(f, x+2, y+2, WINDOW_W-4, WINDOW_H-4, 14, 0x292239);
-    desk_text(f, x+20, y+19, &label_terminal, 0xf3efff);
-    round_box(f, x+WINDOW_W-46, y+8, 36, 32, 9, 0x4a3964);
+enum { WINDOW_W = 608, WINDOW_H = 316, CALC_W = 380, CALC_H = 368 };
+static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
+                       const DeskLabel *title) {
+    round_box(f, x, y + 8, w, h, 18, 0x141021);
+    round_box(f, x, y, w, h, 16, 0xb89ff9);
+    round_box(f, x+2, y+2, w-4, h-4, 14, 0x292239);
+    desk_text(f, x+20, y+24-title->height/2, title, 0xf3efff);
+    round_box(f, x+w-46, y+8, 36, 32, 9, 0x4a3964);
     for (unsigned i = 0; i < 10; ++i) {
-        const unsigned a = x+WINDOW_W-33+i, b = y+19+i, c = y+28-i;
+        const unsigned a = x+w-33+i, b = y+19+i, c = y+28-i;
         fill(f, (Rect){a,b,a+2,b+2}, 0xf3efff);
         fill(f, (Rect){a,c,a+2,c+2}, 0xf3efff);
     }
+}
+
+void door_frame_terminal_open(const DoorFrame *f) {
+    const unsigned x = (f->width - WINDOW_W) / 2;
+    const unsigned y = (f->height - WINDOW_H) / 2;
+    app_chrome(f, x, y, WINDOW_W, WINDOW_H, &label_terminal);
     console_at(f, (Rect){x+12, y+50, x+WINDOW_W-12, y+WINDOW_H-12});
 }
 
 void door_frame_terminal_close(void) { term.frame = 0; }
 
-bool door_frame_terminal_close_hit(const DoorFrame *f, unsigned x, unsigned y) {
-    const unsigned left = (f->width - WINDOW_W) / 2, top = (f->height - WINDOW_H) / 2;
-    return x >= left+WINDOW_W-46 && x < left+WINDOW_W-10 &&
+static bool app_close_hit(unsigned left, unsigned top, unsigned width, unsigned x, unsigned y) {
+    return x >= left+width-46 && x < left+width-10 &&
            y >= top+8 && y < top+40;
 }
+
+bool door_frame_terminal_close_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    return app_close_hit((f->width-WINDOW_W)/2, (f->height-WINDOW_H)/2, WINDOW_W, x, y);
+}
+
+enum { KEYPAD_X = 16, KEYPAD_Y = 128, KEY_W = 80, KEY_H = 49, KEY_GAP = 9 };
+static const char calc_keys[] = "789/456*123-C0=+";
+static const DeskLabel *calc_glyph(char key) {
+    static const DeskLabel *const labels[] = {
+        &label_calc_0, &label_calc_1, &label_calc_2, &label_calc_3, &label_calc_4,
+        &label_calc_5, &label_calc_6, &label_calc_7, &label_calc_8, &label_calc_9,
+        &label_calc_10, &label_calc_11, &label_calc_12, &label_calc_13,
+        &label_calc_14, &label_calc_15,
+    };
+    if (key >= '0' && key <= '9') return labels[key-'0'];
+    switch (key) {
+    case '+': return labels[10]; case '-': return labels[11]; case '*': return labels[12];
+    case '/': return labels[13]; case '=': return labels[14]; case 'C': return labels[15];
+    default: return &label_calc_error;
+    }
+}
+
+void door_frame_calc_open(const DoorFrame *f) {
+    const unsigned x = (f->width-CALC_W)/2, y = (f->height-CALC_H)/2;
+    app_chrome(f, x, y, CALC_W, CALC_H, &label_calc_title);
+    for (unsigned i = 0; i < 16; ++i) {
+        const unsigned a = x+KEYPAD_X+(i%4)*(KEY_W+KEY_GAP);
+        const unsigned b = y+KEYPAD_Y+(i/4)*(KEY_H+KEY_GAP);
+        const char key = calc_keys[i];
+        const bool equals = key == '=';
+        const uint32_t bg = equals ? 0xc1acff : i%4 == 3 ? 0x453557 : 0x393047;
+        round_box(f, a, b, KEY_W, KEY_H, 11, bg);
+        const DeskLabel *label = calc_glyph(key);
+        desk_text(f, a+(KEY_W-label->width)/2, b+(KEY_H-label->height)/2,
+                  label, equals ? 0x20162d : 0xf3efff);
+    }
+}
+
+void door_frame_calc_display(const DoorFrame *f, const char *digits, char op) {
+    const unsigned x = (f->width-CALC_W)/2, y = (f->height-CALC_H)/2;
+    round_box(f, x+16, y+52, CALC_W-32, 62, 12, 0x181525);
+    if (op) {
+        const DeskLabel *label = calc_glyph(op);
+        desk_text(f, x+30, y+83-label->height/2, label, 0xc1acff);
+    }
+    unsigned left = x+CALC_W-30, count = 0;
+    if (*digits == 'E') {
+        const DeskLabel *label = &label_calc_error;
+        desk_text(f, left-label->width, y+83-label->height/2, label, 0xffb8c5);
+    } else {
+        while (count < 10 && digits[count]) ++count;
+        while (count) {
+            const DeskLabel *label = calc_glyph(digits[--count]);
+            left -= label->width;
+            desk_text(f, left, y+83-label->height/2, label, 0xf3efff);
+            left -= 4;
+        }
+    }
+    __asm__ volatile("sfence" ::: "memory");
+}
+
+int door_frame_calc_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    const unsigned left = (f->width-CALC_W)/2, top = (f->height-CALC_H)/2;
+    if (app_close_hit(left, top, CALC_W, x, y)) return 27;
+    if (x < left+KEYPAD_X || y < top+KEYPAD_Y) return -1;
+    x -= left+KEYPAD_X;
+    y -= top+KEYPAD_Y;
+    const unsigned col = x/(KEY_W+KEY_GAP), row = y/(KEY_H+KEY_GAP);
+    if (col >= 4 || row >= 4 || x%(KEY_W+KEY_GAP) >= KEY_W || y%(KEY_H+KEY_GAP) >= KEY_H)
+        return -1;
+    return calc_keys[row*4+col];
+}
+
 #endif
 #endif

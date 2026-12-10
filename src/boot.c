@@ -9,6 +9,9 @@
 #include "user_layout.h"
 #include "console.h"
 #include "framebuffer.h"
+#ifdef DOOR_VM_DESKTOP
+#include "desktop_calculator.h"
+#endif
 #ifdef DOOR_VM_KEYBOARD
 #include "keyboard.h"
 #endif
@@ -73,7 +76,8 @@ static DoorFrame boot_frame;
 #ifdef DOOR_VM_KEYBOARD
 static bool boot_frame_visible;
 #ifdef DOOR_VM_DESKTOP
-static bool desktop_active, terminal_open;
+static bool desktop_active, terminal_open, calc_open;
+static DoorCalculator calculator;
 static unsigned desktop_page, pointer_x, pointer_y;
 static int desktop_focus = -1;
 static bool pointer_ready, pointer_left;
@@ -135,16 +139,45 @@ static void desktop_refresh(void) {
 }
 
 static void desktop_cycle_focus(bool backwards) {
-    if (desktop_focus < 0) desktop_focus = backwards ? 2 : 0;
-    else desktop_focus = (desktop_focus + (backwards ? 2 : 1)) % 3;
+    if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
+    else desktop_focus = (desktop_focus + (backwards ? 3 : 1)) % 4;
     desktop_refresh();
-    serial_write(desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
+    serial_write(desktop_focus == 3 ? "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n" :
+                 desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
                  desktop_focus == 1 ? "DOOR_DESKTOP_FOCUS_SYSTEM\r\n" :
                                       "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
 }
 
+static void desktop_calc_update(void) {
+    char output[12];
+    door_calc_text(&calculator, output);
+    door_frame_calc_display(&boot_frame, output, calculator.op);
+    serial_write("DOOR_CALC_DISPLAY ");
+    serial_write(output);
+    serial_write("\r\n");
+}
+
+static void desktop_calc_key(int key) {
+    if (key == 27) {
+        calc_open = false;
+        desktop_refresh();
+        serial_write("DOOR_CALC_CLOSED\r\n");
+    } else if (door_calc_key(&calculator, key)) {
+        door_frame_pointer_hide(&boot_frame);
+        desktop_calc_update();
+        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    }
+}
+
 static void desktop_action(int action) {
-    if (action == 2) {
+    if (action == 3) {
+        door_frame_pointer_hide(&boot_frame);
+        calc_open = true;
+        door_calc_reset(&calculator);
+        door_frame_calc_open(&boot_frame);
+        desktop_calc_update();
+        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    } else if (action == 2) {
         door_frame_pointer_hide(&boot_frame);
         door_frame_terminal_open(&boot_frame);
         terminal_open = true;
@@ -184,12 +217,21 @@ static int console_read(void) {
         pointer_left = mouse.left;
         if (click && terminal_open && door_frame_terminal_close_hit(&boot_frame, x, y))
             return desktop_close_terminal();
+        if (click && calc_open) {
+            desktop_calc_key(door_frame_calc_hit(&boot_frame, x, y));
+            return -1;
+        }
         if (click && !terminal_open) desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+    }
+    if (desktop_active && calc_open) {
+        desktop_calc_key(key);
+        return -1;
     }
     if (desktop_active && terminal_open && key == 27) return desktop_close_terminal();
     if (desktop_active && !terminal_open && key >= 0) {
         if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
         else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
+        else if (key == 'c' || key == 'C') desktop_action(3);
         else if (key == 't' || key == 'T') desktop_action(2);
         else if (key == 's' || key == 'S') desktop_action(1);
         else if (key == 'i' || key == 'I') desktop_action(0);

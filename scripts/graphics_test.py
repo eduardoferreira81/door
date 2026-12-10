@@ -105,14 +105,15 @@ def send_key(channel, key):
 
 
 def check_focus(channel, serial, transcript, path):
-    for marker in (b"OVERVIEW", b"SYSTEM", b"TERMINAL", b"OVERVIEW"):
+    for marker in (b"OVERVIEW", b"SYSTEM", b"TERMINAL", b"CALCULATOR", b"OVERVIEW"):
         send_key(channel, "tab")
         await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
-    execute(channel, "input-send-event", {"events": [
-        {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
-        for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
-    ]})
-    await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_TERMINAL\r\n", 5)
+    for marker in (b"CALCULATOR", b"TERMINAL"):
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+            for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
+        ]})
+        await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
     send_key(channel, "ret")
     await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
     send_key(channel, "esc")
@@ -125,6 +126,48 @@ def check_focus(channel, serial, transcript, path):
         assert frame.getpixel((x+70, y+113)) == (0x24, 0x23, 0x3a)
         assert frame.getpixel((x+17, y+183)) == (0x51, 0x40, 0x73)
     print("Door desktop focus: Tab, Shift+Tab, Enter, and restored focus verified in QEMU.")
+
+
+def check_calc(channel, serial, transcript, path, mouse, w, h):
+    def display(value):
+        await_serial(serial, transcript, b"DOOR_CALC_DISPLAY " + value + b"\r\n", 5)
+
+    x, y = (w-380)//2, (h-368)//2
+    send_key(channel, "c")
+    display(b"0")
+    send_key(channel, "7")
+    display(b"7")
+    plus = (x+16+3*89+40, y+128+3*58+24)
+    click_at(channel, mouse, plus)
+    display(b"7")
+    send_key(channel, "5")
+    display(b"5")
+    send_key(channel, "ret")
+    display(b"12")
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        assert frame.getpixel((x+190, y)) == (0xb8, 0x9f, 0xf9)
+        assert frame.getpixel((x+16+2*89+8, y+128+3*58+8)) == (0xc1, 0xac, 0xff)
+        # Result glyphs are inside the app display, with anti-aliased edges.
+        result = frame.crop((x+303, y+63, x+352, y+104)).convert("RGB")
+        palette = set(result.getdata())
+        assert (0xf3, 0xef, 0xff) in palette and (0x18, 0x15, 0x25) in palette
+        assert len(palette) >= 12
+        columns = [any(result.getpixel((col, row)) == (0xf3, 0xef, 0xff)
+                       for row in range(result.height)) for col in range(result.width)]
+        assert sum(v and not (i and columns[i-1]) for i, v in enumerate(columns)) == 2
+    for key, value in (("9", b"9"), ("slash", b"9"), ("0", b"0"), ("ret", b"Erro"),
+                       ("c", b"0")):
+        send_key(channel, key)
+        display(value)
+    click_at(channel, plus, (x+350, y+24))
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    send_key(channel, "c")
+    display(b"0")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door calculator: keyboard and pointer, 7 + 5 = 12, divide-by-zero, and close verified in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -296,6 +339,7 @@ def main():
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
                                 print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
                                 check_focus(channel, serial, transcript, out / "door-focus.png")
+                                check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:
