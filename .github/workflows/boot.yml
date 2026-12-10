@@ -1,0 +1,255 @@
+name: Door UEFI boot
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build and VM tools
+        run: |
+          # The runner's regional EC2 mirror repeatedly timed out. Keep the
+          # signed Ubuntu sources, but prioritize the upstream HTTPS archive.
+          if test -f /etc/apt/apt-mirrors.txt; then
+            printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+          fi
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld binutils xorriso dosfstools mtools gdisk qemu-system-x86 ovmf python3-pil
+      - name: Test page allocator on host
+        run: |
+          mkdir -p out
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/page_pool.c tests/page_pool_test.c -o out/page_pool_test
+          ./out/page_pool_test
+      - name: Test UEFI memory map parser on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/memory_map.c tests/memory_map_test.c -o out/memory_map_test
+          ./out/memory_map_test
+      - name: Test read-only boot archive on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/initramfs.c tests/initramfs_test.c -o out/initramfs_test
+          ./out/initramfs_test
+      - name: Test FAT16 reader on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/fat16.c tests/fat16_test.c -o out/fat16_test
+          ./out/fat16_test
+      - name: Test PS/2 scan code decoder on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/keyboard.c tests/keyboard_test.c -o out/keyboard_test
+          ./out/keyboard_test
+      - name: Test external Door program header on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/user_file.c tests/user_file_test.c -o out/user_file_test
+          ./out/user_file_test
+      - name: Test PE32+ metadata reader on host
+        run: |
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/pe_info.c tests/pe_info_test.c -o out/pe_info_test
+          ./out/pe_info_test
+          clang -std=c11 -O2 -Wall -Wextra -Werror -DDOOR_PE_MAX_DLLS=32 -DDOOR_PE_MAX_SYMBOLS=1024 src/pe_info.c scripts/pe_reference.c -o out/pe_reference
+      - name: Build ISO
+        run: bash scripts/build.sh
+      - name: Test UEFI boot
+        timeout-minutes: 2
+        id: smoke
+        run: bash scripts/smoke.sh
+      - name: Exercise the interactive serial console
+        timeout-minutes: 2
+        run: python3 scripts/console_test.py
+      - name: Capture and verify the first Door frame
+        id: graphics
+        timeout-minutes: 2
+        run: |
+          if ! /usr/bin/python3 scripts/graphics_test.py; then
+            tail -n 40 out/graphics-serial.log out/graphics-qemu.log
+            exit 1
+          fi
+      - name: Upload verified Door frame
+        id: frame_artifact
+        if: steps.graphics.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-first-frame
+          path: out/door-first-frame.png
+          if-no-files-found: error
+          retention-days: 30
+      - name: Type a command on the QEMU keyboard
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_keyboard bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --keyboard; then
+            tail -n 40 out/vm_keyboard/graphics-serial.log out/vm_keyboard/graphics-qemu.log
+            exit 1
+          fi
+      - name: Upload verified Door console image
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-console
+          path: out/vm_keyboard/door-console.png
+          if-no-files-found: error
+          retention-days: 30
+      - name: Verify the native Door desktop preview
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_desktop bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --desktop; then
+            tail -n 40 out/vm_desktop/graphics-serial.log out/vm_desktop/graphics-qemu.log
+            exit 1
+          fi
+      - name: Upload verified Door desktop preview
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-preview
+          path: |
+            out/vm_desktop/door-desktop.png
+            out/vm_desktop/door-system.png
+            out/vm_desktop/door-pointer.png
+            out/vm_desktop/door-console.png
+            out/vm_desktop/door-focus.png
+            out/vm_desktop/door-calculator.png
+            out/vm_desktop/door-calculator-moved.png
+            out/vm_desktop/door-terminal-moved.png
+            out/vm_desktop/door-start-menu.png
+            out/vm_desktop/door-two-windows.png
+            out/vm_desktop/door-minimized.png
+            out/vm_desktop/door-restored-terminal.png
+            out/vm_desktop/door-show-desktop.png
+            out/vm_desktop/door-workspace-restored.png
+          if-no-files-found: error
+          retention-days: 30
+      - name: Load an external program in QEMU
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_user_file bash scripts/build.sh
+          bash scripts/build_test_apps.sh
+          bash scripts/build_c_app.sh
+          if ! python3 scripts/console_test.py --user-file; then
+            tail -n 60 out/vm_user_file/console-serial.log out/vm_user_file/console-qemu.log
+            exit 1
+          fi
+      - name: Build and validate the UEFI USB image
+        id: usb
+        timeout-minutes: 2
+        run: |
+          bash scripts/build_usb.sh
+          DOOR_BOOT_MEDIA=usb DOOR_SMOKE_LOGDIR=out/usb bash scripts/smoke.sh
+          sha256sum -c out/door-usb.img.sha256
+      - name: Upload verified USB image
+        id: usb_artifact
+        if: steps.usb.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-usb-uefi-test
+          path: |
+            out/door-usb.img
+            out/door-usb.img.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Verify memory inventory at two VM sizes
+        timeout-minutes: 2
+        run: |
+          DOOR_VM_MEMORY=768M DOOR_SMOKE_LOGDIR=out/ram768 bash scripts/smoke.sh
+          small="$(tr -d '\r' < out/serial.log | sed -n 's/^DOOR_MEMMAP_OK conventional_pages=//p')"
+          large="$(tr -d '\r' < out/ram768/serial.log | sed -n 's/^DOOR_MEMMAP_OK conventional_pages=//p')"
+          # Smoke tests already require exact nonzero hexadecimal markers.
+          extra=$((16#$large - 16#$small))
+          if (( extra < 126976 || extra > 135168 )); then
+            printf 'Unexpected memory inventory change: %s extra pages\n' "$extra" >&2
+            exit 1
+          fi
+          printf 'Conventional 4 KiB pages: %d (256 MiB VM), %d (768 MiB VM)\n' "$((16#$small))" "$((16#$large))"
+      - name: Confirm fatal CPU diagnostics in QEMU
+        timeout-minutes: 4
+        id: faults
+        run: |
+          for variant in ud np pf; do
+            DOOR_CASE="$variant" bash scripts/build.sh
+            DOOR_CASE="$variant" bash scripts/smoke.sh
+          done
+      - name: Verify ring-3 faults and recovery in QEMU
+        timeout-minutes: 3
+        id: user_memory
+        run: |
+          for variant in user_read user_nx user_ud user_de; do
+            DOOR_CASE="$variant" bash scripts/build.sh
+            DOOR_BOOT_TIMEOUT=25 DOOR_CASE="$variant" bash scripts/smoke.sh
+          done
+      - name: Write boot summary
+        if: always()
+        env:
+          DOOR_USB_URL: ${{ steps.usb_artifact.outputs.artifact-url }}
+          DOOR_FRAME_URL: ${{ steps.frame_artifact.outputs.artifact-url }}
+          FAULT_OUTCOME: ${{ steps.faults.outcome }}
+          USER_MEMORY_OUTCOME: ${{ steps.user_memory.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            printf '## Door\n\n- Boot pós-UEFI: **%s**\n' "$SMOKE_OUTCOME"
+            printf -- '- Diagnóstico de exceções: **%s**\n' "$FAULT_OUTCOME"
+            printf -- '- Proteção de memória em modo usuário: **%s**\n' "$USER_MEMORY_OUTCOME"
+            printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
+            if test -n "$DOOR_USB_URL"; then
+              printf -- '- [Imagem USB validada em QEMU e SHA-256](%s)\n' "$DOOR_USB_URL"
+            fi
+            if test -n "$DOOR_FRAME_URL"; then
+              printf -- '- [Baixar a tela real do Door (PNG)](%s)\n' "$DOOR_FRAME_URL"
+            fi
+            if test -f out/boot-seconds.txt; then
+              printf -- '- Tempo de boot e autoteste de memória em VM: **%s s**\n' "$(cat out/boot-seconds.txt)"
+            fi
+            if test -f out/door.iso.sha256; then
+              printf -- '- SHA-256 da ISO: `%s`\n' "$(cut -d ' ' -f 1 out/door.iso.sha256)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload boot logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-boot-logs
+          path: |
+            out/serial.log
+            out/qemu.log
+            out/ram768/serial.log
+            out/ram768/qemu.log
+            out/console-serial.log
+            out/console-qemu.log
+            out/vm_user_file/console-serial.log
+            out/vm_user_file/console-qemu.log
+            out/usb/serial.log
+            out/usb/qemu.log
+            out/door-usb.img.sha256
+            out/graphics-serial.log
+            out/graphics-qemu.log
+            out/vm_keyboard/graphics-serial.log
+            out/vm_keyboard/graphics-qemu.log
+            out/door.iso.sha256
+            out/ud/serial.log
+            out/ud/qemu.log
+            out/np/serial.log
+            out/np/qemu.log
+            out/pf/serial.log
+            out/pf/qemu.log
+            out/user_read/serial.log
+            out/user_read/qemu.log
+            out/user_nx/serial.log
+            out/user_nx/qemu.log
+            out/user_ud/serial.log
+            out/user_ud/qemu.log
+            out/user_de/serial.log
+            out/user_de/qemu.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload ISO when run manually
+        if: github.event_name == 'workflow_dispatch' && success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-m0-iso
+          path: out/door.iso
+          retention-days: 7

@@ -1,0 +1,38 @@
+#include "../src/keyboard.h"
+#include <assert.h>
+
+int main(void) {
+    DoorKeyboard kb = {0};
+    assert(door_keyboard_decode(&kb, 0x17) == 'i');
+    assert(door_keyboard_decode(&kb, 0x97) == -1);
+    assert(door_keyboard_decode(&kb, 0x0e) == '\b');
+    assert(door_keyboard_decode(&kb, 0x1c) == '\r');
+    assert(door_keyboard_decode(&kb, 0x2a) == -1);
+    assert(door_keyboard_decode(&kb, 0x36) == -1);
+    assert(door_keyboard_decode(&kb, 0xaa) == -1);
+    assert(door_keyboard_decode(&kb, 0x13) == 'R');
+    assert(door_keyboard_decode(&kb, 0xb6) == -1);
+    assert(door_keyboard_decode(&kb, 0x13) == 'r');
+    const uint8_t ignored[] = {0xe0,0x2a,0xe0,0x37,0xe0,0xb7,0xe0,0xaa,
+                               0xe1,0x1d,0x45,0xe1,0x9d,0xc5,0xff};
+    for (unsigned i = 0; i < sizeof ignored; ++i)
+        assert(door_keyboard_decode(&kb, ignored[i]) == -1);
+    assert(door_keyboard_decode(&kb, 0x35) == '/');
+    assert(door_keyboard_decode(&kb, 0x0b) == '0');
+    DoorMouse mouse = {0};
+    DoorMouseEvent event;
+    assert(!door_mouse_decode(&mouse, 0, &event));
+    assert(!door_mouse_decode(&mouse, 0x19, &event));
+    assert(!door_mouse_decode(&mouse, 200, &event));
+    assert(door_mouse_decode(&mouse, 30, &event));
+    assert(event.left && event.dx == -56 && event.dy == -30);
+    assert(!door_mouse_decode(&mouse, 0x28, &event));
+    assert(!door_mouse_decode(&mouse, 12, &event));
+    assert(door_mouse_decode(&mouse, 245, &event));
+    assert(!event.left && event.dx == 12 && event.dy == 11);
+    assert(!door_mouse_decode(&mouse, 0xc8, &event));
+    assert(!door_mouse_decode(&mouse, 10, &event));
+    assert(door_mouse_decode(&mouse, 10, &event));
+    assert(event.dx == 0 && event.dy == 0);
+    return 0;
+}

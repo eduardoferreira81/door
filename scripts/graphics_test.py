@@ -1,0 +1,687 @@
+"""Capture pixels drawn by the Door kernel, not the UEFI console."""
+import argparse
+import json
+import re
+import select
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from console_test import OVMF_CODE, OVMF_VARS, ROOT, connect
+
+
+def await_serial(client, transcript, marker, timeout):
+    deadline = time.monotonic() + timeout
+    seen = bytearray()
+    while marker not in seen:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([client], [], [], left)[0]:
+            raise TimeoutError(f"serial did not produce {marker!r}")
+        block = client.recv(4096)
+        if not block:
+            raise EOFError(f"QEMU serial closed before {marker!r}")
+        transcript.write(block)
+        transcript.flush()
+        seen.extend(block)
+        if len(seen) > 65536:
+            raise RuntimeError("serial output exceeded 64 KiB")
+        if b"DOOR_GFX_SKIPPED" in seen:
+            raise RuntimeError("guest rejected the virtual framebuffer")
+    return bytes(seen)
+
+
+def execute(channel, command, arguments=None):
+    request = {"execute": command}
+    if arguments is not None:
+        request["arguments"] = arguments
+    channel.write((json.dumps(request) + "\n").encode())
+    while True:
+        message = json.loads(channel.readline())
+        if "return" in message:
+            return
+        if "error" in message:
+            raise RuntimeError(f"{command}: {message['error']}")
+
+
+def check_pixels(path):
+    with Image.open(path) as capture:
+        assert capture.format == "PNG"
+        image = capture.convert("RGB")
+        w, h = image.size
+        assert 320 <= w <= 4096 and 240 <= h <= 2160
+        width = w if w*9//16 <= h else h*16//9
+        height = min(h, w*9//16)
+        left, top = (w-width)//2, (h-height)//2
+        source = ROOT / "assets" / "branding" / "boot" / "nexus-flow-preview.png"
+        with Image.open(source) as preview:
+            expected = preview.convert("RGB").resize((512, 288), Image.Resampling.LANCZOS)
+        # Probe the official mark, its opening, the navy background, and the status bar.
+        for x, y in ((8,8), (244,91), (234,119), (256,116), (277,123),
+                     (214,207), (236,207), (267,207), (304,207), (456,140)):
+            point = (left + (2*x+1)*width//1024, top + (2*y+1)*height//576)
+            p, q = image.getpixel(point), expected.getpixel((x,y))
+            assert max(abs(a-b) for a,b in zip(p,q)) < 49, (point, p, q)
+        print(f"Door Nexus Flow boot: reference colors and silhouette validated at {w}x{h}.")
+
+
+def check_keyboard(channel, serial, transcript):
+    keys = [("i", b"i"), ("n", b"n"), ("f", b"f"), ("x", b"x"),
+            ("backspace", b"\b \b"), ("o", b"o")]
+    for key, echo in keys:
+        send_key(channel, key)
+        assert await_serial(serial, transcript, echo, 5) == echo
+    send_key(channel, "ret")
+    response = await_serial(serial, transcript, b"door> ", 5)
+    assert b"Door x86-64 | kernel proprio | boot UEFI\r\n" in response, response
+    # The normal serial channel still works in the keyboard-enabled image.
+    serial.sendall(b"mem\r")
+    response = await_serial(serial, transcript, b"door> ", 5)
+    assert b"Paginas no alocador de RAM: 64\r\n" in response, response
+    print("PS/2 keyboard edited and submitted a command; serial console still passed.")
+
+
+def send_key(channel, key):
+    execute(channel, "input-send-event", {"events": [
+        {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+        for down in (True, False)
+    ]})
+
+
+def check_focus(channel, serial, transcript, path):
+    for marker in (b"OVERVIEW", b"SYSTEM", b"TERMINAL", b"CALCULATOR", b"OVERVIEW"):
+        send_key(channel, "tab")
+        await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
+    for marker in (b"CALCULATOR", b"TERMINAL"):
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+            for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
+        ]})
+        await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        x, y = (frame.width-768)//2, (frame.height-472)//2
+        assert frame.getpixel((x+420, y+430)) == (0x00, 0xc8, 0xff)
+        assert frame.getpixel((x+70, y+113)) == (0x11, 0x1e, 0x37)
+        assert frame.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
+    print("Door desktop focus: Tab, Shift+Tab, Enter, and restored focus verified in QEMU.")
+
+
+def check_calc(channel, serial, transcript, path, mouse, w, h):
+    def display(value):
+        await_serial(serial, transcript, b"DOOR_CALC_DISPLAY " + value + b"\r\n", 5)
+
+    x, y = (w-380)//2, (h-368)//2
+    send_key(channel, "c")
+    display(b"0")
+    send_key(channel, "7")
+    display(b"7")
+    plus = (x+16+3*89+40, y+128+3*58+24)
+    click_at(channel, mouse, plus)
+    display(b"7")
+    send_key(channel, "5")
+    display(b"5")
+    send_key(channel, "ret")
+    display(b"12")
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        assert frame.getpixel((x+190, y)) == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((x+16+2*89+8, y+128+3*58+8)) == (0x79, 0xdc, 0xff)
+        # Result glyphs are inside the app display, with anti-aliased edges.
+        result = frame.crop((x+303, y+63, x+352, y+104)).convert("RGB")
+        palette = set(result.getdata())
+        assert (0xf3, 0xef, 0xff) in palette and (0x18, 0x15, 0x25) in palette
+        assert len(palette) >= 12
+        columns = [any(result.getpixel((col, row)) == (0xf3, 0xef, 0xff)
+                       for row in range(result.height)) for col in range(result.width)]
+        assert sum(v and not (i and columns[i-1]) for i, v in enumerate(columns)) == 2
+    for key, value in (("9", b"9"), ("slash", b"9"), ("0", b"0"), ("ret", b"Erro"),
+                       ("c", b"0")):
+        send_key(channel, key)
+        display(value)
+    click_at(channel, plus, (x+350, y+24))
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    send_key(channel, "c")
+    display(b"0")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door calculator: keyboard and pointer, 7 + 5 = 12, divide-by-zero, and close verified in QEMU.")
+
+
+def check_window_drag(channel, serial, transcript, directory, out, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as picture:
+            return picture.convert("RGB")
+
+    moved = b"DOOR_WINDOW_MOVED\r\n"
+    display = b"DOOR_CALC_DISPLAY "
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    mouse = cx+350, cy+24  # Calculator close in the previous test.
+    background = capture(directory / "before-terminal.png")
+    send_key(channel, "t")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "i")
+    await_serial(serial, transcript, b"i", 5)
+    before = capture(directory / "before-drag.png")
+    title = tx+180, ty+24
+    dx, dy = -72, 57
+    mouse2 = title[0]+dx, title[1]+dy
+    drag_at(channel, mouse, title, mouse2)
+    await_serial(serial, transcript, moved, 5)
+    after = capture(out / "door-terminal-moved.png")
+    box = tx+12, ty+50, tx+596, ty+304
+    dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
+    assert after.getpixel((tx+dx+304, ty+dy)) == (0x4d, 0x86, 0xff)
+    assert before.crop(box).tobytes() == after.crop(dest).tobytes()
+    exposed = tx+100, ty, tx+400, ty+dy
+    assert after.crop(exposed).tobytes() == background.crop(exposed).tobytes()
+    # Force the normal full-scene path and compare every pixel at the same cursor position.
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    full = capture(directory / "full-repaint.png")
+    assert after.tobytes() == full.tobytes(), "partial drag repaint differs from full repaint"
+    print("Door dirty redraw: exposed desktop and full framebuffer equivalence verified in QEMU.")
+    for key in "nfo":
+        send_key(channel, key)
+        await_serial(serial, transcript, key.encode(), 5)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
+
+    drag_at(channel, mouse2, mouse2, (0, 0))
+    await_serial(serial, transcript, moved, 5)
+    clamped = capture(directory / "clamped.png")
+    assert clamped.getpixel((8+304, 8)) == (0x4d, 0x86, 0xff)
+    mouse = 8+580, 8+24
+    click_at(channel, (0, 0), mouse)
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+
+    send_key(channel, "c")
+    await_serial(serial, transcript, display+b"0\r\n", 5)
+    send_key(channel, "7")
+    await_serial(serial, transcript, display+b"7\r\n", 5)
+    plus = cx+16+307, cy+128+3*58+24
+    click_at(channel, mouse, plus)
+    await_serial(serial, transcript, display+b"7\r\n", 5)
+    title = cx+150, cy+24
+    dx, dy = 64, 55
+    mouse = title[0]+dx, title[1]+dy
+    drag_at(channel, plus, title, mouse)
+    await_serial(serial, transcript, moved, 5)
+    five = cx+dx+16+89+40, cy+dy+128+58+24
+    click_at(channel, mouse, five)
+    await_serial(serial, transcript, display+b"5\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, display+b"12\r\n", 5)
+    calc = capture(out / "door-calculator-moved.png")
+    assert calc.getpixel((cx+dx+190, cy+dy)) == (0x4d, 0x86, 0xff)
+    click_at(channel, five, (cx+dx+350, cy+dy+24))
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door draggable windows: placement, screen bounds, retained terminal input and calculator state verified in QEMU.")
+    return cx+dx+350, cy+dy+24
+
+
+def check_start(channel, serial, transcript, out, mouse, w, h):
+    x, y = (w-768)//2, (h-472)//2
+    top = x+32, y+28
+    click_at(channel, mouse, top)
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    send_key(channel, "tab")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    path = out / "door-start-menu.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        frame = capture.convert("RGB")
+        assert frame.getpixel((x+200, y+61+41+40+12)) == (0x24, 0x48, 0x78)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    send_key(channel, "m")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    click_at(channel, top, (x+60, y+61+41+80+15))
+    await_serial(serial, transcript, b"DOOR_CALC_DISPLAY 0\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door Nexus Flow Start menu: keyboard and pointer launched the native apps in QEMU.")
+    return x+60, y+61+41+80+15
+
+
+def check_two_windows(channel, serial, transcript, directory, out, mouse, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as f:
+            return f.convert("RGB")
+
+    def calc(value):
+        await_serial(serial, transcript, b"DOOR_CALC_DISPLAY " + value + b"\r\n", 5)
+
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    terminal_pixel, calc_pixel = (tx+64, ty), (cx+190, cy)
+    foreground, back = (0x4d,0x86,0xff), (0x31,0x40,0x64)
+    send_key(channel, "f2")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "i")
+    await_serial(serial, transcript, b"i", 5)
+    send_key(channel, "f3")
+    calc(b"0")
+    send_key(channel, "7")
+    calc(b"7")
+    first = capture(directory / "before-background-output.png")
+    assert first.getpixel(terminal_pixel) == back
+    assert first.getpixel(calc_pixel) == foreground
+    # The serial channel still updates the terminal behind the calculator.
+    serial.sendall(b"nfo\r")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
+    both = capture(out / "door-two-windows.png")
+    region = cx+16, cy+46, cx+364, cy+352
+    assert first.crop(region).tobytes() == both.crop(region).tobytes()
+
+    send_key(channel, "f6")
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_TERMINAL\r\n", 5)
+    raised = capture(directory / "terminal-raised.png")
+    assert raised.getpixel(terminal_pixel) == foreground
+    assert raised.getpixel(calc_pixel) == back
+    # A click on the exposed title raises the other app without resetting it.
+    click_at(channel, mouse, (cx+150,cy+21))
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_CALC\r\n", 5)
+    send_key(channel, "5")
+    calc(b"75")
+    send_key(channel, "f6")
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    send_key(channel, "1")
+    calc(b"751")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door multiple windows: stacking, F6, mouse focus, background output, and state verified in QEMU.")
+    return cx+150,cy+21
+
+
+def check_minimize(channel, serial, transcript, out, mouse, w, h):
+    def wait(mark):
+        return await_serial(serial, transcript, mark, 5)
+
+    def display(value):
+        wait(b"DOOR_CALC_DISPLAY " + value + b"\r\n")
+
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    x, y = (w-768)//2, (h-472)//2
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    send_key(channel, "i")
+    wait(b"i")
+    send_key(channel, "f4")
+    wait(b"DOOR_APP_MINIMIZED_TERMINAL\r\n")
+    serial.sendall(b"nfo\r")
+    assert b"kernel proprio" in wait(b"door> ")
+    path = out / "door-minimized.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as picture:
+        frame = picture.convert("RGB")
+        assert frame.getpixel((x+486,y+463)) == (0x8b,0x9e,0xbd)
+        assert frame.getpixel((tx+304,ty)) != (0x4d,0x86,0xff)
+    dock = x+452,y+448
+    click_at(channel, mouse, dock)
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    # The status from the formerly hidden command is now visible in the terminal.
+    path = out / "door-restored-terminal.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as picture:
+        frame = picture.convert("RGB")
+        assert frame.getpixel((x+486,y+463)) == (0x00,0xc8,0xff)
+        assert frame.getpixel((tx+304,ty)) == (0x4d,0x86,0xff)
+        assert frame.getpixel((tx+20+5*12+2,ty+58+2*16+4)) == (0xe7,0xf6,0xff)
+
+    send_key(channel, "f3")
+    display(b"0")
+    send_key(channel, "8")
+    display(b"8")
+    click = cx+16+3*89+40,cy+128+3*58+24
+    click_at(channel, dock, click)
+    display(b"8")
+    click_at(channel, click, (cx+380-68,cy+24))
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "2")
+    display(b"2")
+    send_key(channel, "ret")
+    display(b"10")
+    print("Door minimize: mouse/F4, dock/F3 restore, task indicators and preserved app state passed in QEMU.")
+    return cx+380-68,cy+24
+
+
+def check_reveal(channel, serial, transcript, out, mouse, w, h):
+    def wait(marker):
+        await_serial(serial, transcript, marker, 5)
+
+    x,y=(w-768)//2,(h-472)//2
+    calc=(w//2,(h-368)//2)
+    terminal=((w-608)//2+64,(h-316)//2)
+    blue=(0x4d,0x86,0xff)
+    send_key(channel,"f5")
+    wait(b"DOOR_WORKSPACE_REVEALED\r\n")
+    path=out/"door-show-desktop.png"
+    execute(channel,"screendump",{"filename":str(path),"format":"png"})
+    with Image.open(path) as frame:
+        assert frame.getpixel((x+486,y+463))[:3]==(0x8b,0x9e,0xbd)
+        assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
+        assert frame.getpixel(calc)[:3]!=blue and frame.getpixel(terminal)[:3]!=blue
+    button=(x+731,y+449)
+    click_at(channel,mouse,button)
+    wait(b"DOOR_WORKSPACE_RESTORED\r\n")
+    # '+' on the calculator keypad, avoiding host keyboard layout assumptions.
+    plus=((w-380)//2+16+3*89+40,(h-368)//2+128+3*58+24)
+    click_at(channel,button,plus)
+    wait(b"DOOR_CALC_DISPLAY 10\r\n")
+    send_key(channel,"6")
+    wait(b"DOOR_CALC_DISPLAY 6\r\n")
+    send_key(channel,"ret")
+    wait(b"DOOR_CALC_DISPLAY 16\r\n")
+    calc_task=(x+615,y+448)
+    click_at(channel,plus,calc_task)
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    send_key(channel,"f5")
+    wait(b"DOOR_WORKSPACE_REVEALED\r\n")
+    click_at(channel,calc_task,button)
+    wait(b"DOOR_WORKSPACE_RESTORED\r\n")
+    execute(channel,"screendump",{"filename":str(out/"door-workspace-restored.png"),"format":"png"})
+    with Image.open(out/"door-workspace-restored.png") as frame:
+        assert frame.getpixel(terminal)[:3]==blue
+        assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
+    print("Door Show Desktop: keyboard hide, pointer restore, preserved focus and previously minimized apps verified in QEMU.")
+
+
+def check_terminal_pixels(path, desktop=False):
+    with Image.open(path) as capture:
+        assert capture.format == "PNG"
+        image = capture.convert("RGB")
+        scale = 2 if image.width >= 640 else 1
+        foreground = (0xe7, 0xf6, 0xff)
+        background = (0x10, 0x1b, 0x2d)
+        # In INFO the edited final O must be visible, not the discarded X.
+        checks = [
+            (0, 0, 0, 0, foreground),  # D of DOOR CONSOLE
+            (1, 9, 0, 0, background),
+            (1, 9, 1, 0, foreground),  # O of INFO
+            (2, 5, 1, 2, foreground),  # X of X86-64 in the response
+            (5, 0, 0, 0, foreground),  # P of the serial MEM response
+        ]
+        left, top = 8, 8
+        if desktop:
+            x, y = (image.width - 608)//2, (image.height - 316)//2
+            left, top = x + 20, y + 58
+            assert image.getpixel((x + 304, y)) == (0x4d, 0x86, 0xff)
+            assert image.getpixel((x + 574, y + 12)) == (0x23, 0x48, 0x79)
+            # System sidebar remains visible behind the terminal.
+            sx, sy = (image.width - 768)//2, (image.height - 472)//2
+            assert image.getpixel((sx + 17, sy + 183)) == (0x24, 0x48, 0x78)
+            checks = checks[:4]
+        for row, col, gx, gy, color in checks:
+            point = left + (6*col + gx)*scale, top + (8*row + gy)*scale
+            actual = image.getpixel(point)
+            assert actual == color, (point, actual, color)
+        print("Door console screenshot validated: corrected command and visible responses.")
+
+
+def move_at(channel, start, target):
+    dx, dy = target[0] - start[0], target[1] - start[1]
+    while dx or dy:
+        x, y = max(-100, min(100, dx)), max(-100, min(100, dy))
+        execute(channel, "input-send-event", {"events": [
+            {"type": "rel", "data": {"axis": axis, "value": value}}
+            for axis, value in (("x", x), ("y", y)) if value
+        ]})
+        time.sleep(0.06)
+        dx, dy = dx - x, dy - y
+def left_button(channel, down):
+    execute(channel, "input-send-event", {"events": [
+        {"type": "btn", "data": {"down": down, "button": "left"}}
+    ]})
+
+
+def click_at(channel, start, target):
+    move_at(channel, start, target)
+    left_button(channel, True)
+    left_button(channel, False)
+
+
+def drag_at(channel, start, title, release):
+    move_at(channel, start, title)
+    left_button(channel, True)
+    time.sleep(0.06)
+    move_at(channel, title, release)
+    left_button(channel, False)
+
+
+def click_system_with_mouse(channel, serial, transcript, overview, capture):
+    with Image.open(overview) as frame:
+        w, h = frame.size
+    target = ((w - 768)//2 + 55, (h - 472)//2 + 178)
+    click_at(channel, (w//2, h//2), target)
+    await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+    execute(channel, "screendump", {"filename": str(capture), "format": "png"})
+    with Image.open(capture) as frame:
+        image = frame.convert("RGB")
+        assert image.getpixel((target[0] + 1, target[1] + 4)) == (255, 255, 255), target
+    print("Door desktop: real PS/2 pointer movement and click validated in QEMU.")
+    return target, (w, h)
+
+
+def check_desktop_wallpaper(frame, top, bottom):
+    source = ROOT / "assets" / "branding" / "wallpapers" / "nexus-flow-fhd.jpg"
+    w, h = frame.size
+    sw = max(w, (h * 16 + 8) // 9)
+    sh = max(h, (w * 9 + 15) // 16)
+    dx, dy = (sw - w) // 2, (sh - h) // 2
+    with Image.open(source) as picture:
+        expected = picture.convert("RGB").resize((sw, sh), Image.Resampling.LANCZOS)
+    rows = (*range(4, top - 2, 7), *range(bottom + 3, h - 3, 7))
+    errors = []
+    colorful = 0
+    for y in rows:
+        for x in range(4, w - 3, 13):
+            ref = expected.getpixel((x + dx, y + dy))
+            got = frame.getpixel((x, y))
+            delta = sum(abs(a - b) for a, b in zip(ref, got))
+            errors.append(delta)
+            if ref[2] > 110 and ref[2] - ref[0] > 65 and delta < 30:
+                colorful += 1
+    assert len(errors) > 150 and colorful >= 8, (len(errors), colorful)
+    assert sum(errors) / len(errors) < 12, "wallpaper differs from the official desktop composition"
+    print("Door desktop wallpaper: framebuffer matches the official Nexus Flow source and cover crop.")
+
+
+def check_session_numbers(frame, x, y, pages):
+    header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
+    background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
+
+    def label(key, left, top, ink, cell=0):
+        dimensions = re.search(r"label_" + key + r" = \{(\d+), (\d+),", header)
+        encoded = re.search(r"mask_" + key + r"\[\] = \{([^}]*)\}", header)
+        assert dimensions and encoded, key
+        w, h = (int(n) for n in dimensions.groups())
+        alpha = []
+        for byte in re.findall(r"0x([0-9a-f]{2})", encoded[1]):
+            run = int(byte, 16)
+            alpha.extend([run & 15] * ((run >> 4) + 1))
+        assert len(alpha) == w * h
+        if cell:
+            left += (cell - w) // 2
+        expected = [tuple((b * (15 - a) + fg * a + 7) // 15
+                          for b, fg in zip(background, ink)) for a in alpha]
+        assert list(frame.crop((left, top, left + w, top + h)).getdata()) == expected, key
+
+    def number(value, left, top):
+        for digit in str(value):
+            label("calc_" + digit, left, top, foreground, cell=18)
+            left += 18
+        return left
+
+    muted = (0xa9, 0xba, 0xdb)
+    mib = pages // 256
+    large = mib >= 10**9
+    unit = number(mib // 1024 if large else mib, x + 482, y + 210)
+    label("unit_gib" if large else "unit_mib", unit + 5, y + 217, muted)
+    sign = number(frame.width, x + 482, y + 286)
+    label("calc_12", sign + 5, y + 290, muted)
+    number(frame.height, sign + 24, y + 286)
+    print(f"Door desktop system: boot map {mib} MiB and {frame.width}x{frame.height} framebuffer verified.")
+
+
+def check_desktop_pixels(home, system, restored, pages):
+    with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
+        assert overview.size == details.size == back.size
+        a, b, c = (im.convert("RGB") for im in (overview, details, back))
+        assert a.tobytes() == c.tobytes()
+        x, y = (a.width - 768) // 2, (a.height - 472) // 2
+        check_desktop_wallpaper(a, y, y + 472)
+        assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
+        assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
+        assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
+        assert b.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
+        mark = set(a.crop((x+548, y+156, x+700, y+307)).getdata())
+        assert any(g > 160 and bl > 200 and r < 65 for r, g, bl in mark)
+        assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
+        assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
+        assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
+        check_session_numbers(b, x, y, pages)
+        # Edge coverage is blended, not limited to solid/blank glyph blocks.
+        title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
+        assert (0xf3, 0xef, 0xff) in title and (0x17, 0x28, 0x4a) in title
+        assert len(title) >= 12, title
+        print("Door desktop: antialiased typography, overview, system, return, and terminal validated in QEMU.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--keyboard", action="store_true")
+    group.add_argument("--desktop", action="store_true")
+    opts = parser.parse_args()
+    keyboard = opts.keyboard or opts.desktop
+    out = ROOT / "out" / ("vm_desktop" if opts.desktop else "vm_keyboard" if keyboard else "")
+    capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
+    system = out / "door-system.png"
+    restored = out / "door-restored.png"
+    pointer = out / "door-pointer.png"
+    pointer.unlink(missing_ok=True)
+    system.unlink(missing_ok=True)
+    restored.unlink(missing_ok=True)
+    capture.unlink(missing_ok=True)
+    terminal = out / "door-console.png"
+    terminal.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
+         (out / "graphics-serial.log").open("wb") as transcript, \
+         (out / "graphics-qemu.log").open("wb") as errors:
+        directory = Path(tmp)
+        vars_file = directory / "vars.fd"
+        shutil.copyfile(OVMF_VARS, vars_file)
+        qmp_path, serial_path = directory / "qmp", directory / "serial"
+        args = [
+            "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
+            "-drive", f"if=pflash,format=raw,file={vars_file}",
+            "-cdrom", str(out / "door.iso"), "-boot", "order=d",
+            "-display", "none", "-vga", "std", "-monitor", "none",
+            "-nic", "none", "-no-reboot",
+            "-serial", f"unix:{serial_path},server=on,wait=on",
+            "-qmp", f"unix:{qmp_path},server=on,wait=off",
+        ]
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=errors) as qemu:
+            try:
+                with connect(str(serial_path), qemu) as serial:
+                    if keyboard:
+                        boot = await_serial(serial, transcript, b"door> ", 45)
+                        assert b"DOOR_GFX_READY kernel framebuffer\r\n" in boot
+                        assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
+                        if opts.desktop:
+                            assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
+                            assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
+                            memory = re.search(rb"DOOR_MEMMAP_OK conventional_pages=([0-9a-f]{16})", boot)
+                            assert memory, boot[:512]
+                            pages = int(memory[1], 16)
+                            assert pages > 0
+                    else:
+                        await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
+                    with connect(str(qmp_path), qemu) as qmp:
+                        qmp.settimeout(5)
+                        with qmp.makefile("rwb", buffering=0) as channel:
+                            assert "QMP" in json.loads(channel.readline())
+                            execute(channel, "qmp_capabilities")
+                            execute(channel, "screendump", {
+                                "filename": str(capture), "format": "png",
+                            })
+                            if opts.desktop:
+                                for key, marker, path in (
+                                        ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),
+                                        ("i", b"DOOR_DESKTOP_OVERVIEW\r\n", restored)):
+                                    send_key(channel, key)
+                                    await_serial(serial, transcript, marker, 5)
+                                    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+                                mouse, (w, h) = click_system_with_mouse(
+                                    channel, serial, transcript, capture, pointer)
+                                send_key(channel, "t")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+                            if keyboard:
+                                check_keyboard(channel, serial, transcript)
+                                execute(channel, "screendump", {
+                                    "filename": str(terminal), "format": "png",
+                                })
+                            if opts.desktop:
+                                send_key(channel, "x")
+                                await_serial(serial, transcript, b"x", 5)
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+                                after_close = directory / "after-close.png"
+                                execute(channel, "screendump", {"filename": str(after_close), "format": "png"})
+                                with Image.open(pointer) as before, Image.open(after_close) as after:
+                                    assert before.convert("RGB").tobytes() == after.convert("RGB").tobytes()
+                                send_key(channel, "t")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+                                check_keyboard(channel, serial, transcript)
+                                close = ((w-608)//2 + 580, (h-316)//2 + 24)
+                                click_at(channel, mouse, close)
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+                                print("Door terminal window: Esc restores desktop; mouse closes; command input resets.")
+                                check_focus(channel, serial, transcript, out / "door-focus.png")
+                                check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
+                                cursor = check_window_drag(channel, serial, transcript, directory, out, w, h)
+                                cursor = check_start(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
+                                cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
+                                check_reveal(channel, serial, transcript, out, cursor, w, h)
+                if opts.desktop:
+                    check_desktop_pixels(capture, system, restored, pages)
+                else:
+                    check_pixels(capture)
+                if keyboard:
+                    check_terminal_pixels(terminal, opts.desktop)
+            finally:
+                qemu.terminate()
+                try:
+                    qemu.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    qemu.kill()
+                    qemu.wait()
+
+
+if __name__ == "__main__":
+    main()

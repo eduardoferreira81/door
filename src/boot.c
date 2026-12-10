@@ -1,0 +1,739 @@
+/* Door: x86-64 UEFI handoff and bounded kernel-owned page pool. */
+#include <stddef.h>
+#include <stdint.h>
+#include "page_pool.h"
+#include "boot_layout.h"
+#include "memory_map.h"
+#include "paging.h"
+#include "segments.h"
+#include "user_layout.h"
+#include "console.h"
+#include "framebuffer.h"
+#ifdef DOOR_VM_DESKTOP
+#include "desktop_calculator.h"
+#endif
+#ifdef DOOR_VM_KEYBOARD
+#include "keyboard.h"
+#endif
+
+typedef void *Handle;
+typedef uint64_t Status;
+typedef uint64_t Uintn;
+typedef Status (*AllocatePages)(uint32_t, uint32_t, Uintn, uint64_t *);
+typedef Status (*GetMemoryMap)(Uintn *, void *, Uintn *, Uintn *, uint32_t *);
+typedef Status (*ExitBootServices)(Handle, Uintn);
+typedef struct {
+    uint32_t a;
+    uint16_t b, c;
+    uint8_t d[8];
+} EfiGuid;
+typedef Status (*LocateProtocol)(const EfiGuid *, void *, void **);
+typedef struct {
+    uint32_t version, width, height, format, masks[4], stride;
+} GopInfo;
+typedef struct {
+    uint32_t max_mode, current;
+    const GopInfo *info;
+    Uintn info_size, base, frame_size;
+} GopMode;
+typedef struct {
+    void *query_mode, *set_mode, *blt;
+    const GopMode *mode;
+} Gop;
+typedef struct {
+    unsigned char header[24];
+    void *raise_tpl, *restore_tpl;
+    AllocatePages allocate_pages;
+    void *free_pages;
+    GetMemoryMap get_memory_map;
+    void *other_services[21];
+    ExitBootServices exit_boot_services;
+    void *following_services[10];
+    LocateProtocol locate_protocol;
+} BootServices;
+typedef struct {
+    unsigned char prefix[96];
+    BootServices *boot;
+} SystemTable;
+_Static_assert(offsetof(BootServices, allocate_pages) == 40, "UEFI layout");
+_Static_assert(offsetof(BootServices, get_memory_map) == 56, "UEFI layout");
+_Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout");
+_Static_assert(offsetof(BootServices, locate_protocol) == 320, "UEFI layout");
+_Static_assert(offsetof(Gop, mode) == 24 && offsetof(GopMode, base) == 24 &&
+               offsetof(GopInfo, stride) == 32, "UEFI GOP layout");
+_Static_assert(offsetof(SystemTable, boot) == 96, "UEFI layout");
+
+#define INVALID_PARAMETER UINT64_C(0x8000000000000002)
+enum {
+    EFI_ALLOCATE_ANY_PAGES = 0, EFI_LOADER_DATA = 2,
+    DOOR_ARENA_PAGES = DOOR_POOL_PAGES + DOOR_TABLE_PAGES
+};
+
+static _Alignas(16) unsigned char memory_map[256 * 1024];
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static DoorFrame boot_frame;
+#ifdef DOOR_VM_KEYBOARD
+static bool boot_frame_visible;
+#ifdef DOOR_VM_DESKTOP
+static bool desktop_active, terminal_open, calc_open, start_open;
+static unsigned start_selected;
+static bool terminal_hidden, calc_hidden;
+static DoorCalculator calculator;
+enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
+static enum DoorApp front_app, reveal_previous;
+static unsigned reveal_mask;
+static DoorWindow terminal_window, calc_window;
+static bool dragging, drag_moved;
+static int drag_x, drag_y;
+static unsigned desktop_page, pointer_x, pointer_y;
+static uint64_t desktop_conventional_pages;
+static int desktop_focus = -1;
+static bool pointer_ready, pointer_left;
+#endif
+#endif
+
+static void capture_frame(BootServices *boot) {
+    static const EfiGuid guid = {0x9042a9de, 0x23dc, 0x4a38,
+                                 {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}};
+    void *interface = NULL;
+    if (boot->locate_protocol(&guid, NULL, &interface) || !interface) return;
+    const GopMode *mode = ((const Gop *)interface)->mode;
+    if (!mode || mode->current >= mode->max_mode || !mode->info ||
+        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return;
+    boot_frame.base = mode->base;
+    boot_frame.bytes = mode->frame_size;
+    boot_frame.width = mode->info->width;
+    boot_frame.height = mode->info->height;
+    boot_frame.stride = mode->info->stride;
+    boot_frame.format = mode->info->format;
+}
+#endif
+
+enum { COM1 = 0x3f8 };
+
+static void outb(uint16_t port, uint8_t value) {
+    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+}
+
+static uint8_t inb(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+
+static void serial_init(void) {
+    outb(COM1 + 1, 0);
+    outb(COM1 + 3, 0x80);
+    outb(COM1, 1);
+    outb(COM1 + 1, 0);
+    outb(COM1 + 3, 3);
+    outb(COM1 + 2, 0xc7);
+    outb(COM1 + 4, 0x03);
+}
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static void serial_write(const char *s);
+#ifdef DOOR_VM_DESKTOP
+static unsigned pointer_clamp(int pos, unsigned dimension) {
+    if (pos <= 0) return 0;
+    return (unsigned)pos < dimension ? (unsigned)pos : dimension - 1;
+}
+
+static DoorWindow *desktop_window(enum DoorApp app) {
+    return app == APP_TERMINAL ? &terminal_window : &calc_window;
+}
+
+static void desktop_paint_app(const DoorFrame *draw, enum DoorApp app, bool active) {
+    if (app == APP_TERMINAL) {
+        door_frame_terminal_repaint(draw, &terminal_window, active);
+    } else if (app == APP_CALC) {
+        char output[12];
+        door_calc_text(&calculator, output);
+        door_frame_calc_paint(draw, &calc_window, active);
+        door_frame_calc_display(draw, &calc_window, output, calculator.op);
+    }
+}
+
+static void desktop_paint(const DoorFrame *draw) {
+    door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
+    if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
+    if (reveal_mask) door_frame_desktop_reveal(draw, true);
+    if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
+    if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
+    if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
+    if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(draw, APP_CALC, false);
+    desktop_paint_app(draw, front_app, !start_open);
+    if (start_open) door_frame_start_menu(draw, start_selected);
+}
+
+static void desktop_refresh_frame(const DoorFrame *draw) {
+    door_frame_pointer_hide(&boot_frame);
+    desktop_paint(draw);
+    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+}
+
+static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
+
+static void desktop_cycle_focus(bool backwards) {
+    if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
+    else desktop_focus = (desktop_focus + (backwards ? 3 : 1)) % 4;
+    desktop_refresh();
+    serial_write(desktop_focus == 3 ? "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n" :
+                 desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
+                 desktop_focus == 1 ? "DOOR_DESKTOP_FOCUS_SYSTEM\r\n" :
+                                      "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
+}
+
+static void desktop_raise(enum DoorApp app) {
+    if (front_app == app) return;
+    if (app == APP_TERMINAL) terminal_hidden = false;
+    else calc_hidden = false;
+    front_app = app;
+    dragging = false;
+    desktop_refresh();
+    serial_write(app == APP_TERMINAL ? "DOOR_APP_FOCUS_TERMINAL\r\n" : "DOOR_APP_FOCUS_CALC\r\n");
+}
+
+static void desktop_calc_update(void) {
+    char output[12];
+    door_calc_text(&calculator, output);
+    door_frame_calc_display(&boot_frame, &calc_window, output, calculator.op);
+    serial_write("DOOR_CALC_DISPLAY ");
+    serial_write(output);
+    serial_write("\r\n");
+}
+
+static void desktop_calc_key(int key) {
+    if (key == 27) {
+        calc_open = calc_hidden = dragging = false;
+        front_app = terminal_open && !terminal_hidden ? APP_TERMINAL : APP_NONE;
+        desktop_refresh();
+        serial_write("DOOR_CALC_CLOSED\r\n");
+    } else if (door_calc_key(&calculator, key)) {
+        door_frame_pointer_hide(&boot_frame);
+        desktop_calc_update();
+        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    }
+}
+
+static void desktop_toggle_start(void) {
+    start_open = !start_open;
+    dragging = false;
+    if (start_open) start_selected = 0;
+    desktop_refresh();
+    serial_write(start_open ? "DOOR_START_OPEN\r\n" : "DOOR_START_CLOSED\r\n");
+}
+
+static void desktop_action(int action) {
+    if (action == 4) { desktop_toggle_start(); return; }
+    if (action < 0 || action > 3) return;
+    if (action >= 2) reveal_mask = 0;
+    const bool menu_was_open = start_open;
+    start_open = false;
+    if (action == 3 && !calc_open) {
+        door_calc_reset(&calculator);
+        door_frame_window_center(&boot_frame, &calc_window, true);
+        calc_open = true;
+        front_app = APP_CALC;
+        dragging = false;
+        desktop_refresh();
+        door_frame_pointer_hide(&boot_frame);
+        desktop_calc_update();
+        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+    } else if (action == 2 && !terminal_open) {
+        door_frame_pointer_hide(&boot_frame);
+        door_frame_window_center(&boot_frame, &terminal_window, false);
+        door_frame_terminal_open(&boot_frame, &terminal_window);
+        terminal_open = true;
+        front_app = APP_TERMINAL;
+        dragging = false;
+        desktop_refresh();
+        serial_write("DOOR_DESKTOP_TERMINAL\r\n");
+    } else if (action >= 2) {
+        enum DoorApp app = action == 2 ? APP_TERMINAL : APP_CALC;
+        if (menu_was_open && front_app == app) desktop_refresh();
+        desktop_raise(app);
+    } else if ((unsigned)action != desktop_page || menu_was_open) {
+        desktop_page = (unsigned)action;
+        desktop_refresh();
+        serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
+    }
+}
+
+static int desktop_close_terminal(void) {
+    door_frame_terminal_close();
+    terminal_open = terminal_hidden = dragging = false;
+    front_app = calc_open && !calc_hidden ? APP_CALC : APP_NONE;
+    desktop_refresh();
+    serial_write("DOOR_DESKTOP_TERMINAL_CLOSED\r\n");
+    return DOOR_CONSOLE_CANCEL_LINE;
+}
+
+static bool desktop_inside(const DoorWindow *w, unsigned x, unsigned y) {
+    return x >= w->x && x < w->x+w->w && y >= w->y && y < w->y+w->h;
+}
+
+static enum DoorApp desktop_hit_app(unsigned x, unsigned y) {
+    if (front_app != APP_NONE && desktop_inside(desktop_window(front_app), x, y)) return front_app;
+    if (terminal_open && !terminal_hidden && desktop_inside(&terminal_window, x, y)) return APP_TERMINAL;
+    if (calc_open && !calc_hidden && desktop_inside(&calc_window, x, y)) return APP_CALC;
+    return APP_NONE;
+}
+
+static void desktop_minimize(void) {
+    if (front_app == APP_TERMINAL) {
+        terminal_hidden = true;
+        front_app = calc_open && !calc_hidden ? APP_CALC : APP_NONE;
+        dragging = false;
+        desktop_refresh();
+        serial_write("DOOR_APP_MINIMIZED_TERMINAL\r\n");
+    } else if (front_app == APP_CALC) {
+        calc_hidden = true;
+        front_app = terminal_open && !terminal_hidden ? APP_TERMINAL : APP_NONE;
+        dragging = false;
+        desktop_refresh();
+        serial_write("DOOR_APP_MINIMIZED_CALC\r\n");
+    }
+}
+
+static void desktop_reveal(void) {
+    if (reveal_mask) {
+        if (reveal_mask & 1u) terminal_hidden = false;
+        if (reveal_mask & 2u) calc_hidden = false;
+        front_app = reveal_previous;
+        reveal_mask = 0;
+        desktop_refresh();
+        serial_write("DOOR_WORKSPACE_RESTORED\r\n");
+    } else {
+        const bool terminal_visible = terminal_open && !terminal_hidden;
+        const bool calc_visible = calc_open && !calc_hidden;
+        if (!(terminal_visible || calc_visible)) return;
+        reveal_mask = (terminal_visible ? 1u : 0u) | (calc_visible ? 2u : 0u);
+        reveal_previous = front_app;
+        if (terminal_visible) terminal_hidden = true;
+        if (calc_visible) calc_hidden = true;
+        front_app = APP_NONE;
+        dragging = false;
+        desktop_refresh();
+        serial_write("DOOR_WORKSPACE_REVEALED\r\n");
+    }
+}
+
+static int desktop_click(unsigned x, unsigned y) {
+    if (start_open) {
+        const int item = door_frame_start_hit(&boot_frame, x, y);
+        if (item >= 0) desktop_action(item);
+        else desktop_toggle_start();
+        return -1;
+    }
+    const enum DoorApp app = desktop_hit_app(x, y);
+    if (app == APP_NONE) {
+        const int task = door_frame_desktop_task_hit(&boot_frame, x, y);
+        if (task == 5) desktop_reveal();
+        else if ((task == 2 && front_app == APP_TERMINAL) ||
+                 (task == 3 && front_app == APP_CALC)) desktop_minimize();
+        else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+        return -1;
+    }
+    desktop_raise(app);
+    const DoorWindow *w = desktop_window(app);
+    if (door_frame_window_minimize_hit(w, x, y)) desktop_minimize();
+    else if (door_frame_window_title_hit(w, x, y)) {
+        drag_x = (int)x - (int)w->x;
+        drag_y = (int)y - (int)w->y;
+        dragging = true;
+        drag_moved = false;
+    } else if (app == APP_TERMINAL && door_frame_window_close_hit(w, x, y)) {
+        return desktop_close_terminal();
+    } else if (app == APP_CALC) desktop_calc_key(door_frame_calc_hit(w, x, y));
+    return -1;
+}
+#endif
+
+static int console_read(void) {
+    if (inb(COM1 + 5) & 1) return inb(COM1);
+#ifdef DOOR_VM_KEYBOARD
+    const int key = door_keyboard_vm_poll();
+#ifdef DOOR_VM_DESKTOP
+    DoorMouseEvent mouse;
+    if (door_mouse_vm_take(&mouse) && desktop_active) {
+        const unsigned x = pointer_clamp((int)pointer_x + mouse.dx, boot_frame.width);
+        const unsigned y = pointer_clamp((int)pointer_y + mouse.dy, boot_frame.height);
+        const bool new_position = x != pointer_x || y != pointer_y;
+        pointer_x = x;
+        pointer_y = y;
+        const bool click = mouse.left && !pointer_left;
+        pointer_left = mouse.left;
+        if (dragging) {
+            DoorWindow *win = desktop_window(front_app);
+            const DoorWindow before = *win;
+            if (door_frame_window_move(&boot_frame, win, (int)x - drag_x, (int)y - drag_y)) {
+                DoorFrame dirty;
+                door_frame_window_damage(&boot_frame, &dirty, &before, win);
+                drag_moved = true;
+                desktop_refresh_frame(&dirty);
+            } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (!mouse.left) {
+                dragging = false;
+                if (drag_moved) serial_write("DOOR_WINDOW_MOVED\r\n");
+            }
+        } else {
+            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (click) {
+                int event = desktop_click(x, y);
+                if (event >= 0) return event;
+            }
+        }
+    }
+    if (desktop_active && key >= 0) {
+        if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
+            desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
+            return -1;
+        }
+        if (!start_open && key == DOOR_KEY_F5) { desktop_reveal(); return -1; }
+        if (!start_open && key == DOOR_KEY_F4) { desktop_minimize(); return -1; }
+        if (key == DOOR_KEY_F6) {
+            if (!start_open && terminal_open && !terminal_hidden && calc_open && !calc_hidden)
+                desktop_raise(front_app == APP_TERMINAL ? APP_CALC : APP_TERMINAL);
+            return -1;
+        }
+        if (start_open) {
+            if (key == 27 || key == 'm' || key == 'M') desktop_toggle_start();
+            else if (key == '\r') desktop_action(1 + (int)start_selected);
+            else if (key == '\t' || key == DOOR_KEY_BACKTAB) {
+                start_selected = (start_selected + (key == DOOR_KEY_BACKTAB ? 2 : 1)) % 3;
+                desktop_refresh();
+                serial_write("DOOR_START_FOCUS\r\n");
+            }
+            return -1;
+        }
+        if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
+        if (front_app == APP_TERMINAL) {
+            if (key == 27) return desktop_close_terminal();
+            return key == DOOR_KEY_BACKTAB ? -1 : key;
+        }
+        if (key == 'm' || key == 'M') desktop_toggle_start();
+        else if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
+        else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
+        else if (key == 'c' || key == 'C') desktop_action(3);
+        else if (key == 't' || key == 'T') desktop_action(2);
+        else if (key == 's' || key == 'S') desktop_action(1);
+        else if (key == 'i' || key == 'I') desktop_action(0);
+        return -1;
+    }
+#endif
+    if (key == DOOR_KEY_BACKTAB) return -1; /* Not text input for the shell. */
+    if (key >= 0 && boot_frame_visible) door_frame_console_start(&boot_frame);
+    return key;
+#else
+    return -1;
+#endif
+}
+#endif
+
+static void serial_write(const char *s) {
+    while (*s) {
+        unsigned wait = 100000;
+        while (!(inb(COM1 + 5) & 0x20) && --wait) {}
+        if (!wait) return;
+        outb(COM1, (uint8_t)*s++);
+    }
+}
+
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+static void console_write(const char *s) {
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && (front_app != APP_TERMINAL || start_open)) {
+        /* The serial channel shares the shell model, not foreground pixels. */
+        door_frame_console_store(s);
+        if (!terminal_hidden) desktop_refresh();
+        serial_write(s);
+        return;
+    }
+#endif
+#ifdef DOOR_VM_KEYBOARD
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && pointer_ready) door_frame_pointer_hide(&boot_frame);
+#endif
+    door_frame_console_write(s);
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+#endif
+#endif
+    serial_write(s);
+}
+#endif
+
+static __attribute__((noreturn)) void halt(void) {
+    for (;;) __asm__ volatile("cli; hlt" ::: "memory");
+}
+
+static void serial_hex(uint64_t value) {
+    static const char digits[] = "0123456789abcdef";
+    char encoded[17];
+    for (unsigned i = 0; i < 16; ++i)
+        encoded[i] = digits[(value >> (60u - 4u * i)) & 15u];
+    encoded[16] = 0;
+    serial_write(encoded);
+}
+
+__attribute__((noreturn)) void door_report_exception(uint64_t vector,
+                                                      uint64_t error,
+                                                      uint64_t rip) {
+    serial_write("DOOR_FATAL vector=");
+    serial_hex(vector);
+    serial_write(" error=");
+    serial_hex(error);
+    serial_write(" rip=");
+    serial_hex(rip);
+    if (vector == 14) {
+        uint64_t address;
+        __asm__ volatile("mov %%cr2, %0" : "=r"(address));
+        serial_write(" cr2=");
+        serial_hex(address);
+    }
+    serial_write("\r\n");
+    halt();
+}
+
+#ifdef DOOR_FAULT_VECTOR
+void door_fault_probe(void);
+#endif
+
+static PagePool conventional_pool;
+
+static bool kernel_pool_selftest(PagePool *pool, uintptr_t arena, unsigned pages) {
+    if (!pool_init_sized(pool, arena, pages)) return false;
+    for (unsigned i = 0; i < pages; ++i) {
+        uintptr_t frame = pool_alloc(pool);
+        if (frame != arena + (uintptr_t)i * DOOR_PAGE_SIZE) return false;
+        *(volatile uint64_t *)frame = UINT64_C(0x444f4f5200000000) | i;
+    }
+    if (pool_alloc(pool) != 0) return false;
+    for (unsigned i = 0; i < pages; ++i) {
+        uintptr_t frame = arena + (uintptr_t)i * DOOR_PAGE_SIZE;
+        if (*(volatile uint64_t *)frame != (UINT64_C(0x444f4f5200000000) | i))
+            return false;
+        *(volatile uint64_t *)frame = 0;
+    }
+    if (pool_free(pool, arena + 1) ||
+        pool_free(pool, arena + pages * DOOR_PAGE_SIZE) ||
+        !pool_free(pool, arena) || pool_free(pool, arena) ||
+        pool_alloc(pool) != arena || pool_alloc(pool) != 0)
+        return false;
+    for (unsigned i = 0; i < pages; ++i)
+        if (!pool_free(pool, arena + (uintptr_t)i * DOOR_PAGE_SIZE)) return false;
+    return true;
+}
+
+_Alignas(16) unsigned char door_stack[DOOR_STACK_SIZE];
+__attribute__((noreturn)) void door_enter_kernel(Uintn, Uintn, uint32_t, uint64_t);
+bool door_idt_init_and_test(void);
+bool door_timer_selftest(void);
+
+__attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
+                                                       uint32_t version,
+                                                       uint64_t arena) {
+    __asm__ volatile("cli" ::: "memory");
+    serial_init();
+    volatile uint64_t stack_probe = 0;
+    uintptr_t probe = (uintptr_t)&stack_probe;
+    uintptr_t low = (uintptr_t)door_stack;
+    if (probe < low || probe - low > DOOR_STACK_SIZE - sizeof stack_probe) {
+        serial_write("DOOR_BOOT_FAILED kernel stack\r\n");
+        halt();
+    }
+    serial_write("DOOR_KERNEL_STACK_OK 32KiB\r\n");
+    DoorMemorySummary memory;
+    if (size > sizeof memory_map ||
+        !door_memory_map_summary(memory_map, size, stride, version, arena,
+                                 DOOR_ARENA_PAGES, &memory) ||
+        !memory.conventional_pages) {
+        serial_write("DOOR_BOOT_FAILED UEFI memory map\r\n");
+        halt();
+    }
+    serial_write("DOOR_MEMMAP_OK conventional_pages=");
+    serial_hex(memory.conventional_pages);
+    serial_write("\r\n");
+    PagePool bootstrap;
+    if (!kernel_pool_selftest(&bootstrap, (uintptr_t)arena, DOOR_POOL_PAGES)) {
+        serial_write("DOOR_BOOT_FAILED page pool\r\n");
+        halt();
+    }
+    serial_write("DOOR_PAGE_POOL_OK 16x4KiB\r\n");
+    if (!door_segments_init()) {
+        serial_write("DOOR_BOOT_FAILED GDT or TSS\r\n");
+        halt();
+    }
+    serial_write("DOOR_SEGMENTS_OK private GDT and TSS\r\n");
+    if (!door_idt_init_and_test()) {
+        serial_write("DOOR_BOOT_FAILED exception handler\r\n");
+        halt();
+    }
+    serial_write("DOOR_IDT_OK breakpoint returned twice\r\n");
+    serial_write("DOOR_IST_OK 16KiB emergency stack\r\n");
+    size_t table_frames = 0;
+    const uintptr_t table_arena = (uintptr_t)arena + DOOR_POOL_PAGES * DOOR_PAGE_SIZE;
+    if (!door_install_paging_and_test(table_arena, &table_frames)) {
+        serial_write("DOOR_BOOT_FAILED paging root or alias frames=");
+        serial_hex(table_frames);
+        serial_write("\r\n");
+        halt();
+    }
+    serial_write("DOOR_PAGING_OK new CR3 and 4KiB alias\r\n");
+    serial_write("DOOR_PAGING_OWNED frames=");
+    serial_hex(table_frames);
+    serial_write("\r\n");
+#ifdef DOOR_VM_USER_FILE
+    const unsigned reserve_pages = DOOR_LAB_POOL_PAGES;
+#else
+    const unsigned reserve_pages = DOOR_CONVENTIONAL_POOL_PAGES;
+#endif
+    const uintptr_t conventional = door_memory_pick_extent(memory_map, size, stride,
+                                                            reserve_pages);
+    if (!door_writable_identity_range(conventional, reserve_pages) ||
+        !kernel_pool_selftest(&conventional_pool, conventional, reserve_pages)) {
+        serial_write("DOOR_BOOT_FAILED conventional page pool\r\n");
+        halt();
+    }
+#ifdef DOOR_VM_USER_FILE
+    serial_write("DOOR_CONVENTIONAL_POOL_OK 2048x4KiB\r\n");
+#else
+    serial_write("DOOR_CONVENTIONAL_POOL_OK 64x4KiB\r\n");
+#endif
+    if (!door_timer_selftest()) {
+        serial_write("DOOR_BOOT_FAILED APIC timer\r\n");
+        halt();
+    }
+    serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
+    serial_write("DOOR_USER_START ring3 probe\r\n");
+    DoorUserFault user_fault;
+    PagePoolBitmap before_probes;
+    pool_snapshot(&conventional_pool, &before_probes);
+#ifdef DOOR_USER_TEST
+    if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_FAULT ||
+        !pool_unchanged(&conventional_pool, &before_probes)) {
+        serial_write("DOOR_BOOT_FAILED user fault cleanup\r\n");
+        halt();
+    }
+    serial_write("DOOR_USER_FAULT vector=");
+    serial_hex(user_fault.vector);
+    serial_write(" error=");
+    serial_hex(user_fault.error);
+    serial_write(" rip=");
+    serial_hex(user_fault.rip);
+    if (user_fault.vector == 14) {
+        serial_write(" cr2=");
+        serial_hex(user_fault.address);
+    }
+    serial_write("\r\n");
+#endif
+    if (door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
+        !pool_unchanged(&conventional_pool, &before_probes)) {
+        serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
+        halt();
+    }
+    serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
+    serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
+    serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");
+    if (!door_scheduler_selftest(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED cooperative scheduler\r\n");
+        halt();
+    }
+    serial_write("DOOR_SCHEDULER_OK round robin and fault cleanup\r\n");
+    if (!door_preemption_selftest(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED timer preemption\r\n");
+        halt();
+    }
+    serial_write("DOOR_PREEMPTION_OK timer stopped two spinning tasks\r\n");
+    serial_write("DOOR_MIXED_RUNQUEUE_OK preempted and cooperative tasks\r\n");
+#ifdef DOOR_USER_TEST
+    serial_write("DOOR_USER_RECOVERED second task exited\r\n");
+#endif
+#ifdef DOOR_FAULT_VECTOR
+    door_fault_probe();
+    serial_write("DOOR_BOOT_FAILED expected fault did not occur\r\n");
+#else
+#ifndef DOOR_USER_TEST
+    if (!door_archive_valid(door_boot_archive)) {
+        serial_write("DOOR_BOOT_FAILED initramfs\r\n");
+        halt();
+    }
+    serial_write("DOOR_INITRAMFS_OK validated boot archive\r\n");
+    uint64_t span;
+    if (door_frame_span(&boot_frame, &span)) {
+        const uintptr_t first = (uintptr_t)boot_frame.base & ~(uintptr_t)(DOOR_PAGE_SIZE - 1);
+        const uint64_t coverage = boot_frame.base - first + span;
+        const unsigned pages = (unsigned)((coverage + DOOR_PAGE_SIZE - 1) / DOOR_PAGE_SIZE);
+        if (door_writable_identity_range(first, pages)) {
+            door_frame_draw(&boot_frame);
+#ifdef DOOR_VM_KEYBOARD
+            boot_frame_visible = true;
+#endif
+            __asm__ volatile("sfence" ::: "memory");
+            serial_write("DOOR_GFX_READY kernel framebuffer\r\n");
+        } else {
+            serial_write("DOOR_GFX_SKIPPED framebuffer not mapped\r\n");
+        }
+    } else {
+        serial_write("DOOR_GFX_SKIPPED unsupported framebuffer\r\n");
+    }
+#endif
+    serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
+#ifndef DOOR_USER_TEST
+    const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
+                                  conventional_pool.pages, door_boot_archive,
+                                  &conventional_pool};
+#ifdef DOOR_VM_KEYBOARD
+    if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
+    else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
+#ifdef DOOR_VM_DESKTOP
+    desktop_conventional_pages = memory.conventional_pages;
+    if (boot_frame_visible)
+        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages);
+    if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
+    if (desktop_active && door_mouse_vm_init()) {
+        pointer_ready = true;
+        pointer_x = boot_frame.width / 2;
+        pointer_y = boot_frame.height / 2;
+        door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+        serial_write("DOOR_POINTER_READY translated PS/2\r\n");
+    }
+#endif
+#endif
+    door_console_run(&info, console_read, console_write);
+#endif
+#endif
+    halt();
+}
+
+Status efi_main(Handle image, SystemTable *system) {
+    BootServices *boot = system->boot;
+    uint64_t arena = 0;
+    Status reserve_status = boot->allocate_pages(EFI_ALLOCATE_ANY_PAGES,
+                                                 EFI_LOADER_DATA,
+                                                 DOOR_ARENA_PAGES, &arena);
+    if (reserve_status) return reserve_status;
+#if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
+    capture_frame(boot);
+#endif
+    for (unsigned attempt = 0; attempt != 2; ++attempt) {
+        Uintn size = sizeof memory_map, key, descriptor_size;
+        uint32_t descriptor_version;
+        Status status = boot->get_memory_map(&size, memory_map, &key,
+                                              &descriptor_size,
+                                              &descriptor_version);
+        if (status) {
+            if (!attempt) return status;
+            break;
+        }
+        status = boot->exit_boot_services(image, key);
+        if (status == 0) door_enter_kernel(size, descriptor_size, descriptor_version, arena);
+        if (status != INVALID_PARAMETER) break;
+    }
+    /* Firmware can have partially shut down after a failed exit. */
+    serial_init();
+    serial_write("DOOR_BOOT_FAILED\r\n");
+    halt();
+}

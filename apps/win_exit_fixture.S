@@ -1,0 +1,105 @@
+/* Synthetic import library and a PE consumer; no Windows binaries are used. */
+    .text
+#ifdef DOOR_WIN_IMPORT_PROVIDER
+    .globl ExitProcess
+ExitProcess:
+    ud2
+    .globl GetStdHandle
+GetStdHandle:
+    ud2
+    .globl WriteFile
+WriteFile:
+    ud2
+    .globl GetCommandLineW
+GetCommandLineW:
+    ud2
+    .globl GetProcessHeap
+GetProcessHeap:
+    ud2
+    .globl HeapAlloc
+HeapAlloc:
+    ud2
+    .globl HeapFree
+HeapFree:
+    ud2
+    .globl GetLastError
+GetLastError:
+    ud2
+    .globl SetLastError
+SetLastError:
+    ud2
+    .globl GetFileType
+GetFileType:
+    ud2
+    .globl GetConsoleMode
+GetConsoleMode:
+    ud2
+    .globl WriteConsoleW
+WriteConsoleW:
+    ud2
+    .globl GetCurrentProcess
+GetCurrentProcess:
+    ud2
+    .globl GetCurrentProcessId
+GetCurrentProcessId:
+    ud2
+    .globl GetCurrentThread
+GetCurrentThread:
+    ud2
+    .globl GetCurrentThreadId
+GetCurrentThreadId:
+    ud2
+    .globl GetStartupInfoW
+GetStartupInfoW:
+    ud2
+    .globl GetSystemInfo
+GetSystemInfo:
+    ud2
+    .globl GetACP
+GetACP:
+    ud2
+    .globl GetOEMCP
+GetOEMCP:
+    ud2
+    .globl GetCPInfo
+GetCPInfo:
+    ud2
+    .globl MultiByteToWideChar
+MultiByteToWideChar:
+    ud2
+    .globl WideCharToMultiByte
+WideCharToMultiByte:
+    ud2
+    .globl GetCommandLineA
+GetCommandLineA:
+    ud2
+    .globl GetEnvironmentStringsW
+GetEnvironmentStringsW:
+    ud2
+    .globl FreeEnvironmentStringsW
+FreeEnvironmentStringsW:
+    ud2
+    .globl GetCurrentDirectoryW
+GetCurrentDirectoryW:
+    ud2
+    .globl GetModuleFileNameW
+GetModuleFileNameW:
+    ud2
+    .globl GetFileAttributesW
+GetFileAttributesW:
+    ud2
+#else
+    .globl win_probe
+win_probe:
+    /* ABI entry has RSP == 8 mod 16 and writable home slots above it. */
+    movq %rsp, %rax
+    andl $15, %eax
+    cmpl $8, %eax
+    jne .Lwin_bad_entry
+    movq $0, 32(%rsp)
+    subq $40, %rsp
+    movl $305419896, %ecx
+    callq *__imp_ExitProcess(%rip)
+.Lwin_bad_entry:
+    ud2
+#endif

@@ -1,0 +1,52 @@
+#ifndef DOOR_FRAMEBUFFER_H
+#define DOOR_FRAMEBUFFER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum { DOOR_PIXEL_RGB = 0, DOOR_PIXEL_BGR = 1 };
+typedef struct {
+    uint64_t base, bytes;
+    uint32_t width, height, stride, format;
+#ifdef DOOR_VM_DESKTOP
+    /* Optional, half-open draw region. Cursor save/restore uses the full frame. */
+    bool clipped;
+    unsigned clip_x0, clip_y0, clip_x1, clip_y1;
+#endif
+} DoorFrame;
+
+bool door_frame_span(const DoorFrame *, uint64_t *bytes);
+/* Caller first validates span and mapping. */
+void door_frame_draw(const DoorFrame *);
+#ifdef DOOR_VM_DESKTOP
+typedef struct { unsigned x, y, w, h; } DoorWindow;
+void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
+                              const DoorWindow *before, const DoorWindow *after);
+void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
+bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
+bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
+bool door_frame_window_minimize_hit(const DoorWindow *, unsigned x, unsigned y);
+void door_frame_desktop_reveal(const DoorFrame *, bool restoring);
+int door_frame_desktop_task_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
+bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
+bool door_frame_desktop(const DoorFrame *, unsigned page, uint64_t conventional_pages);
+void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
+void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *, bool active);
+void door_frame_console_store(const char *);
+void door_frame_terminal_close(void);
+void door_frame_desktop_focus(const DoorFrame *, unsigned control);
+void door_frame_calc_paint(const DoorFrame *, const DoorWindow *, bool active);
+void door_frame_calc_display(const DoorFrame *, const DoorWindow *, const char *digits, char op);
+int door_frame_calc_hit(const DoorWindow *, unsigned x, unsigned y);
+void door_frame_start_menu(const DoorFrame *, unsigned selected);
+int door_frame_start_hit(const DoorFrame *, unsigned x, unsigned y);
+int door_frame_desktop_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_pointer_hide(const DoorFrame *);
+void door_frame_pointer_show(const DoorFrame *, unsigned x, unsigned y);
+#endif
+#ifdef DOOR_VM_KEYBOARD
+void door_frame_console_start(const DoorFrame *);
+void door_frame_console_write(const char *);
+#endif
+#endif
