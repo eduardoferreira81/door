@@ -112,10 +112,10 @@ def exercise(client, transcript, fat, user_file):
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId",
                        b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
-                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetFileAttributesW", b"GetFileAttributesExW", b"CreateFileW", b"CloseHandle"):
+                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetFileAttributesW", b"GetFileAttributesExW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 32\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 30\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -135,6 +135,9 @@ def exercise(client, transcript, fat, user_file):
         print("Door Win64 launch: narrow and wide arguments, empty environment ownership and process reset verified.")
         print("Door Win64 paths: virtual volume root, image path, truncation and argument separation verified.")
         print("Door Win64 file metadata: 4097 bytes, leap-day FILETIMEs, root defaults and per-run budget verified.")
+        for _ in range(3):
+            handles = command(b"runpe APPS/HANDLES.EXE\r")
+            assert b"Codigo de saida: 82\r\n" in handles, handles
         print("Door Win64 file handles: read-only open, close, stale handles and task cleanup verified.")
         for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
@@ -484,6 +487,15 @@ def main():
                             "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, ro_obj, stdlib],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, stdexe, "::APPS/WINPRINT.EXE"], check=True)
+            handles_obj, handles_exe = work / "win-handles.obj", work / "win-handles.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_handles_fixture.c",
+                            "-o", handles_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_handles",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{handles_exe}", handles_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, handles_exe, "::APPS/HANDLES.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
