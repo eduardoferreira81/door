@@ -79,6 +79,12 @@ GetEnvironmentStringsW:
     .globl FreeEnvironmentStringsW
 FreeEnvironmentStringsW:
     ud2
+    .globl GetCurrentDirectoryW
+GetCurrentDirectoryW:
+    ud2
+    .globl GetModuleFileNameW
+GetModuleFileNameW:
+    ud2
 #else
     .globl win_probe
 win_probe:

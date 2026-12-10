@@ -1553,5 +1553,64 @@ door_win_env_free:
     door_last_error DOOR_WIN_ERROR_PARAM
     xorl %eax, %eax
     ret
+    /* The single read-only FAT16 launch volume is D: in the lab namespace. */
+    .globl door_win_cwd_w
+door_win_cwd_w:
+    cmpl $(DOOR_WIN_ROOT_UNITS + 1), %ecx
+    jb .Lwin_cwd_size
+    testq %rdx, %rdx
+    jz .Lwin_path_badparam
+    movw $DOOR_WIN_DRIVE, 0(%rdx)
+    movw $DOOR_WIN_COLON, 2(%rdx)
+    movw $DOOR_WIN_BACKSLASH, 4(%rdx)
+    movw $0, 6(%rdx)
+    movl $DOOR_WIN_ROOT_UNITS, %eax
+    ret
+.Lwin_cwd_size:
+    movl $(DOOR_WIN_ROOT_UNITS + 1), %eax
+    ret
+
+    .globl door_win_module_path_w
+door_win_module_path_w:
+    testq %rcx, %rcx
+    jnz .Lwin_path_handle
+    testl %r8d, %r8d
+    jz .Lwin_path_size_zero
+    testq %rdx, %rdx
+    jz .Lwin_path_badparam
+    movabsq $DOOR_USER_PE_MODULE, %r10
+    movzwl (%r10), %r9d
+    cmpl %r8d, %r9d
+    jb .Lwin_path_copy_start
+    leal -1(%r8), %r9d
+.Lwin_path_copy_start:
+    xorl %eax, %eax
+.Lwin_path_copy:
+    cmpl %r9d, %eax
+    jae .Lwin_path_finish
+    movzwl 2(%r10,%rax,2), %r11d
+    movw %r11w, (%rdx,%rax,2)
+    incl %eax
+    jmp .Lwin_path_copy
+.Lwin_path_finish:
+    movw $0, (%rdx,%rax,2)
+    cmpw (%r10), %ax
+    je .Lwin_path_ret
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    movl %r8d, %eax
+.Lwin_path_ret:
+    ret
+.Lwin_path_handle:
+    door_last_error DOOR_WIN_ERROR_HANDLE
+    xorl %eax, %eax
+    ret
+.Lwin_path_size_zero:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+.Lwin_path_badparam:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif

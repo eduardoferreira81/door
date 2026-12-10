@@ -274,7 +274,9 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_WIDE_TO_MB] = {"WideCharToMultiByte", sizeof "WideCharToMultiByte"},
     [DOOR_WIN_COMMAND_A] = {"GetCommandLineA", sizeof "GetCommandLineA"},
     [DOOR_WIN_ENV_GET] = {"GetEnvironmentStringsW", sizeof "GetEnvironmentStringsW"},
-    [DOOR_WIN_ENV_FREE] = {"FreeEnvironmentStringsW", sizeof "FreeEnvironmentStringsW"}
+    [DOOR_WIN_ENV_FREE] = {"FreeEnvironmentStringsW", sizeof "FreeEnvironmentStringsW"},
+    [DOOR_WIN_CWD_W] = {"GetCurrentDirectoryW", sizeof "GetCurrentDirectoryW"},
+    [DOOR_WIN_MODULE_PATH_W] = {"GetModuleFileNameW", sizeof "GetModuleFileNameW"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

@@ -398,6 +398,7 @@ extern const unsigned char door_win_current_thread[], door_win_current_thread_id
 extern const unsigned char door_win_system_info[], door_win_codepage[], door_win_cpinfo[], door_win_mb_to_wide[];
 extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
+extern const unsigned char door_win_cwd_w[], door_win_module_path_w[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -418,6 +419,11 @@ _Static_assert(DOOR_USER_PE_LASTERR >= DOOR_USER_PE_HEAP + sizeof(uint32_t) &&
 _Static_assert(DOOR_WIN_LINE_A_OFFSET >= DOOR_WIN_LINE_UNITS * sizeof(uint16_t) &&
                DOOR_WIN_LINE_A_OFFSET + DOOR_WIN_LINE_UNITS <= DOOR_PAGE_SIZE,
                "both command lines fit without overlap");
+_Static_assert(DOOR_WIN_MODULE_OFFSET % sizeof(uint16_t) == 0 &&
+               DOOR_WIN_MODULE_OFFSET >= DOOR_WIN_LINE_A_OFFSET + DOOR_WIN_LINE_UNITS &&
+               DOOR_WIN_MODULE_OFFSET + sizeof(uint16_t) *
+                   (1 + DOOR_WIN_ROOT_UNITS + DOOR_WIN_LINE_UNITS) <= DOOR_PAGE_SIZE,
+               "process module path and its length fit in the arguments page");
 _Static_assert(DOOR_WIN_ENV_BLOCKS > 0 && DOOR_WIN_ENV_BLOCKS < 32 &&
                DOOR_WIN_ENV_BYTES == 2 * sizeof(uint16_t) &&
                DOOR_USER_PE_ENV_MASK >= DOOR_USER_PE_LASTERR + sizeof(uint32_t) &&
@@ -627,10 +633,12 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_WIDE_TO_MB] = door_win_wide_to_mb,
         [DOOR_WIN_COMMAND_A] = door_win_command_a,
         [DOOR_WIN_ENV_GET] = door_win_env_get,
-        [DOOR_WIN_ENV_FREE] = door_win_env_free
+        [DOOR_WIN_ENV_FREE] = door_win_env_free,
+        [DOOR_WIN_CWD_W] = door_win_cwd_w,
+        [DOOR_WIN_MODULE_PATH_W] = door_win_module_path_w
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
-    if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
+    if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
         !pe->rdata_size || pe->rdata_size > DOOR_PE_LAB_RDATA_BYTES ||
         pe->rdata_rva <= pe->section_alignment || pe->rdata_rva % DOOR_PAGE_SIZE ||
         !pe->import_count || pe->import_count > DOOR_WIN_API_COUNT ||
@@ -698,6 +706,19 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         return false;
     volatile unsigned char *const args = (volatile unsigned char *)image->frames[first];
     for (size_t i = 0; i < units; ++i) args[DOOR_WIN_LINE_A_OFFSET + i] = (unsigned char)line[i];
+    /* The command prefix came from the same validated FAT path used to open the
+     * image. Keep it separate from arguments so this query never returns them. */
+    volatile uint16_t *const module = (volatile uint16_t *)(args + DOOR_WIN_MODULE_OFFSET);
+    module[1] = DOOR_WIN_DRIVE;
+    module[2] = DOOR_WIN_COLON;
+    module[3] = DOOR_WIN_BACKSLASH;
+    size_t path = 0;
+    while (path + 1 < units && line[path] != ' ') {
+        module[1 + DOOR_WIN_ROOT_UNITS + path] = line[path];
+        ++path;
+    }
+    module[0] = (uint16_t)(DOOR_WIN_ROOT_UNITS + path);
+    module[1 + DOOR_WIN_ROOT_UNITS + path] = 0;
     return map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
                         PAGE_WRITE | PAGE_NX, &first);
 }

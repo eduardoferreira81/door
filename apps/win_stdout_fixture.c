@@ -9,6 +9,8 @@ __declspec(dllimport) const unsigned short *GetCommandLineW(void);
 __declspec(dllimport) const char *GetCommandLineA(void);
 __declspec(dllimport) const unsigned short *GetEnvironmentStringsW(void);
 __declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
+__declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
+__declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
@@ -121,6 +123,34 @@ static void check_launch_strings(void) {
     if (reuse != blocks[4] || reuse[0] || reuse[1] || GetLastError() != 731)
         ExitProcess(57);
     /* All slots remain allocated. Every run must get a fresh process. */
+}
+
+static void check_paths(const unsigned short *command, unsigned exe_units) {
+    unsigned short path[72];
+    for (unsigned i = 0; i < 72; ++i) path[i] = 0xaaaa;
+    SetLastError(732);
+    if (GetCurrentDirectoryW(0, 0) != 4 || GetCurrentDirectoryW(3, path) != 4 ||
+        path[0] != 0xaaaa || GetLastError() != 732 ||
+        GetCurrentDirectoryW(72, path) != 3 || path[0] != 'D' || path[1] != ':' ||
+        path[2] != '\\' || path[3] || path[4] != 0xaaaa || GetLastError() != 732)
+        ExitProcess(58);
+    if (GetCurrentDirectoryW(4, 0) || GetLastError() != 87 ||
+        GetModuleFileNameW((void *)1, path, 72) || GetLastError() != 6 ||
+        GetModuleFileNameW(0, 0, 72) || GetLastError() != 87 ||
+        GetModuleFileNameW(0, path, 0) || GetLastError() != 122 || path[0] != 'D')
+        ExitProcess(59);
+    SetLastError(733);
+    const uint32 len = exe_units + 3;
+    if (GetModuleFileNameW(0, path, len + 1) != len || GetLastError() != 733 ||
+        path[0] != 'D' || path[1] != ':' || path[2] != '\\' || path[len] ||
+        path[len + 1] != 0xaaaa) ExitProcess(60);
+    for (unsigned i = 0; i < exe_units; ++i)
+        if (path[i + 3] != command[i]) ExitProcess(61);
+    path[len] = 0xdddd;
+    if (GetModuleFileNameW(0, path, len) != len || GetLastError() != 122 ||
+        path[len - 1] || path[len] != 0xdddd ||
+        GetModuleFileNameW(0, path, 1) != 1 || path[0] || path[1] != ':')
+        ExitProcess(62);
 }
 
 static void check_utf8(void) {
@@ -243,6 +273,7 @@ void win_print(void) {
     for (; pos < 32 && line[pos] && line[pos] != ' '; ++pos) {}
     if (pos == 32 || pos < 4 || line[pos - 4] != '.' ||
         line[pos - 3] != 'E' || line[pos - 2] != 'X' || line[pos - 1] != 'E') ExitProcess(13);
+    check_paths(line, pos);
     unsigned status = 74;
     if (line[pos]) {
         static const char expected[] = "  :memory: \"SELECT 1;\"";
