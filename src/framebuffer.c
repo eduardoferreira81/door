@@ -200,16 +200,52 @@ static void draw_rgba(const DoorFrame *f, const unsigned char *rgba,
     }
 }
 
+static void edge_pixel(const DoorFrame *f, const Rect *bounds,
+                       unsigned x, unsigned y, uint32_t ink, unsigned alpha) {
+    if (x < bounds->x0 || x >= bounds->x1 || y < bounds->y0 || y >= bounds->y1) return;
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    volatile uint32_t *dst = video + (uint64_t)y*f->stride + x;
+    *dst = alpha == 15 ? ink : blend_ink(*dst, ink, alpha);
+}
+
+static unsigned corner_alpha(unsigned r, unsigned x, unsigned y) {
+    /* 4x4 subpixel coverage. Only pixels crossing the arc need all 16 samples. */
+    const unsigned lx = (r-x)*8, ly = (r-y)*8, rr = r*r*64;
+    if ((lx-1)*(lx-1) + (ly-1)*(ly-1) <= rr) return 15;
+    if ((lx-7)*(lx-7) + (ly-7)*(ly-7) > rr) return 0;
+    unsigned hits = 0;
+    for (unsigned j = 1; j < 8; j += 2)
+        for (unsigned i = 1; i < 8; i += 2)
+            hits += (lx-i)*(lx-i) + (ly-j)*(ly-j) <= rr;
+    return (hits*15+8)/16;
+}
+
 static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
                       unsigned h, unsigned r, uint32_t color) {
-    for (unsigned row = 0; row < h; ++row) {
-        const unsigned edge = row < h - 1 - row ? row : h - 1 - row;
-        unsigned inset = 0;
-        if (edge < r) {
-            const unsigned dy = r - edge;
-            while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) ++inset;
+    if (r > w/2) r = w/2;
+    if (r > h/2) r = h/2;
+    if (x >= f->width || y >= f->height || w > f->width-x || h > f->height-y) return;
+    Rect bounds = {x,y,x+w,y+h};
+    if (!clip_rect(f, &bounds)) return;
+    fill(f, (Rect){x+r,y,x+w-r,y+h}, color);
+    if (!r) return;
+    fill(f, (Rect){x,y+r,x+r,y+h-r}, color);
+    fill(f, (Rect){x+w-r,y+r,x+w,y+h-r}, color);
+
+    const uint32_t ink = pixel(f, color);
+    for (unsigned j = 0; j < r; ++j) {
+        const unsigned top = y+j, bottom = y+h-1-j;
+        if ((top < bounds.y0 || top >= bounds.y1) &&
+            (bottom < bounds.y0 || bottom >= bounds.y1)) continue;
+        for (unsigned i = 0; i < r; ++i) {
+            const unsigned alpha = corner_alpha(r, i, j);
+            if (!alpha) continue;
+            const unsigned left = x+i, right = x+w-1-i;
+            edge_pixel(f, &bounds, left, top, ink, alpha);
+            edge_pixel(f, &bounds, right, top, ink, alpha);
+            edge_pixel(f, &bounds, left, bottom, ink, alpha);
+            edge_pixel(f, &bounds, right, bottom, ink, alpha);
         }
-        fill(f, (Rect){x + inset, y + row, x + w - inset, y + row + 1}, color);
     }
 }
 

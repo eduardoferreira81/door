@@ -736,6 +736,22 @@ def check_desktop_pixels(home, system, restored, pages):
         assert a.tobytes() == c.tobytes()
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
         check_desktop_wallpaper(a, y, y + 472)
+        # Sample the same fractional coverage in the four mirrored header corners.
+        # 10 of 16 subpixels inside the radius become 9 out of 15 alpha levels.
+        ink = (0x11, 0x1e, 0x37)
+        width, height = a.size
+        cover_w = max(width, (height * 16 + 8) // 9)
+        cover_h = max(height, (width * 9 + 15) // 16)
+        dx, dy = (cover_w-width)//2, (cover_h-height)//2
+        with Image.open(ROOT/"assets/branding/wallpapers/nexus-flow-fhd.jpg") as picture:
+            wallpaper = picture.convert("RGB")
+        for px in (x+7, x+768-1-7):
+            for py in (y+3, y+56-1-3):
+                bg = sample_rgb(wallpaper, px+dx, py+dy, cover_w, cover_h)
+                expected = tuple((b*6+c*9+7)//15 for b,c in zip(bg, ink))
+                got = a.getpixel((px, py))
+                assert got == expected and got not in (bg, ink), ((px, py), got, expected)
+        print("Door rounded surfaces: subpixel coverage verified at all four corners.")
         assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
         assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
         assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
