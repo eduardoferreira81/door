@@ -286,6 +286,13 @@ static void desktop_toggle_start(void) {
     serial_write(start_open ? "DOOR_START_OPEN\r\n" : "DOOR_START_CLOSED\r\n");
 }
 
+static void desktop_start_select(unsigned item) {
+    if (start_selected == item) return;
+    start_selected = item;
+    desktop_refresh();
+    serial_write("DOOR_START_FOCUS\r\n");
+}
+
 static void desktop_action(int action) {
     if (action == 4) { desktop_toggle_start(); return; }
     if (action < 0 || action > 3) return;
@@ -437,7 +444,12 @@ static int console_read(void) {
                 if (drag_moved) serial_write("DOOR_WINDOW_MOVED\r\n");
             }
         } else {
-            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (new_position) {
+                const int item = start_open ? door_frame_start_hit(&boot_frame, x, y) : -1;
+                if (item > 0 && (unsigned)(item - 1) != start_selected)
+                    desktop_start_select((unsigned)(item - 1));
+                else door_frame_pointer_show(&boot_frame, x, y);
+            }
             if (click && keyboard_move) {
                 desktop_end_keyboard_move(true);
             } else if (click) {
@@ -448,6 +460,10 @@ static int console_read(void) {
     }
     if (desktop_active && key >= 0) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (key == DOOR_KEY_F1 || key == DOOR_KEY_SUPER) {
+            if (!dragging) desktop_toggle_start();
+            return -1;
+        }
         if (key == DOOR_KEY_F7) {
             if (!start_open && !dragging && front_app != APP_NONE) {
                 DoorWindow *win = desktop_window(front_app);
@@ -459,7 +475,6 @@ static int console_read(void) {
             }
             return -1;
         }
-        if (key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) return -1;
         if (key == DOOR_KEY_F8) { desktop_arrange(); return -1; }
         if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
             desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
@@ -475,13 +490,13 @@ static int console_read(void) {
         if (start_open) {
             if (key == 27 || key == 'm' || key == 'M') desktop_toggle_start();
             else if (key == '\r') desktop_action(1 + (int)start_selected);
-            else if (key == '\t' || key == DOOR_KEY_BACKTAB) {
-                start_selected = (start_selected + (key == DOOR_KEY_BACKTAB ? 2 : 1)) % 3;
-                desktop_refresh();
-                serial_write("DOOR_START_FOCUS\r\n");
-            }
+            else if (key == '\t' || key == DOOR_KEY_DOWN)
+                desktop_start_select((start_selected + 1) % 3);
+            else if (key == DOOR_KEY_BACKTAB || key == DOOR_KEY_UP)
+                desktop_start_select((start_selected + 2) % 3);
             return -1;
         }
+        if (key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) return -1;
         if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
         if (front_app == APP_TERMINAL) {
             if (key == 27) return desktop_close_terminal();

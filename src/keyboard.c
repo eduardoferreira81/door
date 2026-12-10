@@ -26,6 +26,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
         case 0x50: return DOOR_KEY_DOWN;
         case 0x4b: return DOOR_KEY_LEFT;
         case 0x4d: return DOOR_KEY_RIGHT;
+        case 0x5b: case 0x5c: return DOOR_KEY_SUPER;
         }
 #endif
         return -1; /* Break codes, Print Screen and other extended keys. */
@@ -34,6 +35,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (code == 0x36 || code == 0xb6) { kb->right_shift = code == 0x36; return -1; }
     if (code == 0x0fu && (kb->left_shift || kb->right_shift)) return DOOR_KEY_BACKTAB;
 #ifdef DOOR_VM_DESKTOP
+    if (code == 0x3bu) return DOOR_KEY_F1;
     if (code == 0x3cu) return DOOR_KEY_F2;
     if (code == 0x3du) return DOOR_KEY_F3;
     if (code == 0x3eu) return DOOR_KEY_F4;

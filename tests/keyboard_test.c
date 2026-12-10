@@ -20,6 +20,16 @@ int main(void) {
     assert(door_keyboard_decode(&kb, 0x35) == '/');
     assert(door_keyboard_decode(&kb, 0x0b) == '0');
 #ifdef DOOR_VM_DESKTOP
+    assert(door_keyboard_decode(&kb, 0x3b) == DOOR_KEY_F1);
+    assert(door_keyboard_decode(&kb, 0xbb) == -1);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x5b) == DOOR_KEY_SUPER);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0xdb) == -1);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x5c) == DOOR_KEY_SUPER);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0xdc) == -1);
     assert(door_keyboard_decode(&kb, 0x41) == DOOR_KEY_F7);
     assert(door_keyboard_decode(&kb, 0x42) == DOOR_KEY_F8);
     assert(door_keyboard_decode(&kb, 0xc2) == -1);
