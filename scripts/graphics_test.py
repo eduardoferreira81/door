@@ -442,6 +442,67 @@ def check_reveal(channel, serial, transcript, out, mouse, w, h):
         assert frame.getpixel(terminal)[:3]==blue
         assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
     print("Door Show Desktop: keyboard hide, pointer restore, preserved focus and previously minimized apps verified in QEMU.")
+    return button
+
+
+def check_arrange(channel, serial, transcript, out, mouse, w, h):
+    def wait(text):
+        return await_serial(serial, transcript, text, 5)
+
+    arranged = b"DOOR_WINDOWS_ARRANGED\r\n"
+    send_key(channel, "f8")  # Calculator remains minimized after checking Show Desktop.
+    wait(b"DOOR_WINDOWS_ARRANGE_UNAVAILABLE\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "f2")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    send_key(channel, "i")
+    wait(b"i")
+    send_key(channel, "f8")
+    wait(arranged)
+    tx, top = (w-608-24-380)//2, (h-368)//2
+    cx = tx+608+24
+    dock_x, dock_y = (w-768)//2, (h-472)//2
+    button = dock_x+707, dock_y+449
+    path = out/"door-windows-arranged.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as image:
+        frame = image.convert("RGB")
+        assert frame.getpixel((tx+304, top)) == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((cx+190, top)) == (0x31, 0x40, 0x64)
+        assert frame.getpixel((tx+608+12, top)) not in ((0x4d, 0x86, 0xff), (0x31, 0x40, 0x64))
+        assert frame.getpixel((dock_x+699, dock_y+444)) == (0x79, 0xdc, 0xff)
+    for key in "nfo":
+        send_key(channel, key)
+        wait(key.encode())
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+
+    send_key(channel, "f6")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    plus = cx+16+3*89+40, top+128+3*58+24
+    click_at(channel, mouse, plus)
+    wait(b"DOOR_CALC_DISPLAY 16\r\n")
+    send_key(channel, "2")
+    wait(b"DOOR_CALC_DISPLAY 2\r\n")
+    send_key(channel, "ret")
+    wait(b"DOOR_CALC_DISPLAY 18\r\n")
+
+    # Displace the calculator and exercise the actual dock button to restore alignment.
+    send_key(channel, "f7")
+    wait(b"DOOR_KEY_MOVE_STARTED\r\n")
+    send_key(channel, "right")
+    wait(b"DOOR_KEY_MOVE_STEP\r\n")
+    send_key(channel, "ret")
+    wait(b"DOOR_KEY_MOVE_CONFIRMED\r\n")
+    click_at(channel, plus, button)
+    wait(arranged)
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as image:
+        frame = image.convert("RGB")
+        assert frame.getpixel((tx+304, top)) == (0x31, 0x40, 0x64)
+        assert frame.getpixel((cx+190, top)) == (0x4d, 0x86, 0xff)
+    print("Door window arrangement: shortcut and dock, focus, hidden windows and preserved app state verified.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -703,7 +764,8 @@ def main():
                                 cursor = check_start(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
-                                check_reveal(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_reveal(channel, serial, transcript, out, cursor, w, h)
+                                check_arrange(channel, serial, transcript, out, cursor, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:

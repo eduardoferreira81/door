@@ -40,6 +40,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (code == 0x3fu) return DOOR_KEY_F5;
     if (code == 0x40u) return DOOR_KEY_F6;
     if (code == 0x41u) return DOOR_KEY_F7;
+    if (code == 0x42u) return DOOR_KEY_F8;
 #endif
     if (code >= sizeof normal || !normal[code]) return -1;
     return kb->left_shift || kb->right_shift ? shifted[code] : normal[code];

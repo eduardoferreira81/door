@@ -442,11 +442,23 @@ int door_frame_start_hit(const DoorFrame *f, unsigned x, unsigned y) {
 }
 
 void door_frame_desktop_reveal(const DoorFrame *f, bool restoring) {
-    const unsigned x=(f->width-768)/2+711, y=(f->height-472)/2+433;
-    round_box(f,x,y,40,32,9,restoring?0x244878:0x20365a);
-    round_box(f,x+10,y+8,20,15,3,0x79dcff);
-    round_box(f,x+12,y+10,16,11,2,restoring?0x244878:0x20365a);
-    fill(f,(Rect){x+13,y+18,x+27,y+20},restoring?0x00c8ff:0x79dcff);
+    const unsigned x=(f->width-768)/2+726, y=(f->height-472)/2+433;
+    const uint32_t background = restoring ? 0x244878 : 0x20365a;
+    round_box(f,x,y,28,32,8,background);
+    round_box(f,x+5,y+8,18,15,3,0x79dcff);
+    round_box(f,x+7,y+10,14,11,2,background);
+    fill(f,(Rect){x+8,y+18,x+20,y+20},restoring?0x00c8ff:0x79dcff);
+}
+
+void door_frame_desktop_arrange(const DoorFrame *f, bool enabled) {
+    const unsigned x=(f->width-768)/2+693, y=(f->height-472)/2+433;
+    const uint32_t background = enabled ? 0x20365a : 0x172843;
+    const uint32_t symbol = enabled ? 0x79dcff : 0x69819f;
+    round_box(f,x,y,28,32,8,background);
+    round_box(f,x+5,y+8,8,15,2,symbol);
+    round_box(f,x+15,y+8,8,15,2,symbol);
+    fill(f,(Rect){x+7,y+10,x+11,y+21},background);
+    fill(f,(Rect){x+17,y+10,x+21,y+21},background);
 }
 
 int door_frame_desktop_task_hit(const DoorFrame *f, unsigned x, unsigned y) {
@@ -455,7 +467,8 @@ int door_frame_desktop_task_hit(const DoorFrame *f, unsigned x, unsigned y) {
     x-=left;
     if (x>=348 && x<520) return 2;
     if (x>=520 && x<690) return 3;
-    if (x>=701 && x<760) return 5;
+    if (x>=693 && x<721) return 6;
+    if (x>=726 && x<754) return 5;
     return -1;
 }
 

@@ -11,7 +11,7 @@ typedef struct {
 
 enum {
     DOOR_KEY_BACKTAB = 257, DOOR_KEY_F2, DOOR_KEY_F3, DOOR_KEY_F4,
-    DOOR_KEY_F5, DOOR_KEY_F6, DOOR_KEY_F7,
+    DOOR_KEY_F5, DOOR_KEY_F6, DOOR_KEY_F7, DOOR_KEY_F8,
     DOOR_KEY_UP, DOOR_KEY_DOWN, DOOR_KEY_LEFT, DOOR_KEY_RIGHT
 };
 int door_keyboard_decode(DoorKeyboard *, uint8_t);

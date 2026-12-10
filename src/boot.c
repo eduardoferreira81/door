@@ -157,10 +157,17 @@ static void desktop_paint_app(const DoorFrame *draw, enum DoorApp app, bool acti
     }
 }
 
+enum { ARRANGE_GAP = 24, ARRANGE_MARGIN = 8 };
+static bool desktop_can_arrange(void) {
+    return !start_open && terminal_open && !terminal_hidden && calc_open && !calc_hidden &&
+           boot_frame.width >= terminal_window.w + calc_window.w + ARRANGE_GAP + 2 * ARRANGE_MARGIN;
+}
+
 static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
+    door_frame_desktop_arrange(draw, desktop_can_arrange());
     if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
     if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
@@ -177,6 +184,22 @@ static void desktop_refresh_frame(const DoorFrame *draw) {
 }
 
 static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
+
+static void desktop_arrange(void) {
+    if (!desktop_can_arrange() || dragging) {
+        serial_write("DOOR_WINDOWS_ARRANGE_UNAVAILABLE\r\n");
+        return;
+    }
+    const unsigned total = terminal_window.w + calc_window.w + ARRANGE_GAP;
+    const unsigned tall = terminal_window.h > calc_window.h ? terminal_window.h : calc_window.h;
+    const int x = (int)(boot_frame.width - total) / 2, y = (int)(boot_frame.height - tall) / 2;
+    /* Update both geometries before painting. Neither focus nor app content changes. */
+    const bool left = door_frame_window_move(&boot_frame, &terminal_window, x, y);
+    const bool right = door_frame_window_move(&boot_frame, &calc_window,
+                                               x + (int)terminal_window.w + ARRANGE_GAP, y);
+    if (left || right) desktop_refresh();
+    serial_write("DOOR_WINDOWS_ARRANGED\r\n");
+}
 
 static bool desktop_position(DoorWindow *win, int x, int y, bool repaint) {
     const DoorWindow before = *win;
@@ -368,7 +391,8 @@ static int desktop_click(unsigned x, unsigned y) {
     const enum DoorApp app = desktop_hit_app(x, y);
     if (app == APP_NONE) {
         const int task = door_frame_desktop_task_hit(&boot_frame, x, y);
-        if (task == 5) desktop_reveal();
+        if (task == 6) desktop_arrange();
+        else if (task == 5) desktop_reveal();
         else if ((task == 2 && front_app == APP_TERMINAL) ||
                  (task == 3 && front_app == APP_CALC)) desktop_minimize();
         else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
@@ -436,6 +460,7 @@ static int console_read(void) {
             return -1;
         }
         if (key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) return -1;
+        if (key == DOOR_KEY_F8) { desktop_arrange(); return -1; }
         if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
             desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
             return -1;
