@@ -70,6 +70,15 @@ MultiByteToWideChar:
     .globl WideCharToMultiByte
 WideCharToMultiByte:
     ud2
+    .globl GetCommandLineA
+GetCommandLineA:
+    ud2
+    .globl GetEnvironmentStringsW
+GetEnvironmentStringsW:
+    ud2
+    .globl FreeEnvironmentStringsW
+FreeEnvironmentStringsW:
+    ud2
 #else
     .globl win_probe
 win_probe:
