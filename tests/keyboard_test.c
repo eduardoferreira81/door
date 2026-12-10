@@ -19,6 +19,19 @@ int main(void) {
         assert(door_keyboard_decode(&kb, ignored[i]) == -1);
     assert(door_keyboard_decode(&kb, 0x35) == '/');
     assert(door_keyboard_decode(&kb, 0x0b) == '0');
+#ifdef DOOR_VM_DESKTOP
+    assert(door_keyboard_decode(&kb, 0x41) == DOOR_KEY_F7);
+    assert(door_keyboard_decode(&kb, 0xc1) == -1);
+    const uint8_t arrows[] = {0x48, 0x50, 0x4b, 0x4d};
+    const int keys[] = {DOOR_KEY_UP, DOOR_KEY_DOWN, DOOR_KEY_LEFT, DOOR_KEY_RIGHT};
+    for (unsigned i = 0; i < sizeof arrows; ++i) {
+        assert(door_keyboard_decode(&kb, arrows[i]) == -1); /* keypad, not extended */
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, arrows[i]) == keys[i]);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, arrows[i] | 0x80) == -1);
+    }
+#endif
     DoorMouse mouse = {0};
     DoorMouseEvent event;
     assert(!door_mouse_decode(&mouse, 0, &event));

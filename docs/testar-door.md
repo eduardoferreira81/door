@@ -61,6 +61,7 @@ O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-
 - Clique no símbolo Nexus Flow ou pressione **M** para abrir o menu Iniciar quando nenhuma janela estiver com o teclado.
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
+- **F7** entra no modo de mover a janela em foco. Use as setas; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
 - A barra inferior traz uma janela à frente, restaura uma minimizada ou minimiza a janela que já está à frente. O botão mais à direita faz o mesmo que **F5**.
 
 ## Abrir o console do Door

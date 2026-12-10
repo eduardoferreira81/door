@@ -43,7 +43,7 @@ jobs:
           ./out/fat16_test
       - name: Test PS/2 scan code decoder on host
         run: |
-          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/keyboard.c tests/keyboard_test.c -o out/keyboard_test
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DDOOR_VM_DESKTOP src/keyboard.c tests/keyboard_test.c -o out/keyboard_test
           ./out/keyboard_test
       - name: Test external Door program header on host
         run: |
@@ -116,6 +116,7 @@ jobs:
             out/vm_desktop/door-calculator.png
             out/vm_desktop/door-calculator-moved.png
             out/vm_desktop/door-terminal-moved.png
+            out/vm_desktop/door-keyboard-move.png
             out/vm_desktop/door-start-menu.png
             out/vm_desktop/door-two-windows.png
             out/vm_desktop/door-minimized.png

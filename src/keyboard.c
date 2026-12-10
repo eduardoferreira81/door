@@ -18,7 +18,18 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (kb->pause_bytes) { --kb->pause_bytes; return -1; }
     if (code == 0xe1u) { kb->pause_bytes = 5; kb->extended = false; return -1; }
     if (code == 0xe0u) { kb->extended = true; return -1; }
-    if (kb->extended) { kb->extended = false; return -1; } /* Includes Print Screen. */
+    if (kb->extended) {
+        kb->extended = false;
+#ifdef DOOR_VM_DESKTOP
+        switch (code) {
+        case 0x48: return DOOR_KEY_UP;
+        case 0x50: return DOOR_KEY_DOWN;
+        case 0x4b: return DOOR_KEY_LEFT;
+        case 0x4d: return DOOR_KEY_RIGHT;
+        }
+#endif
+        return -1; /* Break codes, Print Screen and other extended keys. */
+    }
     if (code == 0x2a || code == 0xaa) { kb->left_shift = code == 0x2a; return -1; }
     if (code == 0x36 || code == 0xb6) { kb->right_shift = code == 0x36; return -1; }
     if (code == 0x0fu && (kb->left_shift || kb->right_shift)) return DOOR_KEY_BACKTAB;
@@ -28,6 +39,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (code == 0x3eu) return DOOR_KEY_F4;
     if (code == 0x3fu) return DOOR_KEY_F5;
     if (code == 0x40u) return DOOR_KEY_F6;
+    if (code == 0x41u) return DOOR_KEY_F7;
 #endif
     if (code >= sizeof normal || !normal[code]) return -1;
     return kb->left_shift || kb->right_shift ? shifted[code] : normal[code];

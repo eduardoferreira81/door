@@ -24,6 +24,7 @@ void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
                               const DoorWindow *before, const DoorWindow *after);
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
 bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
+void door_frame_window_move_hint(const DoorFrame *, const DoorWindow *);
 bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_window_minimize_hit(const DoorWindow *, unsigned x, unsigned y);
 void door_frame_desktop_reveal(const DoorFrame *, bool restoring);

@@ -174,6 +174,42 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     send_key(channel, "i")
     await_serial(serial, transcript, b"i", 5)
     before = capture(directory / "before-drag.png")
+
+    def move_key(key, result):
+        send_key(channel, key)
+        await_serial(serial, transcript, f"DOOR_KEY_MOVE_{result}\r\n".encode(), 5)
+
+    # F7 moves the window, not the text at the prompt. Esc restores every pixel.
+    move_key("f7", "STARTED")
+    move_key("right", "STEP")
+    move_key("up", "STEP")
+    send_key(channel, "x")
+    preview = capture(out / "door-keyboard-move.png")
+    mx, my = tx+24, ty-24
+    assert preview.getpixel((mx+304, my)) == (0x00, 0xc8, 0xff)
+    assert preview.getpixel((mx+608-204+8, my+14)) == (0x19, 0x44, 0x66)
+    move_key("esc", "CANCELLED")
+    assert capture(directory / "keyboard-cancel.png").tobytes() == before.tobytes()
+
+    # Enter commits; reversing the movement and pressing F7 again also commits.
+    move_key("f7", "STARTED")
+    move_key("left", "STEP")
+    move_key("down", "STEP")
+    move_key("ret", "CONFIRMED")
+    saved = capture(directory / "keyboard-confirm.png")
+    assert saved.getpixel((tx-24+304, ty+24)) == (0x4d, 0x86, 0xff)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    assert capture(directory / "keyboard-full.png").tobytes() == saved.tobytes()
+    move_key("f7", "STARTED")
+    move_key("right", "STEP")
+    move_key("up", "STEP")
+    move_key("f7", "CONFIRMED")
+    assert capture(directory / "keyboard-return.png").tobytes() == before.tobytes()
+    print("Door keyboard move: F7, arrows, commit, rollback, retained input and pixel equivalence verified in QEMU.")
+
     title = tx+180, ty+24
     dx, dy = -72, 57
     mouse2 = title[0]+dx, title[1]+dy

@@ -86,6 +86,8 @@ static unsigned reveal_mask;
 static DoorWindow terminal_window, calc_window;
 static bool dragging, drag_moved;
 static int drag_x, drag_y;
+static bool keyboard_move;
+static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
 static uint64_t desktop_conventional_pages;
 static int desktop_focus = -1;
@@ -164,6 +166,7 @@ static void desktop_paint(const DoorFrame *draw) {
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
     if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(draw, APP_CALC, false);
     desktop_paint_app(draw, front_app, !start_open);
+    if (keyboard_move) door_frame_window_move_hint(draw, desktop_window(front_app));
     if (start_open) door_frame_start_menu(draw, start_selected);
 }
 
@@ -174,6 +177,41 @@ static void desktop_refresh_frame(const DoorFrame *draw) {
 }
 
 static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
+
+static bool desktop_position(DoorWindow *win, int x, int y, bool repaint) {
+    const DoorWindow before = *win;
+    const bool moved = door_frame_window_move(&boot_frame, win, x, y);
+    if (repaint || moved) {
+        DoorFrame dirty;
+        door_frame_window_damage(&boot_frame, &dirty, &before, win);
+        desktop_refresh_frame(&dirty);
+    }
+    return moved;
+}
+
+static void desktop_end_keyboard_move(bool cancel) {
+    DoorWindow *win = desktop_window(front_app);
+    keyboard_move = false;
+    desktop_position(win, cancel ? move_origin_x : (int)win->x,
+                     cancel ? move_origin_y : (int)win->y, true);
+    serial_write(cancel ? "DOOR_KEY_MOVE_CANCELLED\r\n" : "DOOR_KEY_MOVE_CONFIRMED\r\n");
+}
+
+static void desktop_keyboard_move(int key) {
+    enum { STEP = 24 };
+    DoorWindow *win = desktop_window(front_app);
+    int x = (int)win->x, y = (int)win->y;
+    switch (key) {
+    case DOOR_KEY_UP: y -= STEP; break;
+    case DOOR_KEY_DOWN: y += STEP; break;
+    case DOOR_KEY_LEFT: x -= STEP; break;
+    case DOOR_KEY_RIGHT: x += STEP; break;
+    case 27: desktop_end_keyboard_move(true); return;
+    case '\r': case DOOR_KEY_F7: desktop_end_keyboard_move(false); return;
+    default: return; /* Do not edit the foreground application while moving it. */
+    }
+    if (desktop_position(win, x, y, false)) serial_write("DOOR_KEY_MOVE_STEP\r\n");
+}
 
 static void desktop_cycle_focus(bool backwards) {
     if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
@@ -367,12 +405,8 @@ static int console_read(void) {
         pointer_left = mouse.left;
         if (dragging) {
             DoorWindow *win = desktop_window(front_app);
-            const DoorWindow before = *win;
-            if (door_frame_window_move(&boot_frame, win, (int)x - drag_x, (int)y - drag_y)) {
-                DoorFrame dirty;
-                door_frame_window_damage(&boot_frame, &dirty, &before, win);
+            if (desktop_position(win, (int)x - drag_x, (int)y - drag_y, false)) {
                 drag_moved = true;
-                desktop_refresh_frame(&dirty);
             } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
             if (!mouse.left) {
                 dragging = false;
@@ -380,13 +414,28 @@ static int console_read(void) {
             }
         } else {
             if (new_position) door_frame_pointer_show(&boot_frame, x, y);
-            if (click) {
+            if (click && keyboard_move) {
+                desktop_end_keyboard_move(true);
+            } else if (click) {
                 int event = desktop_click(x, y);
                 if (event >= 0) return event;
             }
         }
     }
     if (desktop_active && key >= 0) {
+        if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (key == DOOR_KEY_F7) {
+            if (!start_open && !dragging && front_app != APP_NONE) {
+                DoorWindow *win = desktop_window(front_app);
+                move_origin_x = (int)win->x;
+                move_origin_y = (int)win->y;
+                keyboard_move = true;
+                desktop_position(win, move_origin_x, move_origin_y, true);
+                serial_write("DOOR_KEY_MOVE_STARTED\r\n");
+            }
+            return -1;
+        }
+        if (key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) return -1;
         if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
             desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
             return -1;
