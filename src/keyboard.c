@@ -25,6 +25,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
 #ifdef DOOR_VM_DESKTOP
     if (code == 0x3cu) return DOOR_KEY_F2;
     if (code == 0x3du) return DOOR_KEY_F3;
+    if (code == 0x3eu) return DOOR_KEY_F4;
     if (code == 0x40u) return DOOR_KEY_F6;
 #endif
     if (code >= sizeof normal || !normal[code]) return -1;

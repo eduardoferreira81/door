@@ -504,13 +504,26 @@ bool door_frame_window_move(const DoorFrame *f, DoorWindow *win, int x, int y) {
 }
 
 bool door_frame_window_title_hit(const DoorWindow *win, unsigned x, unsigned y) {
-    return x >= win->x+8 && x < win->x+win->w-46 &&
+    return x >= win->x+8 && x < win->x+win->w-88 &&
            y >= win->y+5 && y < win->y+45;
+}
+
+bool door_frame_window_minimize_hit(const DoorWindow *win, unsigned x, unsigned y) {
+    return x >= win->x+win->w-86 && x < win->x+win->w-50 &&
+           y >= win->y+8 && y < win->y+40;
 }
 
 bool door_frame_window_close_hit(const DoorWindow *win, unsigned x, unsigned y) {
     return x >= win->x+win->w-46 && x < win->x+win->w-10 &&
            y >= win->y+8 && y < win->y+40;
+}
+
+void door_frame_desktop_task(const DoorFrame *f, unsigned action, bool active, bool hidden) {
+    /* A line marks a visible window; a small muted dot marks a minimized one. */
+    const unsigned x = (f->width-768)/2 + (action == 2 ? 486 : 673);
+    const unsigned y = (f->height-472)/2 + 463;
+    const unsigned half = hidden ? 2 : 10;
+    fill(f, (Rect){x-half,y,x+half,y+2},active ? 0x00c8ff : hidden ? 0x8b9ebd : 0x4d86ff);
 }
 
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
@@ -519,6 +532,8 @@ static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, u
     round_box(f, x, y, w, h, 16, active ? 0x4d86ff : 0x314064);
     round_box(f, x+2, y+2, w-4, h-4, 14, 0x142545);
     desk_text(f, x+20, y+24-title->height/2, title, 0xf3efff);
+    round_box(f, x+w-86, y+8, 36, 32, 9, 0x234879);
+    fill(f, (Rect){x+w-74,y+24,x+w-62,y+26},0xf3efff);
     round_box(f, x+w-46, y+8, 36, 32, 9, 0x234879);
     for (unsigned i = 0; i < 10; ++i) {
         const unsigned a = x+w-33+i, b = y+19+i, c = y+28-i;

@@ -18,6 +18,8 @@ typedef struct { unsigned x, y, w, h; } DoorWindow;
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
 bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
 bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
+bool door_frame_window_minimize_hit(const DoorWindow *, unsigned x, unsigned y);
+void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
 bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_desktop(const DoorFrame *, unsigned page);
 void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);

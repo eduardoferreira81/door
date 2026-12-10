@@ -297,6 +297,61 @@ def check_two_windows(channel, serial, transcript, directory, out, mouse, w, h):
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
     print("Door multiple windows: stacking, F6, mouse focus, background output, and state verified in QEMU.")
+    return cx+150,cy+21
+
+
+def check_minimize(channel, serial, transcript, out, mouse, w, h):
+    def wait(mark):
+        return await_serial(serial, transcript, mark, 5)
+
+    def display(value):
+        wait(b"DOOR_CALC_DISPLAY " + value + b"\r\n")
+
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    x, y = (w-768)//2, (h-472)//2
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    send_key(channel, "i")
+    wait(b"i")
+    send_key(channel, "f4")
+    wait(b"DOOR_APP_MINIMIZED_TERMINAL\r\n")
+    serial.sendall(b"nfo\r")
+    assert b"kernel proprio" in wait(b"door> ")
+    path = out / "door-minimized.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as picture:
+        frame = picture.convert("RGB")
+        assert frame.getpixel((x+486,y+463)) == (0x8b,0x9e,0xbd)
+        assert frame.getpixel((tx+304,ty)) != (0x4d,0x86,0xff)
+    dock = x+452,y+448
+    click_at(channel, mouse, dock)
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    # The status from the formerly hidden command is now visible in the terminal.
+    path = out / "door-restored-terminal.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as picture:
+        frame = picture.convert("RGB")
+        assert frame.getpixel((x+486,y+463)) == (0x00,0xc8,0xff)
+        assert frame.getpixel((tx+304,ty)) == (0x4d,0x86,0xff)
+        assert frame.getpixel((tx+20+5*12+2,ty+58+2*16+4)) == (0xe7,0xf6,0xff)
+
+    send_key(channel, "f3")
+    display(b"0")
+    send_key(channel, "8")
+    display(b"8")
+    click = cx+16+3*89+40,cy+128+3*58+24
+    click_at(channel, dock, click)
+    display(b"8")
+    click_at(channel, click, (cx+380-68,cy+24))
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "2")
+    display(b"2")
+    send_key(channel, "ret")
+    display(b"10")
+    print("Door minimize: mouse/F4, dock/F3 restore, task indicators and preserved app state passed in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -489,7 +544,8 @@ def main():
                                 check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
                                 cursor = check_window_drag(channel, serial, transcript, directory, out, w, h)
                                 cursor = check_start(channel, serial, transcript, out, cursor, w, h)
-                                check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
+                                cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
+                                check_minimize(channel, serial, transcript, out, cursor, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:

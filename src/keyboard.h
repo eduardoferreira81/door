@@ -9,7 +9,7 @@ typedef struct {
     uint8_t pause_bytes;
 } DoorKeyboard;
 
-enum { DOOR_KEY_BACKTAB = 257, DOOR_KEY_F2, DOOR_KEY_F3, DOOR_KEY_F6 };
+enum { DOOR_KEY_BACKTAB = 257, DOOR_KEY_F2, DOOR_KEY_F3, DOOR_KEY_F4, DOOR_KEY_F6 };
 int door_keyboard_decode(DoorKeyboard *, uint8_t);
 typedef struct { uint8_t count, bytes[3]; } DoorMouse;
 typedef struct { int dx, dy; bool left; } DoorMouseEvent;
