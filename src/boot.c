@@ -780,7 +780,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                   &conventional_pool};
 #ifdef DOOR_VM_KEYBOARD
     if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
-    else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
+    else serial_write("DOOR_KBD_SKIPPED PS/2 controller or keyboard handshake failed\r\n");
 #ifdef DOOR_VM_DESKTOP
     desktop_conventional_pages = memory.conventional_pages;
     if (boot_frame_visible)
@@ -792,7 +792,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         pointer_y = boot_frame.height / 2;
         door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
         serial_write("DOOR_POINTER_READY translated PS/2\r\n");
-    }
+    } else if (desktop_active) serial_write("DOOR_POINTER_SKIPPED PS/2 mouse handshake failed\r\n");
 #endif
 #endif
     door_console_run(&info, console_read, console_write);

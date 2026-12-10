@@ -63,9 +63,10 @@ bool door_mouse_decode(DoorMouse *mouse, uint8_t byte, DoorMouseEvent *event) {
 #ifdef DOOR_VM_KEYBOARD
 
 enum { STATUS = 0x64, DATA = 0x60, OUT_FULL = 1, IN_FULL = 2, AUX = 32,
-       BAD = 0xc0, TRANSLATE = 64, PORT1_DISABLED = 16 };
+       BAD = 0xc0, TRANSLATE = 64, PORT1_IRQ = 1, PORT2_IRQ = 2,
+       COMMAND_BUDGET = 100000 };
 static DoorKeyboard keyboard;
-static bool ready;
+static bool ready, controller_ready;
 
 static uint8_t read_port(uint16_t port) {
     uint8_t byte;
@@ -78,26 +79,62 @@ static void write_port(uint16_t port, uint8_t byte) {
 }
 
 static bool wait_input_empty(void) {
-    for (unsigned i = 0; i < 10000; ++i)
+    for (unsigned i = 0; i < COMMAND_BUDGET; ++i)
         if (!(read_port(STATUS) & IN_FULL)) return true;
     return false;
 }
 
-bool door_keyboard_vm_init(void) {
-    /* Receive translated set-1 bytes from the controller initialized by OVMF. */
-    for (unsigned i = 0; i < 64 && (read_port(STATUS) & OUT_FULL); ++i)
-        (void)read_port(DATA);
+static bool controller_command(uint8_t command) {
     if (!wait_input_empty()) return false;
-    write_port(STATUS, 0x20); /* Read controller config. */
-    for (unsigned i = 0; i < 10000; ++i) {
-        const uint8_t status = read_port(STATUS);
-        if (!(status & OUT_FULL)) continue;
-        const uint8_t config = read_port(DATA);
-        if (status & (BAD | AUX)) return false;
-        ready = (config & (TRANSLATE | PORT1_DISABLED)) == TRANSLATE;
-        return ready;
+    write_port(STATUS, command);
+    return true;
+}
+
+static bool device_command(bool auxiliary, uint8_t command) {
+    /* A device may request one resend. Ignore stale data, not whole timeouts. */
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        if (auxiliary && !controller_command(0xd4)) return false;
+        if (!wait_input_empty()) return false;
+        write_port(DATA, command);
+        bool resend = false;
+        for (unsigned i = 0; i < COMMAND_BUDGET; ++i) {
+            const uint8_t status = read_port(STATUS);
+            if (!(status & OUT_FULL)) continue;
+            const uint8_t value = read_port(DATA);
+            if ((status & BAD) || ((status & AUX) != 0) != auxiliary) continue;
+            if (value == 0xfa) return true;
+            if (value == 0xfe) { resend = true; break; }
+            if (value == 0xfc || value == 0xfd) return false;
+        }
+        if (!resend) return false;
     }
     return false;
+}
+
+bool door_keyboard_vm_init(void) {
+    /* Own the 8042 instead of assuming the firmware enabled translation or scanning.
+       Keep its IRQs off: this preview polls both ports through the same FIFO. */
+    ready = controller_ready = false;
+    if (!controller_command(0xad) || !controller_command(0xa7) || !wait_input_empty()) return false;
+    for (unsigned i = 0; i < 64 && (read_port(STATUS) & OUT_FULL); ++i) (void)read_port(DATA);
+    if (!controller_command(0x20)) return false;
+    uint8_t config = 0;
+    bool got_config = false;
+    for (unsigned i = 0; i < COMMAND_BUDGET; ++i) {
+        const uint8_t status = read_port(STATUS);
+        if (!(status & OUT_FULL)) continue;
+        config = read_port(DATA);
+        if (!(status & (BAD | AUX))) { got_config = true; break; }
+    }
+    if (!got_config || !controller_command(0x60) || !wait_input_empty()) return false;
+    config = (uint8_t)((config & ~(PORT1_IRQ | PORT2_IRQ)) | TRANSLATE);
+    write_port(DATA, config);
+    controller_ready = true;
+    if (!controller_command(0xae)) return false; /* Clock on for the keyboard. */
+    /* Turn scanning off, request native set 2, then feed translated set 1 to the decoder. */
+    ready = device_command(false, 0xf5) && device_command(false, 0xf0) &&
+            device_command(false, 2) && device_command(false, 0xf4);
+    return ready;
 }
 
 #ifdef DOOR_VM_DESKTOP
@@ -105,26 +142,9 @@ static DoorMouse mouse;
 static DoorMouseEvent pending_mouse;
 static bool mouse_ready, mouse_pending;
 
-static bool mouse_command(uint8_t command) {
-    if (!wait_input_empty()) return false;
-    write_port(STATUS, 0xd4); /* Next byte to the auxiliary port. */
-    if (!wait_input_empty()) return false;
-    write_port(DATA, command);
-    for (unsigned i = 0; i < 50000; ++i) {
-        const uint8_t status = read_port(STATUS);
-        if (!(status & OUT_FULL)) continue;
-        const uint8_t code = read_port(DATA);
-        if (status & BAD) return false;
-        if (status & AUX) return code == 0xfa;
-        (void)door_keyboard_decode(&keyboard, code);
-    }
-    return false;
-}
-
 bool door_mouse_vm_init(void) {
-    if (!ready || !wait_input_empty()) return false;
-    write_port(STATUS, 0xa8); /* Open auxiliary port, no interrupt handler needed. */
-    mouse_ready = mouse_command(0xf6) && mouse_command(0xf4); /* defaults, stream */
+    if (!controller_ready || !controller_command(0xa8)) return false;
+    mouse_ready = device_command(true, 0xf6) && device_command(true, 0xf4);
     return mouse_ready;
 }
 
@@ -139,7 +159,7 @@ bool door_mouse_vm_take(DoorMouseEvent *out) {
 #endif
 
 int door_keyboard_vm_poll(void) {
-    if (!ready) return -1;
+    if (!controller_ready) return -1;
     const uint8_t status = read_port(STATUS);
     if (!(status & OUT_FULL)) return -1;
     const uint8_t code = read_port(DATA);
@@ -150,7 +170,7 @@ int door_keyboard_vm_poll(void) {
 #endif
         return -1;
     }
-    if (status & BAD) return -1;
+    if (!ready || (status & BAD)) return -1;
     return door_keyboard_decode(&keyboard, code);
 }
 #endif
