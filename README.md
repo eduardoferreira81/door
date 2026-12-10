@@ -10,7 +10,13 @@
 
 O Door é um projeto experimental para PCs x86-64 com UEFI. A ideia é construir uma área de trabalho com identidade própria: limpa, fácil de navegar e com mais controle sobre o que roda no computador e trafega na rede.
 
-[**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pull/1) · [Roadmap](ROADMAP.md) · [Como testar no QEMU](docs/testar-door.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
+[**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pulls) · [Roadmap](ROADMAP.md) · [Como testar no QEMU](docs/testar-door.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
+
+## Prévia do desktop
+
+![Desktop Nexus Flow do Door OS, com a Calculadora à frente do Terminal](docs/screenshots/door-two-windows.png)
+
+*Captura real do Door OS em QEMU, na [validação da versão integrada à `main`](https://github.com/eduardoferreira81/door/actions/runs/48549796303). É uma prévia para máquina virtual, não uma versão para instalar.*
 
 ## Identidade visual
 
@@ -23,7 +29,7 @@ A `main` contém a prévia testada abaixo. É código para experimentar em VM, n
 | Área | Estado da prévia |
 | --- | --- |
 | **Kernel** | Inicializa em UEFI no QEMU e já executa tarefas de teste isoladas. |
-| **Desktop** | A prévia nativa tem o wallpaper Nexus Flow, menu Iniciar, Terminal e Calculadora em janelas móveis, teclado e mouse. A tela Sistema mostra a memória convencional do boot e a resolução. Veja as [capturas em QEMU](https://github.com/eduardoferreira81/door/actions/runs/48532429292/artifacts/16399098248). |
+| **Desktop** | A prévia nativa tem o wallpaper Nexus Flow, menu Iniciar, Terminal e Calculadora em janelas móveis, teclado e mouse. A tela Sistema mostra a memória convencional do boot e a resolução. |
 | **Win64** | O laboratório roda `.exe` próprios de teste e consulta atributos da unidade FAT16 virtual. O [SQLite CLI oficial](docs/windows-reference.md) ainda não roda no Door. |
 
 ## Para onde vai
