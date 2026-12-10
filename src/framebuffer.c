@@ -650,13 +650,18 @@ void door_frame_console_start(const DoorFrame *f) {
 }
 
 #ifdef DOOR_VM_DESKTOP
-enum { WINDOW_W = 608, WINDOW_H = 316, CALC_W = 380, CALC_H = 368, WINDOW_SHADOW = 8 };
+enum {
+    WINDOW_W = 608, WINDOW_H = 316, CALC_W = 380, CALC_H = 368,
+    WINDOW_SHADOW_X = 10, WINDOW_SHADOW_Y = 16, WINDOW_CORNER = 16
+};
 
 void door_frame_window_damage(const DoorFrame *f, DoorFrame *draw,
                               const DoorWindow *before, const DoorWindow *after) {
-    const unsigned bx = before->x + before->w, ax = after->x + after->w;
-    const unsigned by = before->y + before->h + WINDOW_SHADOW;
-    const unsigned ay = after->y + after->h + WINDOW_SHADOW;
+    const unsigned bx = before->x + before->w + WINDOW_SHADOW_X;
+    const unsigned ax = after->x + after->w + WINDOW_SHADOW_X;
+    const unsigned by = before->y + before->h + WINDOW_SHADOW_Y;
+    const unsigned ay = after->y + after->h + WINDOW_SHADOW_Y;
+    const unsigned left = before->x < after->x ? before->x : after->x;
     draw->base = f->base;
     draw->bytes = f->bytes;
     draw->width = f->width;
@@ -664,7 +669,7 @@ void door_frame_window_damage(const DoorFrame *f, DoorFrame *draw,
     draw->stride = f->stride;
     draw->format = f->format;
     draw->clipped = true;
-    draw->clip_x0 = before->x < after->x ? before->x : after->x;
+    draw->clip_x0 = left > WINDOW_SHADOW_X ? left - WINDOW_SHADOW_X : 0;
     draw->clip_y0 = before->y < after->y ? before->y : after->y;
     draw->clip_x1 = bx > ax ? bx : ax;
     draw->clip_y1 = by > ay ? by : ay;
@@ -679,7 +684,7 @@ void door_frame_window_center(const DoorFrame *f, DoorWindow *win, bool calculat
 }
 
 bool door_frame_window_move(const DoorFrame *f, DoorWindow *win, int x, int y) {
-    /* Keep the whole window, including its shadow and close button, on screen. */
+    /* Keep the complete client window visible; its feather may clip at an edge. */
     const unsigned maxx = f->width - win->w - 8, maxy = f->height - win->h - 16;
     const unsigned a = x < 8 ? 8 : (unsigned)x > maxx ? maxx : (unsigned)x;
     const unsigned b = y < 8 ? 8 : (unsigned)y > maxy ? maxy : (unsigned)y;
@@ -712,10 +717,45 @@ void door_frame_desktop_task(const DoorFrame *f, unsigned action, bool active, b
     fill(f, (Rect){x-half,y,x+half,y+2},active ? 0x00c8ff : hidden ? 0x8b9ebd : 0x4d86ff);
 }
 
+static void window_shadow(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h) {
+    enum { START = 6, RISE = 16, STRENGTH = 144 };
+    const unsigned right = x+w, bottom = y+h;
+    Rect bounds = {
+        x > WINDOW_SHADOW_X ? x - WINDOW_SHADOW_X : 0, y+START,
+        right + WINDOW_SHADOW_X, bottom + WINDOW_SHADOW_Y
+    };
+    if (bounds.x1 > f->width) bounds.x1 = f->width;
+    if (bounds.y1 > f->height) bounds.y1 = f->height;
+    if (!clip_rect(f, &bounds)) return;
+    const uint32_t ink = pixel(f, 0x030616);
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    for (unsigned j = bounds.y0; j < bounds.y1; ++j) {
+        const unsigned v = j >= bottom ? (bottom+WINDOW_SHADOW_Y-j)*256/WINDOW_SHADOW_Y :
+                           j < y+START+RISE ? (j-y-START)*256/RISE : 256;
+        const unsigned v2 = v*v >> 8;
+        volatile uint32_t *row = video + (uint64_t)j*f->stride;
+        for (unsigned i = bounds.x0; i < bounds.x1; ++i) {
+            /* Skip the opaque interior to avoid a full second pass over a window. */
+            if (i >= x && i < right && j < bottom &&
+                ((j >= y+WINDOW_CORNER && j < bottom-WINDOW_CORNER) ||
+                 (i >= x+WINDOW_CORNER && i < right-WINDOW_CORNER))) continue;
+            const unsigned horizontal = i < x ? (WINDOW_SHADOW_X-(x-i))*256/WINDOW_SHADOW_X :
+                               i >= right ? (right+WINDOW_SHADOW_X-i-1)*256/WINDOW_SHADOW_X : 256;
+            const unsigned alpha = (v2 * (horizontal*horizontal >> 8) * STRENGTH) >> 16;
+            if (!alpha) continue;
+            const uint32_t back = row[i];
+            uint32_t shade = 0;
+            for (unsigned s = 0; s < 24; s += 8)
+                shade |= mix8((back >> s) & 255u, (ink >> s) & 255u, alpha) << s;
+            row[i] = shade;
+        }
+    }
+}
+
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
                        const DeskLabel *title, bool active) {
-    round_box(f, x, y + WINDOW_SHADOW, w, h, 18, 0x141021);
-    round_box(f, x, y, w, h, 16, active ? 0x4d86ff : 0x314064);
+    window_shadow(f, x, y, w, h);
+    round_box(f, x, y, w, h, WINDOW_CORNER, active ? 0x4d86ff : 0x314064);
     round_box(f, x+2, y+2, w-4, h-4, 14, 0x142545);
     desk_text(f, x+20, y+24-title->height/2, title, 0xf3efff);
     round_box(f, x+w-86, y+8, 36, 32, 9, 0x234879);

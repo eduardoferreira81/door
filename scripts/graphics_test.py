@@ -235,6 +235,15 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
     assert after.getpixel((tx+dx+304, ty+dy)) == (0x4d, 0x86, 0xff)
     assert before.crop(box).tobytes() == after.crop(dest).tobytes()
+    shadow_x, shadow_top = tx+dx+304, ty+dy+316
+    for offset in (0, 5, 12, 16):
+        point = shadow_x, shadow_top+offset
+        base = background.getpixel(point)
+        ramp = (16-offset)*256//16
+        alpha = ((ramp*ramp >> 8)*144) >> 8
+        expected = tuple((a*(256-alpha)+b*alpha+128)>>8
+                         for a,b in zip(base, (0x03, 0x06, 0x16)))
+        assert after.getpixel(point) == expected, (point, after.getpixel(point), expected)
     exposed = tx+100, ty, tx+400, ty+dy
     assert after.crop(exposed).tobytes() == background.crop(exposed).tobytes()
     # Force the normal full-scene path and compare every pixel at the same cursor position.
@@ -244,7 +253,7 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
     full = capture(directory / "full-repaint.png")
     assert after.tobytes() == full.tobytes(), "partial drag repaint differs from full repaint"
-    print("Door dirty redraw: exposed desktop and full framebuffer equivalence verified in QEMU.")
+    print("Door soft window shadow: falloff and pixel-exact dirty redraw verified in QEMU.")
     for key in "nfo":
         send_key(channel, key)
         await_serial(serial, transcript, key.encode(), 5)
