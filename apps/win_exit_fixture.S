@@ -88,6 +88,9 @@ GetModuleFileNameW:
     .globl GetFileAttributesW
 GetFileAttributesW:
     ud2
+    .globl GetFileAttributesExW
+GetFileAttributesExW:
+    ud2
 #else
     .globl win_probe
 win_probe:

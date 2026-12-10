@@ -399,6 +399,7 @@ extern const unsigned char door_win_system_info[], door_win_codepage[], door_win
 extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
+extern const unsigned char door_win_file_attr_ex_w[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -431,7 +432,9 @@ _Static_assert(DOOR_WIN_ENV_BLOCKS > 0 && DOOR_WIN_ENV_BLOCKS < 32 &&
                DOOR_USER_PE_ENV + DOOR_WIN_ENV_BLOCKS * DOOR_WIN_ENV_BYTES <=
                    DOOR_USER_PE_HEAP + DOOR_WIN_HEAP_BLOCK,
                "private environment slots must not overlap metadata or user heap blocks");
-_Static_assert(DOOR_WIN_FILE_PATH_OFFSET % sizeof(uint16_t) == 0 &&
+_Static_assert(DOOR_WIN_FILE_PATH_OFFSET % sizeof(uint32_t) == 0 &&
+               DOOR_WIN_FILE_META_BYTES == 9 * sizeof(uint32_t) &&
+               DOOR_WIN_FILE_META_BYTES <= DOOR_WIN_FILE_PATH_UNITS * sizeof(uint16_t) &&
                DOOR_USER_PE_FILE_PATH >= DOOR_USER_PE_ENV + DOOR_WIN_ENV_BLOCKS * DOOR_WIN_ENV_BYTES &&
                DOOR_WIN_FILE_PATH_OFFSET + DOOR_WIN_FILE_PATH_UNITS * sizeof(uint16_t) <= DOOR_WIN_HEAP_BLOCK,
                "file mailbox must fit in the private heap metadata block");
@@ -606,7 +609,7 @@ static bool map_pe_file_run(TaskImage *image, PagePool *pool, const DoorPeLab *p
 static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *pe,
                             const uint16_t *line, size_t units, unsigned *code_slot, PePageRun *run,
                             PePageRun *text_run, PePageRun *ro_run, PePageRun *meta_run, PePageRun *import_run,
-                            PePageRun *resource_run, const volatile uint16_t **mailbox) {
+                            PePageRun *resource_run, volatile uint16_t **mailbox, unsigned *modes) {
     const bool compact = pe->section_alignment == DOOR_PE_STANDARD_STRIDE;
     if (!compact && pe->section_alignment != DOOR_PE_LAB_STRIDE) return false;
     const unsigned code = compact ? 1 : 0;
@@ -640,7 +643,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_ENV_FREE] = door_win_env_free,
         [DOOR_WIN_CWD_W] = door_win_cwd_w,
         [DOOR_WIN_MODULE_PATH_W] = door_win_module_path_w,
-        [DOOR_WIN_FILE_ATTR_W] = door_win_file_attr_w
+        [DOOR_WIN_FILE_ATTR_W] = door_win_file_attr_w,
+        [DOOR_WIN_FILE_ATTR_EX_W] = door_win_file_attr_ex_w
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -727,10 +731,12 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     if (!map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
                       PAGE_WRITE | PAGE_NX, &first)) return false;
     for (unsigned j = 0; j < pe->import_count; ++j) {
-        if (pe->imports[j] == DOOR_WIN_FILE_ATTR_W) {
-            const uintptr_t frame = (uintptr_t)image->frames[first];
-            *mailbox = (const volatile uint16_t *)(frame + DOOR_WIN_FILE_PATH_OFFSET);
-        }
+        if (pe->imports[j] == DOOR_WIN_FILE_ATTR_W) *modes |= 1u;
+        if (pe->imports[j] == DOOR_WIN_FILE_ATTR_EX_W) *modes |= 2u;
+    }
+    if (*modes) {
+        const uintptr_t frame = (uintptr_t)image->frames[first];
+        *mailbox = (volatile uint16_t *)(frame + DOOR_WIN_FILE_PATH_OFFSET);
     }
     return true;
 }
@@ -744,9 +750,9 @@ volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
 
 /* Fixed, kernel-owned identity address; the syscall never accepts a user virtual
  * address or a sector number. Its capability is limited to the launch volume. */
-static const volatile uint16_t *stat_mailbox;
+static volatile uint16_t *stat_mailbox;
 static const DoorFat16 *stat_volume;
-static unsigned stat_calls;
+static unsigned stat_calls, stat_modes;
 _Alignas(16) unsigned char door_stat_user_fx[512];
 typedef struct { const DoorFat16 *source; unsigned budget; } WinStatIo;
 
@@ -757,12 +763,40 @@ static bool stat_read_bounded(void *context, uint32_t lba, unsigned char *out) {
     return io->source->read(io->source->context, lba, out);
 }
 
-uint32_t door_win_stat_dispatch(void) {
+static bool leap_year(unsigned year) {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+}
+
+/* FAT's local timestamps are interpreted as UTC for this lab volume. An absent
+ * or invalid field stays zero rather than inventing seconds or a timezone. */
+static uint64_t stat_filetime(uint16_t date, uint16_t time, unsigned fraction) {
+    static const unsigned char month_days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    const unsigned year = 1980 + (date >> 9), month = (date >> 5) & 15u;
+    const unsigned day = date & 31u, hour = time >> 11, minute = (time >> 5) & 63u;
+    const unsigned second = (time & 31u) * 2;
+    if (!month || month > 12 || !day || hour > 23 || minute > 59 ||
+        second > 58 || fraction > 199 || day > month_days[month - 1] +
+            (unsigned)(month == 2 && leap_year(year))) return 0;
+    uint32_t days = 0;
+    for (unsigned y = 1601; y < year; ++y) days += leap_year(y) ? 366u : 365u;
+    for (unsigned m = 1; m < month; ++m) days += month_days[m - 1] + (m == 2 && leap_year(year));
+    days += day - 1;
+    return ((uint64_t)days * 86400 + hour * 3600 + minute * 60 + second) *
+           UINT64_C(10000000) + fraction * UINT64_C(100000);
+}
+
+static void stat_store_time(volatile uint32_t *out, uint64_t ticks) {
+    out[0] = (uint32_t)ticks;
+    out[1] = (uint32_t)(ticks >> 32);
+}
+
+uint32_t door_win_stat_dispatch(unsigned mode) {
     enum { FILE_NOT_FOUND = 2, PATH_NOT_FOUND = 3, INVALID_DRIVE = 15, READ_FAULT = 30,
            NOT_SUPPORTED = 50, INVALID_NAME = 123, BUSY = 170, FILE_CORRUPT = 1392,
            FILE_ATTRIBUTE_NORMAL = 0x80 };
     const uint32_t failure = UINT32_C(0x80000000);
-    if (!stat_mailbox || !stat_volume) return failure | NOT_SUPPORTED;
+    if (!stat_mailbox || !stat_volume || mode > 1 || !(stat_modes & (1u << mode)))
+        return failure | NOT_SUPPORTED;
     if (stat_calls >= 32) return failure | BUSY;
     ++stat_calls;
     char path[DOOR_WIN_FILE_PATH_UNITS];
@@ -794,7 +828,21 @@ uint32_t door_win_stat_dispatch(void) {
     };
     DoorFatMeta meta;
     switch (door_fat_stat(&fs, name, &meta)) {
-    case DOOR_FAT_OK: return meta.attributes ? meta.attributes : FILE_ATTRIBUTE_NORMAL;
+    case DOOR_FAT_OK: {
+        const uint32_t attributes = meta.attributes ? meta.attributes : FILE_ATTRIBUTE_NORMAL;
+        if (mode) {
+            /* Same fixed mailbox; the bounded path is already copied. These
+             * are the nine DWORDs of WIN32_FILE_ATTRIBUTE_DATA, no padding. */
+            volatile uint32_t *out = (volatile uint32_t *)stat_mailbox;
+            out[0] = attributes;
+            stat_store_time(out + 1, stat_filetime(meta.created_date, meta.created_time, meta.created_fraction));
+            stat_store_time(out + 3, stat_filetime(meta.accessed_date, 0, 0));
+            stat_store_time(out + 5, stat_filetime(meta.modified_date, meta.modified_time, 0));
+            out[7] = 0;
+            out[8] = meta.size;
+        }
+        return attributes;
+    }
     case DOOR_FAT_MISSING: return failure | FILE_NOT_FOUND;
     case DOOR_FAT_NOT_DIR: return failure | PATH_NOT_FOUND;
     case DOOR_FAT_NAME: return failure | INVALID_NAME;
@@ -821,11 +869,12 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     PagePoolBitmap before;
     pool_snapshot(pool, &before);
     unsigned code_slot = 0;
-    const volatile uint16_t *mailbox = NULL;
+    volatile uint16_t *mailbox = NULL;
+    unsigned modes = 0;
     PePageRun run = {0}, text_run = {0}, ro_run = {0}, meta_run = {0}, import_run = {0}, resource_run = {0};
     const size_t first_page = app->size < DOOR_PAGE_SIZE ? app->size : DOOR_PAGE_SIZE;
     if (prepare_task_image(&image, pool, root, app->code, app->code + first_page) &&
-        (win ? bind_pe_imports(&image, pool, pe, line, units, &code_slot, &run, &text_run, &ro_run, &meta_run, &import_run, &resource_run, &mailbox) :
+        (win ? bind_pe_imports(&image, pool, pe, line, units, &code_slot, &run, &text_run, &ro_run, &meta_run, &import_run, &resource_run, &mailbox, &modes) :
                map_app_data(&image, pool, app))) {
         init_user_context(&context, 0);
         const uint64_t code = DOOR_USER_TEXT + code_slot * DOOR_PAGE_SIZE;
@@ -841,10 +890,12 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         door_app_output_active = 1;
         stat_volume = volume;
         stat_mailbox = mailbox;
+        stat_modes = modes;
         stat_calls = 0;
         result = dispatch_task(&image, &context, root, true);
         stat_mailbox = NULL;
         stat_volume = NULL;
+        stat_modes = 0;
         stat_calls = 0;
         door_app_output_active = 0;
         door_app_exit_text = door_app_exit_top = 0;

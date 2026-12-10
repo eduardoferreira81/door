@@ -12,6 +12,7 @@ __declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
 __declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
 __declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
 __declspec(dllimport) uint32 GetFileAttributesW(const unsigned short *);
+__declspec(dllimport) int GetFileAttributesExW(const unsigned short *, int, void *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
@@ -172,9 +173,30 @@ static void check_file_attributes(void) {
     too_long[64] = 0;
     if (GetFileAttributesW(too_long) != ~0ul || GetLastError() != 206 ||
         GetFileAttributesW(0) != ~0ul || GetLastError() != 87) ExitProcess(65);
-    /* The first nine requests consume budget; the remaining lookups use the
-       mounted root without I/O. Repeated launches each get their own budget. */
-    for (unsigned i = 0; i < 23; ++i)
+    struct { uint32 before, data[9], after; } box;
+    box.before = 0x12345678;
+    box.after = 0x76543210;
+    SetLastError(735);
+    if (!GetFileAttributesExW(L"D:\\GRANDE.TXT", 0, box.data) ||
+        box.data[0] != 0x21 || box.data[7] || box.data[8] != 4097 ||
+        box.before != 0x12345678 || box.after != 0x76543210 || GetLastError() != 735)
+        ExitProcess(68);
+    static const unsigned long long times[] = {133536836972300000ULL, 133537248000000000ULL,
+                                               132223968020000000ULL};
+    for (unsigned i = 0; i < 3; ++i)
+        if (((unsigned long long)box.data[2 + i*2] << 32 | box.data[1 + i*2]) != times[i])
+            ExitProcess(69);
+    if (GetFileAttributesExW(L"d:/", 1, box.data) || GetLastError() != 87 ||
+        GetFileAttributesExW(L"d:/", 0, 0) || GetLastError() != 87 ||
+        GetFileAttributesExW(L"AUSENTE.TXT", 0, box.data) || GetLastError() != 2 ||
+        box.data[0] != 0x21 || box.data[8] != 4097)
+        ExitProcess(70);
+    if (!GetFileAttributesExW(L"D:/", 0, box.data) || box.data[0] != 0x10)
+        ExitProcess(71);
+    for (unsigned i = 1; i < 9; ++i)
+        if (box.data[i]) ExitProcess(72);
+    /* Twelve requests consume budget. The rest use the root without I/O. */
+    for (unsigned i = 0; i < 20; ++i)
         if (GetFileAttributesW(L"D:/") != 0x10) ExitProcess(66);
     if (GetFileAttributesW(L"D:/") != ~0ul || GetLastError() != 170) ExitProcess(67);
 }

@@ -358,6 +358,8 @@ door_user_syscall_entry:
     jne .Ldoor_no_syscall
     cmpq $DOOR_SYSCALL_PE_FILE_ATTR, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_META, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -391,6 +393,7 @@ door_user_syscall_entry:
     fxsave64 door_stat_user_fx(%rip)
     fxrstor64 door_kernel_fx(%rip)
     cld
+    leal -DOOR_SYSCALL_PE_FILE_ATTR(%rax), %ecx
     callq door_win_stat_dispatch
     fxrstor64 door_stat_user_fx(%rip)
     addq $40, %rsp
@@ -1640,6 +1643,16 @@ door_win_module_path_w:
     ret
     .globl door_win_file_attr_w
 door_win_file_attr_w:
+    movl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
+    jmp .Lwin_attr_begin
+    .globl door_win_file_attr_ex_w
+door_win_file_attr_ex_w:
+    movl $DOOR_SYSCALL_PE_FILE_META, %r9d
+    testl %edx, %edx
+    jnz .Lwin_attr_param
+    testq %r8, %r8
+    jz .Lwin_attr_param
+.Lwin_attr_begin:
     testq %rcx, %rcx
     jz .Lwin_attr_param
     movabsq $DOOR_USER_PE_FILE_PATH, %r10
@@ -1653,22 +1666,36 @@ door_win_file_attr_w:
     cmpl $DOOR_WIN_FILE_PATH_UNITS, %edx
     jb .Lwin_attr_copy
     door_last_error DOOR_WIN_ERROR_FILENAME_RANGE
-    movl $-1, %eax
-    ret
+    jmp .Lwin_attr_failure
 .Lwin_attr_query:
-    movl $DOOR_SYSCALL_PE_FILE_ATTR, %eax
+    movl %r9d, %eax
     int $DOOR_USER_SYSCALL_VECTOR
     testl %eax, %eax
-    jns .Lwin_attr_result
+    js .Lwin_attr_error
+    cmpl $DOOR_SYSCALL_PE_FILE_META, %r9d
+    jne .Lwin_attr_result
+    /* Stage all 36 bytes before the first store, including overlapping outputs. */
+    movdqu (%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movl 32(%r10), %eax
+    movdqu %xmm0, (%r8)
+    movdqu %xmm1, 16(%r8)
+    movl %eax, 32(%r8)
+    movl $1, %eax
+.Lwin_attr_result:
+    ret
+.Lwin_attr_error:
     andl $0x7fffffff, %eax
     movabsq $DOOR_USER_PE_LASTERR, %r11
     movl %eax, (%r11)
-    movl $-1, %eax
-.Lwin_attr_result:
-    ret
+    jmp .Lwin_attr_failure
 .Lwin_attr_param:
     door_last_error DOOR_WIN_ERROR_PARAM
-    movl $-1, %eax
+.Lwin_attr_failure:
+    xorl %eax, %eax
+    cmpl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
+    jne .Lwin_attr_result
+    decl %eax
     ret
 door_win_exit_blob_end:
 #endif
