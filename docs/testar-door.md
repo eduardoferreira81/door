@@ -51,6 +51,13 @@ DOOR_CASE=vm_desktop bash scripts/build.sh
 
 O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão.
 
+O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) na proporção original com recorte central. A prévia usa uma cópia de 640 × 360 com cores indexadas para renderizar sem leitor JPEG no kernel. Para regenerar somente essa cópia após uma alteração aprovada na fonte:
+
+```sh
+/usr/bin/python3 scripts/make_desktop_wallpaper.py \
+  assets/branding/wallpapers/nexus-flow-fhd.jpg src/desktop_wallpaper.h
+```
+
 - Clique no símbolo Nexus Flow ou pressione **M** para abrir o menu Iniciar quando nenhuma janela estiver com o teclado.
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.

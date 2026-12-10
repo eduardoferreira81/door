@@ -154,6 +154,46 @@ void door_frame_draw(const DoorFrame *f) {
 
 #ifdef DOOR_VM_DESKTOP
 #include "desktop_labels.h"
+#include "desktop_wallpaper.h"
+
+/* Cover the framebuffer without stretching the approved artwork. Source rows
+ * have their own offsets so a drag decodes only rows touching the dirty area. */
+static bool desktop_wallpaper(const DoorFrame *f) {
+    unsigned w = f->width, h = f->height;
+    if (w * WALLPAPER_HEIGHT < h * WALLPAPER_WIDTH)
+        w = (h * WALLPAPER_WIDTH + WALLPAPER_HEIGHT - 1) / WALLPAPER_HEIGHT;
+    else
+        h = (w * WALLPAPER_HEIGHT + WALLPAPER_WIDTH - 1) / WALLPAPER_WIDTH;
+    const int crop_x = (int)((w - f->width) / 2), crop_y = (int)((h - f->height) / 2);
+    Rect bounds = {0, 0, f->width, f->height};
+    if (!clip_rect(f, &bounds)) return true;
+    for (unsigned row = 0; row < WALLPAPER_HEIGHT; ++row) {
+        const int y0 = (int)(row * h / WALLPAPER_HEIGHT) - crop_y;
+        const int y1 = (int)((row + 1) * h / WALLPAPER_HEIGHT) - crop_y;
+        if (y1 <= (int)bounds.y0) continue;
+        if (y0 >= (int)bounds.y1) break;
+        const unsigned lo = y0 < (int)bounds.y0 ? bounds.y0 : (unsigned)y0;
+        const unsigned hi = y1 > (int)bounds.y1 ? bounds.y1 : (unsigned)y1;
+        const unsigned end = wallpaper_rows[row + 1];
+        unsigned col = 0, i = wallpaper_rows[row];
+        if (i > end || end > sizeof wallpaper_runs - 1 || ((i | end) & 1u)) return false;
+        while (i < end) {
+            const unsigned count = wallpaper_runs[i], index = wallpaper_runs[i + 1];
+            i += 2;
+            if (!count || count > WALLPAPER_WIDTH - col ||
+                index >= sizeof wallpaper_palette / sizeof wallpaper_palette[0]) return false;
+            const int x0 = (int)(col * w / WALLPAPER_WIDTH) - crop_x;
+            col += count;
+            const int x1 = (int)(col * w / WALLPAPER_WIDTH) - crop_x;
+            if (x1 <= (int)bounds.x0 || x0 >= (int)bounds.x1) continue;
+            const unsigned left = x0 < (int)bounds.x0 ? bounds.x0 : (unsigned)x0;
+            const unsigned right = x1 > (int)bounds.x1 ? bounds.x1 : (unsigned)x1;
+            fill(f, (Rect){left, lo, right, hi}, wallpaper_palette[index]);
+        }
+        if (col != WALLPAPER_WIDTH) return false;
+    }
+    return true;
+}
 
 static void round_box(const DoorFrame *f, unsigned x, unsigned y, unsigned w,
                       unsigned h, unsigned r, uint32_t color) {
@@ -219,13 +259,7 @@ static void app_icon(const DoorFrame *f, unsigned x, unsigned y, unsigned action
 bool door_frame_desktop(const DoorFrame *f, unsigned page) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
-    const unsigned top = f->clipped ? f->clip_y0 : 0;
-    const unsigned bottom = f->clipped ? f->clip_y1 : f->height;
-    for (unsigned row = top; row < bottom; ++row) {
-        const uint32_t shade = 24 - 12 * row / f->height;
-        const uint32_t color = ((shade / 3) << 16) | ((shade / 2) << 8) | (shade + 18);
-        fill(f, (Rect){0, row, f->width, row + 1}, color);
-    }
+    if (!desktop_wallpaper(f)) fill(f, (Rect){0, 0, f->width, f->height}, 0x080e2c);
 
     const uint32_t light = 0xf3efff, muted = 0xa9badb, lilac = 0x79dcff;
     round_box(f, x, y, 768, 56, 18, 0x111e37);

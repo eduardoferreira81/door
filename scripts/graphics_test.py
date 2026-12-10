@@ -483,12 +483,37 @@ def click_system_with_mouse(channel, serial, transcript, overview, capture):
     return target, (w, h)
 
 
+def check_desktop_wallpaper(frame, top, bottom):
+    source = ROOT / "assets" / "branding" / "wallpapers" / "nexus-flow-fhd.jpg"
+    w, h = frame.size
+    sw = max(w, (h * 16 + 8) // 9)
+    sh = max(h, (w * 9 + 15) // 16)
+    dx, dy = (sw - w) // 2, (sh - h) // 2
+    with Image.open(source) as picture:
+        expected = picture.convert("RGB").resize((sw, sh), Image.Resampling.LANCZOS)
+    rows = (*range(4, top - 2, 7), *range(bottom + 3, h - 3, 7))
+    errors = []
+    colorful = 0
+    for y in rows:
+        for x in range(4, w - 3, 13):
+            ref = expected.getpixel((x + dx, y + dy))
+            got = frame.getpixel((x, y))
+            delta = sum(abs(a - b) for a, b in zip(ref, got))
+            errors.append(delta)
+            if ref[2] > 110 and ref[2] - ref[0] > 65 and delta < 30:
+                colorful += 1
+    assert len(errors) > 150 and colorful >= 8, (len(errors), colorful)
+    assert sum(errors) / len(errors) < 12, "wallpaper differs from the official desktop composition"
+    print("Door desktop wallpaper: framebuffer matches the official Nexus Flow source and cover crop.")
+
+
 def check_desktop_pixels(home, system, restored):
     with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
         assert overview.size == details.size == back.size
         a, b, c = (im.convert("RGB") for im in (overview, details, back))
         assert a.tobytes() == c.tobytes()
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
+        check_desktop_wallpaper(a, y, y + 472)
         assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
         assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
         assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
