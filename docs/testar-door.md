@@ -60,6 +60,7 @@ O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-
 
 - **Super** (tecla Windows), **F1** ou o símbolo Nexus Flow abrem o menu Iniciar, mesmo com um aplicativo em foco. **M** também abre no desktop sem janela em foco. Use ↑/↓ ou Tab/Shift+Tab para navegar, Enter para abrir e Esc para fechar o menu.
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
+- No Terminal, **↑/↓** recuperam até oito comandos recentes. Voltar ao comando atual restaura o texto que você já tinha digitado. O histórico não é gravado no disco e some ao reiniciar.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
 - **F7** entra no modo de mover a janela em foco. Use as setas; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
 - **F8** ou o botão de dois painéis na barra inferior coloca Terminal e Calculadora lado a lado, sem trocar o foco. Funciona com as duas janelas visíveis e espaço suficiente na tela.

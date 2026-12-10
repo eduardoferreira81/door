@@ -464,11 +464,63 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     }
 }
 
+#ifdef DOOR_VM_DESKTOP
+enum { HISTORY_LINES = 8, HISTORY_LINE_BYTES = 64 };
+typedef struct {
+    char entries[HISTORY_LINES][HISTORY_LINE_BYTES], draft[HISTORY_LINE_BYTES];
+    unsigned next, count, age;
+} ConsoleHistory;
+
+static void history_push(ConsoleHistory *h, const char *line) {
+    if (!*line || (h->count &&
+        equal(line, h->entries[(h->next + HISTORY_LINES - 1) % HISTORY_LINES]))) return;
+    char *slot = h->entries[h->next];
+    while ((*slot++ = *line++)) {}
+    h->next = (h->next + 1) % HISTORY_LINES;
+    if (h->count < HISTORY_LINES) ++h->count;
+}
+
+static void history_recall(ConsoleHistory *h, bool previous, char *line, size_t *used,
+                           void (*write)(const char *)) {
+    if (previous) {
+        if (h->age == h->count) return;
+        if (!h->age) {
+            for (size_t i = 0; i < *used; ++i) h->draft[i] = line[i];
+            h->draft[*used] = 0;
+        }
+        ++h->age;
+    } else {
+        if (!h->age) return;
+        --h->age;
+    }
+    const char *source = h->age ? h->entries[(h->next + HISTORY_LINES - h->age) % HISTORY_LINES] : h->draft;
+    char echo[4 * HISTORY_LINE_BYTES], *out = echo;
+    for (size_t i = 0; i < *used; ++i) {
+        *out++ = '\b';
+        *out++ = ' ';
+        *out++ = '\b';
+    }
+    *used = 0;
+    while (*source) {
+        const char c = *source++;
+        line[(*used)++] = c;
+        *out++ = c;
+    }
+    *out = 0;
+    write(echo);
+}
+#endif
+
 _Noreturn void door_console_run(const DoorConsoleInfo *info,
                                 int (*read_byte)(void), void (*write)(const char *)) {
     char line[64];
     size_t used = 0;
     bool drop_line = false, after_cr = false;
+#ifdef DOOR_VM_DESKTOP
+    ConsoleHistory history;
+    history.next = history.count = history.age = 0;
+    _Static_assert(sizeof line == HISTORY_LINE_BYTES, "history covers the console line");
+#endif
     write("Door: console de diagnostico. Digite help.\r\ndoor> ");
     for (;;) {
         const int ch = read_byte();
@@ -487,19 +539,34 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
                 write("Linha longa demais.\r\n");
             } else {
                 line[used] = 0;
+#ifdef DOOR_VM_DESKTOP
+                history_push(&history, line);
+#endif
                 command(info, write, line);
             }
             used = 0;
             drop_line = false;
+#ifdef DOOR_VM_DESKTOP
+            history.age = 0;
+#endif
             write("door> ");
             continue;
         }
         if (ch == DOOR_CONSOLE_CANCEL_LINE) {
             used = 0;
             drop_line = false;
+#ifdef DOOR_VM_DESKTOP
+            history.age = 0;
+#endif
             continue;
         }
         if (drop_line) continue;
+#ifdef DOOR_VM_DESKTOP
+        if (ch == DOOR_CONSOLE_HISTORY_PREVIOUS || ch == DOOR_CONSOLE_HISTORY_NEXT) {
+            history_recall(&history, ch == DOOR_CONSOLE_HISTORY_PREVIOUS, line, &used, write);
+            continue;
+        }
+#endif
         if ((ch == 8 || ch == 127) && used) {
             --used;
             write("\b \b");

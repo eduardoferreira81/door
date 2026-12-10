@@ -534,6 +534,53 @@ def check_arrange(channel, serial, transcript, out, mouse, w, h):
     print("Door window arrangement: shortcut and dock, focus, hidden windows and preserved app state verified.")
 
 
+def check_history(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def type_word(word):
+        for key in word:
+            send_key(channel, key)
+            wait(key.encode())
+
+    def submit(marker):
+        send_key(channel, "ret")
+        assert marker in wait(b"door> ")
+
+    def recall(key, erased, word):
+        send_key(channel, key)
+        assert wait(b"\b \b"*erased+word).endswith(word)
+
+    send_key(channel, "f2")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    type_word("mem")
+    submit(b"Paginas no alocador de RAM: ")
+    type_word("info")
+    submit(b"kernel proprio")
+    type_word("me")
+    recall("up", 2, b"info")
+    recall("up", 4, b"mem")
+    recall("down", 3, b"info")
+    recall("down", 4, b"me")
+    type_word("m")
+    submit(b"Paginas no alocador de RAM: ")
+
+    recall("up", 0, b"mem")
+    type_word("x")
+    send_key(channel, "esc")
+    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n")
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    recall("up", 0, b"mem")
+    path = out/"door-terminal-history.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        x, y = (w-608)//2+20+6*12, (h-316)//2+58+16
+        assert frame.getpixel((x, y))[:3] == (0xe7, 0xf6, 0xff)
+    submit(b"Paginas no alocador de RAM: ")
+    print("Door Terminal history: Up/Down, draft restoration and guest-session recall verified in QEMU.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -795,6 +842,7 @@ def main():
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_reveal(channel, serial, transcript, out, cursor, w, h)
                                 check_arrange(channel, serial, transcript, out, cursor, w, h)
+                                check_history(channel, serial, transcript, out, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:
