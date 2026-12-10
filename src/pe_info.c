@@ -246,7 +246,7 @@ static bool overlaps(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
     return a <= b ? b - a < an : a - b < bn;
 }
 
-_Static_assert(DOOR_WIN_API_COUNT <= 32, "Win64 lab import bookkeeping");
+_Static_assert(DOOR_WIN_API_COUNT <= 64, "Win64 lab import bookkeeping");
 static const char win_dll[] = "kernel32.dll";
 static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_COUNT] = {
     [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
@@ -280,7 +280,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_FILE_ATTR_W] = {"GetFileAttributesW", sizeof "GetFileAttributesW"},
     [DOOR_WIN_FILE_ATTR_EX_W] = {"GetFileAttributesExW", sizeof "GetFileAttributesExW"},
     [DOOR_WIN_FILE_OPEN] = {"CreateFileW", sizeof "CreateFileW"},
-    [DOOR_WIN_FILE_CLOSE] = {"CloseHandle", sizeof "CloseHandle"}
+    [DOOR_WIN_FILE_CLOSE] = {"CloseHandle", sizeof "CloseHandle"},
+    [DOOR_WIN_FILE_READ] = {"ReadFile", sizeof "ReadFile"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {
@@ -314,7 +315,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         !exact_bytes(dll_name, win_dll, sizeof win_dll, true)) return false;
 
     uint32_t hints[DOOR_WIN_API_COUNT];
-    unsigned seen = 0;
+    uint64_t seen = 0;
     for (unsigned i = 0; i <= DOOR_WIN_API_COUNT; ++i) {
         const uint32_t bytes = (i + 1u) * 8;
         unsigned char ilt[8], slots[8];
@@ -328,7 +329,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         const uint32_t symbol = le32(ilt);
         if (le32(ilt + 4)) return false;
         if (!symbol) {
-            if (!(seen & (1u << DOOR_WIN_EXIT)) ||
+            if (!(seen & (UINT64_C(1) << DOOR_WIN_EXIT)) ||
                 (iat_size && (iat_dir != iat || iat_size != bytes)) ||
                 overlaps(iat, bytes, image->import_rva, sizeof desc) ||
                 overlaps(iat, bytes, lookup, bytes) ||
@@ -352,10 +353,10 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         for (; id < DOOR_WIN_API_COUNT; ++id)
             if (2 + win_names[id].bytes <= available &&
                 exact_bytes(hint + 2, win_names[id].name, win_names[id].bytes, false)) break;
-        if (id == DOOR_WIN_API_COUNT || (seen & (1u << id))) return false;
+        if (id == DOOR_WIN_API_COUNT || (seen & (UINT64_C(1) << id))) return false;
         hints[i] = symbol;
         out->imports[i] = (DoorWinApi)id;
-        seen |= 1u << id;
+        seen |= UINT64_C(1) << id;
     }
     return false;
 }

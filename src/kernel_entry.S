@@ -364,6 +364,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_CLOSE, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_READ, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -397,7 +399,7 @@ door_user_syscall_entry:
     fxsave64 door_stat_user_fx(%rip)
     fxrstor64 door_kernel_fx(%rip)
     cld
-    movq %rcx, %rdx /* Scalar handle for close; never a user pointer. */
+    movq %rcx, %rdx /* Scalar file handle for close/read; never a user pointer. */
     leal -DOOR_SYSCALL_PE_FILE_ATTR(%rax), %ecx
     callq door_win_stat_dispatch
     fxrstor64 door_stat_user_fx(%rip)
@@ -1740,6 +1742,62 @@ door_win_file_close:
     ret
 .Lwin_open_invalid:
     decq %rax
+    ret
+    .globl door_win_file_read
+door_win_file_read:
+    /* Only synchronous reads; all application output stores stay in ring 3. */
+    testq %r9, %r9
+    jz .Lwin_read_param
+    movl $0, (%r9)
+    cmpq $0, 40(%rsp)
+    jne .Lwin_read_param
+    cmpl $DOOR_WIN_FILE_READ_BYTES, %r8d
+    ja .Lwin_read_param
+    testl %r8d, %r8d
+    jz .Lwin_read_request
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+.Lwin_read_request:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl %r8d, (%r10)
+    movl $DOOR_SYSCALL_PE_FILE_READ, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    jz .Lwin_read_done
+    /* Copy safely even if the application's destination overlaps the mailbox. */
+    movq %rdx, %r11
+    subq %r10, %r11
+    cmpq %rax, %r11
+    jb .Lwin_read_reverse
+    xorl %r8d, %r8d
+.Lwin_read_forward_loop:
+    movb (%r10,%r8), %cl
+    movb %cl, (%rdx,%r8)
+    incl %r8d
+    cmpl %eax, %r8d
+    jb .Lwin_read_forward_loop
+    jmp .Lwin_read_done
+.Lwin_read_reverse:
+    movl %eax, %r8d
+.Lwin_read_reverse_loop:
+    decl %r8d
+    movb (%r10,%r8), %cl
+    movb %cl, (%rdx,%r8)
+    jnz .Lwin_read_reverse_loop
+.Lwin_read_done:
+    movl %eax, (%r9)
+    movl $1, %eax
+    ret
+.Lwin_read_error:
+    andl $0x7fffffff, %eax
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl %eax, (%r11)
+    xorl %eax, %eax
+    ret
+.Lwin_read_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
     ret
 door_win_exit_blob_end:
 #endif

@@ -97,6 +97,9 @@ CreateFileW:
     .globl CloseHandle
 CloseHandle:
     ud2
+    .globl ReadFile
+ReadFile:
+    ud2
 #else
     .globl win_probe
 win_probe:
