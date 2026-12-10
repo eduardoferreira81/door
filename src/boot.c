@@ -79,7 +79,9 @@ static bool boot_frame_visible;
 static bool desktop_active, terminal_open, calc_open, start_open;
 static unsigned start_selected;
 static DoorCalculator calculator;
-static DoorWindow window;
+enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
+static enum DoorApp front_app;
+static DoorWindow terminal_window, calc_window;
 static bool dragging, drag_moved;
 static int drag_x, drag_y;
 static unsigned desktop_page, pointer_x, pointer_y;
@@ -135,22 +137,29 @@ static unsigned pointer_clamp(int pos, unsigned dimension) {
     return (unsigned)pos < dimension ? (unsigned)pos : dimension - 1;
 }
 
-static void desktop_calc_paint(void) {
-    char output[12];
-    door_calc_text(&calculator, output);
-    door_frame_calc_display(&boot_frame, &window, output, calculator.op);
+static DoorWindow *desktop_window(enum DoorApp app) {
+    return app == APP_TERMINAL ? &terminal_window : &calc_window;
+}
+
+static void desktop_paint_app(enum DoorApp app, bool active) {
+    if (app == APP_TERMINAL) {
+        door_frame_terminal_repaint(&boot_frame, &terminal_window, active);
+    } else if (app == APP_CALC) {
+        char output[12];
+        door_calc_text(&calculator, output);
+        door_frame_calc_paint(&boot_frame, &calc_window, active);
+        door_frame_calc_display(&boot_frame, &calc_window, output, calculator.op);
+    }
 }
 
 static void desktop_refresh(void) {
     door_frame_pointer_hide(&boot_frame);
     door_frame_desktop(&boot_frame, desktop_page);
     if (desktop_focus >= 0) door_frame_desktop_focus(&boot_frame, (unsigned)desktop_focus);
+    if (terminal_open && front_app != APP_TERMINAL) desktop_paint_app(APP_TERMINAL, false);
+    if (calc_open && front_app != APP_CALC) desktop_paint_app(APP_CALC, false);
+    desktop_paint_app(front_app, !start_open);
     if (start_open) door_frame_start_menu(&boot_frame, start_selected);
-    if (terminal_open) door_frame_terminal_repaint(&boot_frame, &window);
-    if (calc_open) {
-        door_frame_calc_paint(&boot_frame, &window);
-        desktop_calc_paint();
-    }
     if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
 }
 
@@ -164,10 +173,18 @@ static void desktop_cycle_focus(bool backwards) {
                                       "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
 }
 
+static void desktop_raise(enum DoorApp app) {
+    if (front_app == app) return;
+    front_app = app;
+    dragging = false;
+    desktop_refresh();
+    serial_write(app == APP_TERMINAL ? "DOOR_APP_FOCUS_TERMINAL\r\n" : "DOOR_APP_FOCUS_CALC\r\n");
+}
+
 static void desktop_calc_update(void) {
     char output[12];
     door_calc_text(&calculator, output);
-    door_frame_calc_display(&boot_frame, &window, output, calculator.op);
+    door_frame_calc_display(&boot_frame, &calc_window, output, calculator.op);
     serial_write("DOOR_CALC_DISPLAY ");
     serial_write(output);
     serial_write("\r\n");
@@ -176,6 +193,7 @@ static void desktop_calc_update(void) {
 static void desktop_calc_key(int key) {
     if (key == 27) {
         calc_open = dragging = false;
+        front_app = terminal_open ? APP_TERMINAL : APP_NONE;
         desktop_refresh();
         serial_write("DOOR_CALC_CLOSED\r\n");
     } else if (door_calc_key(&calculator, key)) {
@@ -187,6 +205,7 @@ static void desktop_calc_key(int key) {
 
 static void desktop_toggle_start(void) {
     start_open = !start_open;
+    dragging = false;
     if (start_open) start_selected = 0;
     desktop_refresh();
     serial_write(start_open ? "DOOR_START_OPEN\r\n" : "DOOR_START_CLOSED\r\n");
@@ -194,26 +213,33 @@ static void desktop_toggle_start(void) {
 
 static void desktop_action(int action) {
     if (action == 4) { desktop_toggle_start(); return; }
-    if (start_open && action >= 0) {
-        start_open = false;
-        desktop_refresh();
-    }
-    if (action == 3) {
-        door_frame_pointer_hide(&boot_frame);
-        calc_open = true;
+    if (action < 0) return;
+    const bool menu_was_open = start_open;
+    start_open = false;
+    if (action == 3 && !calc_open) {
         door_calc_reset(&calculator);
-        door_frame_window_center(&boot_frame, &window, true);
-        door_frame_calc_paint(&boot_frame, &window);
+        door_frame_window_center(&boot_frame, &calc_window, true);
+        calc_open = true;
+        front_app = APP_CALC;
+        dragging = false;
+        desktop_refresh();
+        door_frame_pointer_hide(&boot_frame);
         desktop_calc_update();
         if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
-    } else if (action == 2) {
+    } else if (action == 2 && !terminal_open) {
         door_frame_pointer_hide(&boot_frame);
-        door_frame_window_center(&boot_frame, &window, false);
-        door_frame_terminal_open(&boot_frame, &window);
+        door_frame_window_center(&boot_frame, &terminal_window, false);
+        door_frame_terminal_open(&boot_frame, &terminal_window);
         terminal_open = true;
-        if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+        front_app = APP_TERMINAL;
+        dragging = false;
+        desktop_refresh();
         serial_write("DOOR_DESKTOP_TERMINAL\r\n");
-    } else if (action >= 0 && (unsigned)action != desktop_page) {
+    } else if (action >= 2) {
+        enum DoorApp app = action == 2 ? APP_TERMINAL : APP_CALC;
+        if (menu_was_open && front_app == app) desktop_refresh();
+        desktop_raise(app);
+    } else if ((unsigned)action != desktop_page || menu_was_open) {
         desktop_page = (unsigned)action;
         desktop_refresh();
         serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
@@ -223,9 +249,46 @@ static void desktop_action(int action) {
 static int desktop_close_terminal(void) {
     door_frame_terminal_close();
     terminal_open = dragging = false;
+    front_app = calc_open ? APP_CALC : APP_NONE;
     desktop_refresh();
     serial_write("DOOR_DESKTOP_TERMINAL_CLOSED\r\n");
     return DOOR_CONSOLE_CANCEL_LINE;
+}
+
+static bool desktop_inside(const DoorWindow *w, unsigned x, unsigned y) {
+    return x >= w->x && x < w->x+w->w && y >= w->y && y < w->y+w->h;
+}
+
+static enum DoorApp desktop_hit_app(unsigned x, unsigned y) {
+    if (front_app != APP_NONE && desktop_inside(desktop_window(front_app), x, y)) return front_app;
+    if (terminal_open && desktop_inside(&terminal_window, x, y)) return APP_TERMINAL;
+    if (calc_open && desktop_inside(&calc_window, x, y)) return APP_CALC;
+    return APP_NONE;
+}
+
+static int desktop_click(unsigned x, unsigned y) {
+    if (start_open) {
+        const int item = door_frame_start_hit(&boot_frame, x, y);
+        if (item >= 0) desktop_action(item);
+        else desktop_toggle_start();
+        return -1;
+    }
+    const enum DoorApp app = desktop_hit_app(x, y);
+    if (app == APP_NONE) {
+        desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+        return -1;
+    }
+    desktop_raise(app);
+    const DoorWindow *w = desktop_window(app);
+    if (door_frame_window_title_hit(w, x, y)) {
+        drag_x = (int)x - (int)w->x;
+        drag_y = (int)y - (int)w->y;
+        dragging = true;
+        drag_moved = false;
+    } else if (app == APP_TERMINAL && door_frame_window_close_hit(w, x, y)) {
+        return desktop_close_terminal();
+    } else if (app == APP_CALC) desktop_calc_key(door_frame_calc_hit(w, x, y));
+    return -1;
 }
 #endif
 
@@ -244,7 +307,7 @@ static int console_read(void) {
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
         if (dragging) {
-            if (door_frame_window_move(&boot_frame, &window, (int)x - drag_x, (int)y - drag_y)) {
+            if (door_frame_window_move(&boot_frame, desktop_window(front_app), (int)x - drag_x, (int)y - drag_y)) {
                 drag_moved = true;
                 desktop_refresh();
             } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
@@ -254,33 +317,24 @@ static int console_read(void) {
             }
         } else {
             if (new_position) door_frame_pointer_show(&boot_frame, x, y);
-            if (click && (terminal_open || calc_open) && door_frame_window_title_hit(&window, x, y)) {
-                drag_x = (int)x - (int)window.x;
-                drag_y = (int)y - (int)window.y;
-                dragging = true;
-                drag_moved = false;
-            } else if (click && terminal_open && door_frame_window_close_hit(&window, x, y)) {
-                return desktop_close_terminal();
-            } else if (click && calc_open) {
-                desktop_calc_key(door_frame_calc_hit(&window, x, y));
-            } else if (click && !terminal_open) {
-                if (start_open) {
-                    const int item = door_frame_start_hit(&boot_frame, x, y);
-                    if (item >= 0) desktop_action(item);
-                    else desktop_toggle_start();
-                } else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
+            if (click) {
+                int event = desktop_click(x, y);
+                if (event >= 0) return event;
             }
         }
     }
-    if (desktop_active && calc_open) {
-        desktop_calc_key(key);
-        return -1;
-    }
-    if (desktop_active && terminal_open && key == 27) return desktop_close_terminal();
-    if (desktop_active && !terminal_open && key >= 0) {
-        if (key == 'm' || key == 'M') { desktop_toggle_start(); return -1; }
+    if (desktop_active && key >= 0) {
+        if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
+            desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
+            return -1;
+        }
+        if (key == DOOR_KEY_F6) {
+            if (!start_open && terminal_open && calc_open)
+                desktop_raise(front_app == APP_TERMINAL ? APP_CALC : APP_TERMINAL);
+            return -1;
+        }
         if (start_open) {
-            if (key == 27) desktop_toggle_start();
+            if (key == 27 || key == 'm' || key == 'M') desktop_toggle_start();
             else if (key == '\r') desktop_action(1 + (int)start_selected);
             else if (key == '\t' || key == DOOR_KEY_BACKTAB) {
                 start_selected = (start_selected + (key == DOOR_KEY_BACKTAB ? 2 : 1)) % 3;
@@ -289,7 +343,13 @@ static int console_read(void) {
             }
             return -1;
         }
-        if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
+        if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
+        if (front_app == APP_TERMINAL) {
+            if (key == 27) return desktop_close_terminal();
+            return key == DOOR_KEY_BACKTAB ? -1 : key;
+        }
+        if (key == 'm' || key == 'M') desktop_toggle_start();
+        else if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
         else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
         else if (key == 'c' || key == 'C') desktop_action(3);
         else if (key == 't' || key == 'T') desktop_action(2);
@@ -318,6 +378,15 @@ static void serial_write(const char *s) {
 
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void console_write(const char *s) {
+#ifdef DOOR_VM_DESKTOP
+    if (terminal_open && (front_app != APP_TERMINAL || start_open)) {
+        /* The serial channel shares the shell model, not foreground pixels. */
+        door_frame_console_store(s);
+        desktop_refresh();
+        serial_write(s);
+        return;
+    }
+#endif
 #ifdef DOOR_VM_KEYBOARD
 #ifdef DOOR_VM_DESKTOP
     if (terminal_open && pointer_ready) door_frame_pointer_hide(&boot_frame);

@@ -422,7 +422,7 @@ static void draw_cell(unsigned x, unsigned y) {
     }
 }
 
-static void advance_row(void) {
+static void advance_row(bool paint) {
     if (++term.row < term.rows) return;
     term.row = term.rows - 1;
     for (unsigned y = 0; y < term.rows; ++y) {
@@ -430,31 +430,36 @@ static void advance_row(void) {
             const char c = y == term.row ? ' ' : term.cells[y + 1][x];
             if (c != term.cells[y][x]) {
                 term.cells[y][x] = c;
-                draw_cell(x, y);
+                if (paint) draw_cell(x, y);
             }
         }
     }
 }
 
-void door_frame_console_write(const char *text) {
+static void console_apply(const char *text, bool paint) {
     if (!term.frame) return;
     for (; *text; ++text) {
         const char c = *text;
         if (c == '\r') { term.col = 0; continue; }
-        if (c == '\n') { term.col = 0; advance_row(); continue; }
+        if (c == '\n') { term.col = 0; advance_row(paint); continue; }
         if (c == '\b') {
             if (term.col) --term.col;
             else if (term.row) { --term.row; term.col = term.cols - 1; }
             continue;
         }
         if (c != '\t' && (c < 32 || c > 126)) continue;
-        if (term.col == term.cols) { term.col = 0; advance_row(); }
+        if (term.col == term.cols) { term.col = 0; advance_row(paint); }
         term.cells[term.row][term.col] = c == '\t' ? ' ' : c;
-        draw_cell(term.col, term.row);
+        if (paint) draw_cell(term.col, term.row);
         ++term.col;
     }
     __asm__ volatile("sfence" ::: "memory");
 }
+
+void door_frame_console_write(const char *text) { console_apply(text, true); }
+#ifdef DOOR_VM_DESKTOP
+void door_frame_console_store(const char *text) { console_apply(text, false); }
+#endif
 
 static void console_at(const DoorFrame *f, Rect box) {
     const unsigned width = box.x1 - box.x0, height = box.y1 - box.y0;
@@ -509,9 +514,9 @@ bool door_frame_window_close_hit(const DoorWindow *win, unsigned x, unsigned y) 
 }
 
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
-                       const DeskLabel *title) {
+                       const DeskLabel *title, bool active) {
     round_box(f, x, y + 8, w, h, 18, 0x141021);
-    round_box(f, x, y, w, h, 16, 0x4d86ff);
+    round_box(f, x, y, w, h, 16, active ? 0x4d86ff : 0x314064);
     round_box(f, x+2, y+2, w-4, h-4, 14, 0x142545);
     desk_text(f, x+20, y+24-title->height/2, title, 0xf3efff);
     round_box(f, x+w-46, y+8, 36, 32, 9, 0x234879);
@@ -527,13 +532,13 @@ static Rect terminal_box(const DoorWindow *win) {
 }
 
 void door_frame_terminal_open(const DoorFrame *f, const DoorWindow *win) {
-    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal);
+    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal, true);
     console_at(f, terminal_box(win));
 }
 
-void door_frame_terminal_repaint(const DoorFrame *f, const DoorWindow *win) {
+void door_frame_terminal_repaint(const DoorFrame *f, const DoorWindow *win, bool active) {
     if (!term.frame) return;
-    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal);
+    app_chrome(f, win->x, win->y, win->w, win->h, &label_terminal, active);
     const Rect box = terminal_box(win);
     fill(f, box, TERM_BACK);
     term.x = box.x0 + TERM_MARGIN;
@@ -563,9 +568,9 @@ static const DeskLabel *calc_glyph(char key) {
     }
 }
 
-void door_frame_calc_paint(const DoorFrame *f, const DoorWindow *win) {
+void door_frame_calc_paint(const DoorFrame *f, const DoorWindow *win, bool active) {
     const unsigned x = win->x, y = win->y;
-    app_chrome(f, x, y, win->w, win->h, &label_calc_title);
+    app_chrome(f, x, y, win->w, win->h, &label_calc_title, active);
     for (unsigned i = 0; i < 16; ++i) {
         const unsigned a = x+KEYPAD_X+(i%4)*(KEY_W+KEY_GAP);
         const unsigned b = y+KEYPAD_Y+(i/4)*(KEY_H+KEY_GAP);

@@ -22,6 +22,11 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (code == 0x2a || code == 0xaa) { kb->left_shift = code == 0x2a; return -1; }
     if (code == 0x36 || code == 0xb6) { kb->right_shift = code == 0x36; return -1; }
     if (code == 0x0fu && (kb->left_shift || kb->right_shift)) return DOOR_KEY_BACKTAB;
+#ifdef DOOR_VM_DESKTOP
+    if (code == 0x3cu) return DOOR_KEY_F2;
+    if (code == 0x3du) return DOOR_KEY_F3;
+    if (code == 0x40u) return DOOR_KEY_F6;
+#endif
     if (code >= sizeof normal || !normal[code]) return -1;
     return kb->left_shift || kb->right_shift ? shifted[code] : normal[code];
 }

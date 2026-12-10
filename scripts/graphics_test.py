@@ -244,6 +244,59 @@ def check_start(channel, serial, transcript, out, mouse, w, h):
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
     print("Door Nexus Flow Start menu: keyboard and pointer launched the native apps in QEMU.")
+    return x+60, y+61+41+80+15
+
+
+def check_two_windows(channel, serial, transcript, directory, out, mouse, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as f:
+            return f.convert("RGB")
+
+    def calc(value):
+        await_serial(serial, transcript, b"DOOR_CALC_DISPLAY " + value + b"\r\n", 5)
+
+    tx, ty = (w-608)//2, (h-316)//2
+    cx, cy = (w-380)//2, (h-368)//2
+    terminal_pixel, calc_pixel = (tx+64, ty), (cx+190, cy)
+    foreground, back = (0x4d,0x86,0xff), (0x31,0x40,0x64)
+    send_key(channel, "f2")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "i")
+    await_serial(serial, transcript, b"i", 5)
+    send_key(channel, "f3")
+    calc(b"0")
+    send_key(channel, "7")
+    calc(b"7")
+    first = capture(directory / "before-background-output.png")
+    assert first.getpixel(terminal_pixel) == back
+    assert first.getpixel(calc_pixel) == foreground
+    # The serial channel still updates the terminal behind the calculator.
+    serial.sendall(b"nfo\r")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
+    both = capture(out / "door-two-windows.png")
+    region = cx+16, cy+46, cx+364, cy+352
+    assert first.crop(region).tobytes() == both.crop(region).tobytes()
+
+    send_key(channel, "f6")
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_TERMINAL\r\n", 5)
+    raised = capture(directory / "terminal-raised.png")
+    assert raised.getpixel(terminal_pixel) == foreground
+    assert raised.getpixel(calc_pixel) == back
+    # A click on the exposed title raises the other app without resetting it.
+    click_at(channel, mouse, (cx+150,cy+21))
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_CALC\r\n", 5)
+    send_key(channel, "5")
+    calc(b"75")
+    send_key(channel, "f6")
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_TERMINAL\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+    send_key(channel, "1")
+    calc(b"751")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
+    print("Door multiple windows: stacking, F6, mouse focus, background output, and state verified in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -435,7 +488,8 @@ def main():
                                 check_focus(channel, serial, transcript, out / "door-focus.png")
                                 check_calc(channel, serial, transcript, out / "door-calculator.png", close, w, h)
                                 cursor = check_window_drag(channel, serial, transcript, directory, out, w, h)
-                                check_start(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_start(channel, serial, transcript, out, cursor, w, h)
+                                check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored)
                 else:
