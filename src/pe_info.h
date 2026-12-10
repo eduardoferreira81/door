@@ -45,6 +45,7 @@ typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
                DOOR_WIN_CONSOLE_MODE, DOOR_WIN_WRITE_WIDE, DOOR_WIN_PROCESS, DOOR_WIN_PROCESS_ID,
                DOOR_WIN_THREAD, DOOR_WIN_THREAD_ID, DOOR_WIN_STARTUP, DOOR_WIN_SYSTEM_INFO,
                DOOR_WIN_ACP, DOOR_WIN_OEMCP, DOOR_WIN_CPINFO, DOOR_WIN_MB_TO_WIDE, DOOR_WIN_WIDE_TO_MB,
+               DOOR_WIN_COMMAND_A, DOOR_WIN_ENV_GET, DOOR_WIN_ENV_FREE,
                DOOR_WIN_API_COUNT } DoorWinApi;
 /* Registry check only; does not imply the image can be loaded. */
 bool door_pe_win_api_known(const char *dll, const char *name);

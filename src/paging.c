@@ -396,7 +396,8 @@ extern const unsigned char door_win_file_type[], door_win_console_mode[], door_w
 extern const unsigned char door_win_current_process[], door_win_current_process_id[];
 extern const unsigned char door_win_current_thread[], door_win_current_thread_id[], door_win_startup[];
 extern const unsigned char door_win_system_info[], door_win_codepage[], door_win_cpinfo[], door_win_mb_to_wide[];
-extern const unsigned char door_win_wide_to_mb[];
+extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
+extern const unsigned char door_win_env_get[], door_win_env_free[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -414,6 +415,16 @@ _Static_assert(DOOR_WIN_HEAP_BLOCK == (1u << DOOR_WIN_HEAP_BLOCK_SHIFT) &&
 _Static_assert(DOOR_USER_PE_LASTERR >= DOOR_USER_PE_HEAP + sizeof(uint32_t) &&
                DOOR_USER_PE_LASTERR + sizeof(uint32_t) <= DOOR_USER_PE_HEAP + DOOR_WIN_HEAP_BLOCK,
                "last error must not overlap the heap bitmap or blocks");
+_Static_assert(DOOR_WIN_LINE_A_OFFSET >= DOOR_WIN_LINE_UNITS * sizeof(uint16_t) &&
+               DOOR_WIN_LINE_A_OFFSET + DOOR_WIN_LINE_UNITS <= DOOR_PAGE_SIZE,
+               "both command lines fit without overlap");
+_Static_assert(DOOR_WIN_ENV_BLOCKS > 0 && DOOR_WIN_ENV_BLOCKS < 32 &&
+               DOOR_WIN_ENV_BYTES == 2 * sizeof(uint16_t) &&
+               DOOR_USER_PE_ENV_MASK >= DOOR_USER_PE_LASTERR + sizeof(uint32_t) &&
+               DOOR_USER_PE_ENV >= DOOR_USER_PE_ENV_MASK + sizeof(uint32_t) &&
+               DOOR_USER_PE_ENV + DOOR_WIN_ENV_BLOCKS * DOOR_WIN_ENV_BYTES <=
+                   DOOR_USER_PE_HEAP + DOOR_WIN_HEAP_BLOCK,
+               "private environment slots must not overlap metadata or user heap blocks");
 
 /* Resolve a leaf table inside the task's private directory. It is not shared
  * with boot paging or with another task, and joins ordinary frame cleanup. */
@@ -613,7 +624,10 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_OEMCP] = door_win_codepage,
         [DOOR_WIN_CPINFO] = door_win_cpinfo,
         [DOOR_WIN_MB_TO_WIDE] = door_win_mb_to_wide,
-        [DOOR_WIN_WIDE_TO_MB] = door_win_wide_to_mb
+        [DOOR_WIN_WIDE_TO_MB] = door_win_wide_to_mb,
+        [DOOR_WIN_COMMAND_A] = door_win_command_a,
+        [DOOR_WIN_ENV_GET] = door_win_env_get,
+        [DOOR_WIN_ENV_FREE] = door_win_env_free
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || !units || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -624,6 +638,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         8 * pe->import_count > imports_size - pe->iat_offset ||
         pe->size > DOOR_PE_LAB_TEXT_BYTES || !len || len > DOOR_PAGE_SIZE)
         return false;
+    /* The launch console accepts printable ASCII only, a byte-for-byte UTF-8 subset. */
+    for (size_t i = 0; i + 1 < units; ++i)
+        if (line[i] < 32 || line[i] > 126) return false;
     volatile uint64_t *table = image->frames[TABLE];
     volatile uint64_t *stack_leaf = task_leaf(image, pool, PE_STACK_SLOT);
     const unsigned stack_index = PE_STACK_SLOT % TABLE_ENTRIES;
@@ -674,11 +691,14 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     }
     *code_slot = code;
     DataFixup fixup = {image};
-    return map_pe_data(image, pool, pe, code, run) &&
-           (!pe->reloc_size || (compact && door_pe_lab_fixups(pe, apply_pe_data_fixup, &fixup) == DOOR_PE_OK)) &&
-           map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
-                        units * sizeof *line, units * sizeof *line, PAGE_NX, &first) &&
-           map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
+    if (!map_pe_data(image, pool, pe, code, run) ||
+        (pe->reloc_size && (!compact || door_pe_lab_fixups(pe, apply_pe_data_fixup, &fixup) != DOOR_PE_OK)) ||
+        !map_pe_pages(image, pool, PE_ARGS_SLOT, (const unsigned char *)line,
+                      units * sizeof *line, DOOR_PAGE_SIZE, PAGE_NX, &first))
+        return false;
+    volatile unsigned char *const args = (volatile unsigned char *)image->frames[first];
+    for (size_t i = 0; i < units; ++i) args[DOOR_WIN_LINE_A_OFFSET + i] = (unsigned char)line[i];
+    return map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
                         PAGE_WRITE | PAGE_NX, &first);
 }
 

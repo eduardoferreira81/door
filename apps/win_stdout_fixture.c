@@ -6,6 +6,9 @@ __declspec(dllimport) void *GetStdHandle(uint32 selector);
 __declspec(dllimport) int WriteFile(void *handle, const void *buffer, uint32 count,
                                     uint32 *written, void *overlapped);
 __declspec(dllimport) const unsigned short *GetCommandLineW(void);
+__declspec(dllimport) const char *GetCommandLineA(void);
+__declspec(dllimport) const unsigned short *GetEnvironmentStringsW(void);
+__declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
@@ -85,6 +88,39 @@ static void check_heap(void) {
         !(HeapAlloc(heap, 0, 1) == slots[13])) ExitProcess(21);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
+}
+
+static void check_launch_strings(void) {
+    const unsigned short *wide = GetCommandLineW();
+    const char *narrow = GetCommandLineA();
+    SetLastError(730);
+    if (!wide || !narrow || narrow != GetCommandLineA() || GetLastError() != 730 ||
+        narrow == (const char *)wide || ((unsigned long long)narrow >> 12) !=
+        ((unsigned long long)wide >> 12)) ExitProcess(50);
+    unsigned i = 0;
+    for (; i < 64 && wide[i]; ++i)
+        if ((unsigned char)narrow[i] != wide[i]) ExitProcess(51);
+    if (i == 64 || narrow[i]) ExitProcess(52);
+
+    const unsigned short *blocks[16];
+    for (i = 0; i < 16; ++i) {
+        blocks[i] = GetEnvironmentStringsW();
+        if (!blocks[i] || blocks[i][0] || blocks[i][1] || GetLastError() != 730)
+            ExitProcess(53);
+        for (unsigned j = 0; j < i; ++j)
+            if (blocks[i] == blocks[j]) ExitProcess(54);
+    }
+    if (GetEnvironmentStringsW() || GetLastError() != 8 ||
+        FreeEnvironmentStringsW(wide) || GetLastError() != 87 ||
+        FreeEnvironmentStringsW(blocks[4] + 1) || GetLastError() != 87 ||
+        FreeEnvironmentStringsW(0) || GetLastError() != 87) ExitProcess(55);
+    if (!FreeEnvironmentStringsW(blocks[4]) || GetLastError() != 87 ||
+        FreeEnvironmentStringsW(blocks[4]) || GetLastError() != 87) ExitProcess(56);
+    SetLastError(731);
+    const unsigned short *reuse = GetEnvironmentStringsW();
+    if (reuse != blocks[4] || reuse[0] || reuse[1] || GetLastError() != 731)
+        ExitProcess(57);
+    /* All slots remain allocated. Every run must get a fresh process. */
 }
 
 static void check_utf8(void) {
@@ -195,6 +231,7 @@ void win_print(void) {
     if (GetCPInfo(1252, &codepage.cp) || codepage.cp.max != 999 || GetLastError() != 87 ||
         GetCPInfo(65001, 0) || GetLastError() != 87) ExitProcess(35);
     check_utf8();
+    check_launch_strings();
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW() ||
         ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))

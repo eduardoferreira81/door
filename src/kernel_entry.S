@@ -1510,5 +1510,48 @@ door_win_wide_to_mb:
     door_last_error 1004
     xorl %eax, %eax
     ret
+    .globl door_win_command_a
+door_win_command_a:
+    movabsq $DOOR_USER_PE_ARGS_A, %rax
+    ret
+
+    /* Deliberately empty guest environment, no inheritance from the host.
+       Each snapshot owns a bounded slot in the private RW/NX metadata block. */
+    .globl door_win_env_get
+door_win_env_get:
+    movabsq $DOOR_USER_PE_ENV_MASK, %r10
+    movl (%r10), %eax
+    notl %eax
+    andl $((1 << DOOR_WIN_ENV_BLOCKS) - 1), %eax
+    jz .Lwin_env_full
+    bsfl %eax, %ecx
+    btsl %ecx, (%r10)
+    movabsq $DOOR_USER_PE_ENV, %rax
+    leaq (%rax,%rcx,4), %rax
+    movl $0, (%rax)
+    ret
+.Lwin_env_full:
+    door_last_error DOOR_WIN_ERROR_MEMORY
+    xorl %eax, %eax
+    ret
+
+    .globl door_win_env_free
+door_win_env_free:
+    movabsq $DOOR_USER_PE_ENV, %r10
+    subq %r10, %rcx
+    cmpq $(DOOR_WIN_ENV_BLOCKS * DOOR_WIN_ENV_BYTES), %rcx
+    jae .Lwin_env_bad
+    testq $(DOOR_WIN_ENV_BYTES - 1), %rcx
+    jnz .Lwin_env_bad
+    shrq $DOOR_WIN_ENV_SHIFT, %rcx
+    movabsq $DOOR_USER_PE_ENV_MASK, %r10
+    btrl %ecx, (%r10)
+    jnc .Lwin_env_bad
+    movl $1, %eax
+    ret
+.Lwin_env_bad:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif
