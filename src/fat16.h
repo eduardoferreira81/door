@@ -27,6 +27,20 @@ typedef struct {
 /* Read-only FAT16 at sector zero, 512-byte sectors, up to four short-name path components. */
 DoorFatStatus door_fat_mount(DoorFat16 *, DoorFatRead, void *);
 DoorFatStatus door_fat_list(const DoorFat16 *, const char *, DoorFatList, void *);
+enum {
+    DOOR_FAT_ATTR_READONLY = 0x01, DOOR_FAT_ATTR_HIDDEN = 0x02,
+    DOOR_FAT_ATTR_SYSTEM = 0x04, DOOR_FAT_ATTR_DIRECTORY = 0x10,
+    DOOR_FAT_ATTR_ARCHIVE = 0x20
+};
+typedef struct {
+    uint32_t size;
+    uint16_t created_date, created_time, accessed_date, modified_date, modified_time;
+    uint8_t attributes, created_fraction;
+} DoorFatMeta;
+/* Root is NULL or empty. FAT timestamps are raw local values (zero if absent),
+ * with creation fractions in 10 ms units. This does not inspect file contents
+ * or validate the full data chain. Output is unchanged on error. */
+DoorFatStatus door_fat_stat(const DoorFat16 *, const char *, DoorFatMeta *);
 DoorFatStatus door_fat_read(const DoorFat16 *, const char *, unsigned char *,
                             size_t capacity, size_t *size);
 /* Inspect only the requested prefix, up to 32 KiB, not the unread tail. */

@@ -158,6 +158,17 @@ def exercise(client, transcript, fat, user_file):
         assert b"FIM DO ARQUIVO\r\n" in content
         assert b"Arquivo FAT16 nao encontrado." in command(b"diskcat AUSENTE.TXT\r")
         assert b"Arquivo FAT16 excede 4096 bytes." in command(b"diskcat GRANDE.TXT\r")
+        for path in (b"", b" pasta/interna"):
+            stat = command(b"diskstat" + path + b"\r")
+            assert b"Tipo FAT16: pasta\r\nBytes: 0\r\nAtributos FAT16: 0x10\r\n" in stat, stat
+        stat = command(b"diskstat GRANDE.TXT\r")
+        assert b"Tipo FAT16: arquivo\r\nBytes: 4097\r\nAtributos FAT16: 0x21\r\n" in stat, stat
+        stat = command(b"diskstat pasta/interna/nested.txt\r")
+        assert b"Tipo FAT16: arquivo\r\nBytes: 15\r\n" in stat, stat
+        assert b"Arquivo FAT16 nao encontrado." in command(b"diskstat AUSENTE.TXT\r")
+        assert b"Caminho FAT16 nao e uma pasta." in command(b"diskstat LEIA.TXT/NO.TXT\r")
+        assert b"Use um caminho curto" in command(b"diskstat PASTA/../LEIA.TXT\r")
+        print("Door FAT16 stat: root, nested directory, sizes and attributes verified in QEMU.")
         metadata = command(b"peinfo PASTA/PROBE.EXE\r")
         assert b"PE32+ x86-64\r\n" in metadata and b"Subsistema: 3\r\n" in metadata
         assert b"Entrada RVA: 0x00001000\r\n" in metadata
@@ -259,6 +270,7 @@ def main():
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
         text.write_bytes(b"x" * 4097)
         subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
+        subprocess.run(["mattrib", "-i", disk, "+a", "+r", "::GRANDE.TXT"], check=True)
         subprocess.run(["mmd", "-i", disk, "::PASTA", "::PASTA/INTERNA"], check=True)
         text.write_bytes(b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)

@@ -108,13 +108,14 @@ static void fat_list_entry(void *context, const char *name, bool directory) {
     write("\r\n");
 }
 
+typedef enum { FAT_LIST, FAT_CAT, FAT_STAT } FatCommand;
 static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *),
-                        const char *name, bool print_file) {
+                        const char *name, FatCommand op) {
     static unsigned char bytes[DOOR_FAT_TEXT_LIMIT];  /* Single serial console. */
     DoorFat16 fs;
     DoorFatStatus status = door_fat_mount(&fs, fat_sector, info->pool);
     if (status == DOOR_FAT_OK) {
-        if (print_file) {
+        if (op == FAT_CAT) {
             size_t size;
             status = door_fat_read(&fs, name, bytes, sizeof bytes, &size);
             if (status == DOOR_FAT_OK) {
@@ -127,6 +128,18 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
                 }
                 if (!size || bytes[size - 1] != '\n') write("\r\n");
             }
+        } else if (op == FAT_STAT) {
+            DoorFatMeta entry;
+            status = door_fat_stat(&fs, name, &entry);
+            if (status == DOOR_FAT_OK) {
+                write(entry.attributes & DOOR_FAT_ATTR_DIRECTORY ? "Tipo FAT16: pasta\r\n"
+                                                                 : "Tipo FAT16: arquivo\r\n");
+                write("Bytes: ");
+                decimal(write, entry.size);
+                write("\r\nAtributos FAT16: 0x");
+                hex_field(write, entry.attributes, 2);
+                write("\r\n");
+            }
         } else {
             PciOutput output = {write};
             status = door_fat_list(&fs, name, fat_list_entry, &output);
@@ -138,7 +151,7 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
     case DOOR_FAT_FORMAT: write("Volume FAT16 ou cadeia invalida.\r\n"); break;
     case DOOR_FAT_MISSING: write("Arquivo FAT16 nao encontrado.\r\n"); break;
     case DOOR_FAT_TOO_BIG:
-        write(print_file ? "Arquivo FAT16 excede 4096 bytes.\r\n"
+        write(op == FAT_CAT ? "Arquivo FAT16 excede 4096 bytes.\r\n"
                          : "Pasta FAT16 excede o limite de leitura.\r\n");
         break;
     case DOOR_FAT_NOT_DIR: write("Caminho FAT16 nao e uma pasta.\r\n"); break;
@@ -361,7 +374,7 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
@@ -409,15 +422,20 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                line[4] == 'e' && line[5] == 'c' && line[6] == 'k' && line[7] == ' ') {
         pe_command(info, write, line + 8, PE_CHECK);
     } else if (equal(line, "diskls")) {
-        fat_command(info, write, NULL, false);
+        fat_command(info, write, NULL, FAT_LIST);
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
                line[4] == 'l' && line[5] == 's' && line[6] == ' ') {
-        fat_command(info, write, line + 7, false);
+        fat_command(info, write, line + 7, FAT_LIST);
     } else if (equal(line, "diskcat")) {
         write("Uso: diskcat <arquivo>\r\n");
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
                line[4] == 'c' && line[5] == 'a' && line[6] == 't' && line[7] == ' ') {
-        fat_command(info, write, line + 8, true);
+        fat_command(info, write, line + 8, FAT_CAT);
+    } else if (equal(line, "diskstat")) {
+        fat_command(info, write, NULL, FAT_STAT);
+    } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
+               line[4] == 's' && line[5] == 't' && line[6] == 'a' && line[7] == 't' && line[8] == ' ') {
+        fat_command(info, write, line + 9, FAT_STAT);
     } else if (equal(line, "ls")) {
         DoorBootFile file;
         for (unsigned i = 0; door_archive_at(info->archive, i, &file); ++i) {

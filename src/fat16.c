@@ -89,7 +89,12 @@ static bool equal_name(const char *a, const char *b) {
     return !*a && !*b;
 }
 
-typedef struct { uint32_t size; uint16_t first; bool directory; } FatEntry;
+typedef struct {
+    uint32_t size;
+    uint16_t first, created_date, created_time, accessed_date, modified_date, modified_time;
+    uint8_t attributes, created_fraction;
+    bool directory;
+} FatEntry;
 typedef struct {
     const char *find;
     FatEntry *match;
@@ -127,6 +132,13 @@ static DoorFatStatus scan_sector(const unsigned char *b, FatSearch *search) {
             search->match->first = le16(e + 26);
             search->match->size = le32(e + 28);
             search->match->directory = dir;
+            search->match->attributes = e[11] & 0x37u;
+            search->match->created_fraction = e[13];
+            search->match->created_time = le16(e + 14);
+            search->match->created_date = le16(e + 16);
+            search->match->accessed_date = le16(e + 18);
+            search->match->modified_time = le16(e + 22);
+            search->match->modified_date = le16(e + 24);
             search->done = true;
             return DOOR_FAT_OK;
         }
@@ -204,6 +216,27 @@ DoorFatStatus door_fat_list(const DoorFat16 *fs, const char *path,
     }
     FatSearch search = {NULL, NULL, visit, ctx, false};
     return scan_directory(fs, cluster, &search);
+}
+
+DoorFatStatus door_fat_stat(const DoorFat16 *fs, const char *path, DoorFatMeta *out) {
+    if (!fs || !fs->read || !out) return DOOR_FAT_FORMAT;
+    if (!path || !*path) {
+        *out = (DoorFatMeta){.attributes = DOOR_FAT_ATTR_DIRECTORY};
+        return DOOR_FAT_OK;
+    }
+    FatEntry entry;
+    DoorFatStatus status = lookup(fs, path, &entry);
+    if (status != DOOR_FAT_OK) return status;
+    if (!entry.directory && ((!entry.size && entry.first) ||
+                            (entry.size && !valid_cluster(fs, entry.first))))
+        return DOOR_FAT_FORMAT;
+    *out = (DoorFatMeta){
+        .size = entry.size, .attributes = entry.attributes,
+        .created_date = entry.created_date, .created_time = entry.created_time,
+        .accessed_date = entry.accessed_date, .created_fraction = entry.created_fraction,
+        .modified_date = entry.modified_date, .modified_time = entry.modified_time,
+    };
+    return DOOR_FAT_OK;
 }
 
 static DoorFatStatus read_file(const DoorFat16 *fs, const char *name, unsigned char *out,
