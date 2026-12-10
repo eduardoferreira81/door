@@ -10,7 +10,7 @@
 
 O Door é um projeto experimental para PCs x86-64 com UEFI. A ideia é construir uma área de trabalho com identidade própria: limpa, fácil de navegar e com mais controle sobre o que roda no computador e trafega na rede.
 
-[**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pull/1) · [Roadmap](https://github.com/eduardoferreira81/door/blob/door/m0-uefi/ROADMAP.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
+[**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pull/1) · [Roadmap](ROADMAP.md) · [Como testar no QEMU](docs/testar-door.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
 
 ## Identidade visual
 
@@ -18,13 +18,13 @@ O Door é um projeto experimental para PCs x86-64 com UEFI. A ideia é construir
 
 ## O que já funciona
 
-As novidades abaixo estão na branch [`door/m0-uefi`](https://github.com/eduardoferreira81/door/tree/door/m0-uefi), em desenvolvimento no PR #1. A `main` apresenta o projeto; ainda não é uma versão para instalar.
+A `main` contém a prévia testada abaixo. É código para experimentar em VM, não uma versão para instalar.
 
 | Área | Estado da prévia |
 | --- | --- |
 | **Kernel** | Inicializa em UEFI no QEMU e já executa tarefas de teste isoladas. |
-| **Desktop** | A prévia nativa aceita teclado e mouse, tem foco visível e abre um terminal e uma calculadora. O [PR #1](https://github.com/eduardoferreira81/door/pull/1) reúne as capturas. |
-| **Win64** | O laboratório carrega e executa alguns `.exe` construídos para teste. O primeiro alvo real é o SQLite CLI, que ainda não roda no Door. |
+| **Desktop** | A prévia nativa tem o wallpaper Nexus Flow, menu Iniciar, Terminal e Calculadora em janelas móveis, teclado e mouse. A tela Sistema mostra a memória convencional do boot e a resolução. Veja as [capturas em QEMU](https://github.com/eduardoferreira81/door/actions/runs/48532429292/artifacts/16399098248). |
+| **Win64** | O laboratório roda `.exe` próprios de teste e consulta atributos da unidade FAT16 virtual. O [SQLite CLI oficial](docs/windows-reference.md) ainda não roda no Door. |
 
 ## Para onde vai
 
@@ -32,4 +32,4 @@ As novidades abaixo estão na branch [`door/m0-uefi`](https://github.com/eduardo
 - **Compatibilidade com Windows:** ampliar o conjunto de APIs aos poucos, comprovando o que roda em testes reais.
 - **Transparência e controle:** mostrar quais processos usam recursos e fazem conexões. A meta é deixar bloqueios e quarentenas sob controle manual.
 
-A prévia foi validada em **máquina virtual (QEMU)**, não em um PC físico. Para ver o que mudou, consulte os [commits do PR](https://github.com/eduardoferreira81/door/pull/1/commits); para saber o que já passou nos testes, veja [Actions](https://github.com/eduardoferreira81/door/actions).
+A prévia foi validada em **máquina virtual (QEMU)**, não em um PC físico. Para ver o que mudou, consulte o [histórico da main](https://github.com/eduardoferreira81/door/commits/main/); para saber o que já passou nos testes, veja [Actions](https://github.com/eduardoferreira81/door/actions).
