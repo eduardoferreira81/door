@@ -266,7 +266,10 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_THREAD] = {"GetCurrentThread", sizeof "GetCurrentThread"},
     [DOOR_WIN_THREAD_ID] = {"GetCurrentThreadId", sizeof "GetCurrentThreadId"},
     [DOOR_WIN_STARTUP] = {"GetStartupInfoW", sizeof "GetStartupInfoW"},
-    [DOOR_WIN_SYSTEM_INFO] = {"GetSystemInfo", sizeof "GetSystemInfo"}
+    [DOOR_WIN_SYSTEM_INFO] = {"GetSystemInfo", sizeof "GetSystemInfo"},
+    [DOOR_WIN_ACP] = {"GetACP", sizeof "GetACP"},
+    [DOOR_WIN_OEMCP] = {"GetOEMCP", sizeof "GetOEMCP"},
+    [DOOR_WIN_CPINFO] = {"GetCPInfo", sizeof "GetCPInfo"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

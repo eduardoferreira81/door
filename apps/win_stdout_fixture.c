@@ -31,6 +31,11 @@ typedef struct {
 } SystemInfo;
 _Static_assert(sizeof(SystemInfo) == 48, "Win64 SYSTEM_INFO size");
 __declspec(dllimport) void GetSystemInfo(SystemInfo *);
+typedef struct { uint32 max; unsigned char fallback[2], lead[12]; } CPInfo;
+_Static_assert(sizeof(CPInfo) == 20, "Win64 CPINFO size");
+__declspec(dllimport) uint32 GetACP(void);
+__declspec(dllimport) uint32 GetOEMCP(void);
+__declspec(dllimport) int GetCPInfo(uint32, CPInfo *);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(uint32 status);
 
 static volatile uint32 initialized = 12345;
@@ -108,6 +113,24 @@ void win_print(void) {
         sys->allocation_granularity != 65536 || !sys->cpu_level ||
         lo != 0x00007f8000000000ULL || hi != lo + 0xa10fff || stack > hi || stack < lo ||
         args < lo || args > hi) ExitProcess(31);
+    struct { uint32 head; CPInfo cp; uint32 tail; } codepage;
+    codepage.head = 0xaa55aa55;
+    codepage.tail = 0x55aa55aa;
+    SetLastError(719);
+    if (GetACP() != 65001 || GetOEMCP() != 65001 || GetLastError() != 719) ExitProcess(32);
+    for (unsigned i = 0; i < 4; ++i) {
+        static const uint32 supported[] = {0, 1, 3, 65001};
+        volatile unsigned char *raw = (volatile unsigned char *)&codepage.cp;
+        for (unsigned j = 0; j < sizeof(CPInfo); ++j) raw[j] = 0xff;
+        if (!GetCPInfo(supported[i], &codepage.cp) || GetLastError() != 719 ||
+            codepage.cp.max != 4 || codepage.cp.fallback[0] != '?' || codepage.cp.fallback[1] ||
+            codepage.head != 0xaa55aa55 || codepage.tail != 0x55aa55aa) ExitProcess(33);
+        for (unsigned j = 0; j < sizeof(codepage.cp.lead); ++j)
+            if (codepage.cp.lead[j]) ExitProcess(34);
+    }
+    codepage.cp.max = 999;
+    if (GetCPInfo(1252, &codepage.cp) || codepage.cp.max != 999 || GetLastError() != 87 ||
+        GetCPInfo(65001, 0) || GetLastError() != 87) ExitProcess(35);
     const unsigned short *line = GetCommandLineW();
     if (!line || line != GetCommandLineW() ||
         ((unsigned long long)line >> 21) <= ((unsigned long long)door_win_ro >> 21))

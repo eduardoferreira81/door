@@ -55,6 +55,15 @@ GetStartupInfoW:
     .globl GetSystemInfo
 GetSystemInfo:
     ud2
+    .globl GetACP
+GetACP:
+    ud2
+    .globl GetOEMCP
+GetOEMCP:
+    ud2
+    .globl GetCPInfo
+GetCPInfo:
+    ud2
 #else
     .globl win_probe
 win_probe:

@@ -1113,5 +1113,33 @@ door_win_system_info:
     movw %dx, 46(%r8)
 .Lwin_sysinfo_return:
     ret
+    .globl door_win_codepage
+door_win_codepage:
+    movl $DOOR_WIN_CP_UTF8, %eax
+    ret
+
+    .globl door_win_cpinfo
+door_win_cpinfo:
+    /* The lab has one UTF-8 code page; ACP, OEMCP and thread ACP alias it. */
+    testq %rdx, %rdx
+    jz .Lwin_cpinfo_bad
+    cmpl $DOOR_WIN_CP_UTF8, %ecx
+    je .Lwin_cpinfo_good
+    cmpl $3, %ecx
+    ja .Lwin_cpinfo_bad
+    cmpl $2, %ecx  /* No CP_MACCP. */
+    je .Lwin_cpinfo_bad
+.Lwin_cpinfo_good:
+    movl $4, (%rdx)
+    movw $0x003f, 4(%rdx)
+    movq $0, 6(%rdx)
+    movl $0, 14(%rdx)
+    movl $1, %eax
+    ret
+.Lwin_cpinfo_bad:
+    movabsq $DOOR_USER_PE_LASTERR, %rax
+    movl $DOOR_WIN_ERROR_PARAM, (%rax)
+    xorl %eax, %eax
+    ret
 door_win_exit_blob_end:
 #endif
