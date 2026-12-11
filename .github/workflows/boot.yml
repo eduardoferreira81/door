@@ -130,6 +130,7 @@ jobs:
             out/vm_desktop/door-terminal-moved.png
             out/vm_desktop/door-keyboard-move.png
             out/vm_desktop/door-start-menu.png
+            out/vm_desktop/door-start-files.png
             out/vm_desktop/door-two-windows.png
             out/vm_desktop/door-minimized.png
             out/vm_desktop/door-restored-terminal.png

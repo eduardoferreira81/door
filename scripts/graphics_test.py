@@ -365,14 +365,20 @@ def check_start(channel, serial, transcript, out, mouse, w, h):
     await_serial(serial, transcript, b"i", 5)
     send_key(channel, "meta_l")
     await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
-    for key, row in (("up", 2), ("down", 0), ("down", 1)):
+    for key, row in (("up", 3), ("down", 0), ("down", 1)):
         send_key(channel, key)
         await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
         execute(channel, "screendump", {"filename": str(path), "format": "png"})
         with Image.open(path) as capture:
             assert capture.getpixel((x+200, y+61+41+40*row+12))[:3] == (0x24, 0x48, 0x78)
+    send_key(channel, "up")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    send_key(channel, "up")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
     send_key(channel, "esc")
-    await_serial(serial, transcript, b"DOOR_START_CLOSED\r\n", 5)
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
     send_key(channel, "f1")
     await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
     send_key(channel, "f1")
@@ -398,8 +404,22 @@ def check_start(channel, serial, transcript, out, mouse, w, h):
     await_serial(serial, transcript, b"DOOR_CALC_DISPLAY 0\r\n", 5)
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
-    print("Door Start menu: Super/F1, arrow wrap, hover, app launch and terminal focus restored in QEMU.")
-    return calc
+    click_at(channel, calc, top)
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    files = x+60, y+61+41+120+15
+    move_at(channel, top, files)
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    path = out / "door-start-files.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        assert capture.getpixel((x+200, y+61+41+120+12))[:3] == (0x24, 0x48, 0x78)
+    left_button(channel, True)
+    left_button(channel, False)
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+    print("Door Start menu: Files opens by keyboard and mouse; terminal input survives.")
+    return files
 
 
 def check_two_windows(channel, serial, transcript, directory, out, mouse, w, h):

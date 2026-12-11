@@ -309,6 +309,9 @@ static void app_icon(const DoorFrame *f, unsigned x, unsigned y, unsigned action
             fill(f,(Rect){a,c,a+2,c+2},ink);
         }
         fill(f,(Rect){x+12,y+14,x+17,y+16},ink);
+    } else if (action == 4) {
+        round_box(f,x+4,y+6,8,5,2,ink);
+        round_box(f,x+4,y+9,14,8,2,ink);
     } else {
         for (unsigned i=0;i<4;++i) {
             const unsigned a=x+6+(i%2)*6,b=y+6+(i/2)*6;
@@ -503,25 +506,29 @@ void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
 
 void door_frame_start_menu(const DoorFrame *f, unsigned selected) {
     const unsigned x = (f->width-768)/2+11, y = (f->height-472)/2+61;
-    round_box(f,x,y,238,175,13,0x244878);
-    round_box(f,x+1,y+1,236,173,12,0x111e37);
+    const unsigned height = 55 + DOOR_START_ITEMS * 40;
+    round_box(f,x,y,238,height,13,0x244878);
+    round_box(f,x+1,y+1,236,height-2,12,0x111e37);
     draw_rgba(f,door_art_icon25,x+12,y+8,25,25);
     desk_text(f,x+49,y+14,&label_workspace,0xf3efff);
-    static const DeskLabel *const labels[] = {&label_system,&label_terminal,&label_calculator};
-    for (unsigned n=0;n<3;++n) {
+    static const DeskLabel *const labels[DOOR_START_ITEMS] = {
+        &label_system, &label_terminal, &label_calculator, &label_files,
+    };
+    for (unsigned n=0;n<DOOR_START_ITEMS;++n) {
         unsigned row=y+41+n*40;
         round_box(f,x+8,row,222,35,8,n==selected?0x244878:0x17284a);
         app_icon(f,x+17,row+6,n+1);
         desk_text(f,x+51,row+11,labels[n],0xf3efff);
+        if (n == DOOR_START_FILES) desk_text(f,x+193,row+11,&label_key_f9,0xa9badb);
     }
     __asm__ volatile("sfence" ::: "memory");
 }
 
 int door_frame_start_hit(const DoorFrame *f, unsigned x, unsigned y) {
     const unsigned left=(f->width-768)/2+11, top=(f->height-472)/2+61;
-    if (x<left+8 || x>=left+230 || y<top+41 || y>=top+161) return -1;
+    if (x<left+8 || x>=left+230 || y<top+41 || y>=top+41+DOOR_START_ITEMS*40) return -1;
     y-=top+41;
-    return y%40<35 ? (int)(y/40)+1 : -1;
+    return y%40<35 ? (int)(y/40) : -1;
 }
 
 void door_frame_desktop_reveal(const DoorFrame *f, bool restoring) {

@@ -31,6 +31,8 @@ LABELS = (
     ("key_t", "T", 13, "SemiBold"),
     ("terminal", "Terminal", 14, "SemiBold"),
     ("calculator", "Calculadora", 14, "SemiBold"),
+    ("files", "Arquivos", 14, "SemiBold"),
+    ("key_f9", "F9", 12, "SemiBold"),
     ("calc_title", "Calculadora", 20, "SemiBold"),
     ("key_c", "C", 13, "SemiBold"),
     ("calc_error", "Erro", 26, "SemiBold"),

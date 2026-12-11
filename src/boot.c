@@ -546,6 +546,11 @@ static void files_select(unsigned row) {
     desktop_refresh();
 }
 
+static void desktop_start_activate(unsigned item) {
+    if (item == DOOR_START_FILES) files_toggle();
+    else if (item < DOOR_START_ITEMS) desktop_action(1 + (int)item);
+}
+
 static int desktop_click(unsigned x, unsigned y) {
     if (files_open) {
         const unsigned left = (boot_frame.width-696)/2, top = (boot_frame.height-376)/2;
@@ -562,7 +567,7 @@ static int desktop_click(unsigned x, unsigned y) {
     }
     if (start_open) {
         const int item = door_frame_start_hit(&boot_frame, x, y);
-        if (item >= 0) desktop_action(item);
+        if (item >= 0) desktop_start_activate((unsigned)item);
         else desktop_toggle_start();
         return -1;
     }
@@ -626,8 +631,8 @@ static int console_read(void) {
                 desktop_refresh_dock_hint();
             } else if (new_position) {
                 const int item = start_open ? door_frame_start_hit(&boot_frame, x, y) : -1;
-                if (item > 0 && (unsigned)(item - 1) != start_selected)
-                    desktop_start_select((unsigned)(item - 1));
+                if (item >= 0 && (unsigned)item != start_selected)
+                    desktop_start_select((unsigned)item);
                 else door_frame_pointer_show(&boot_frame, x, y);
             }
             if (click && keyboard_move) {
@@ -693,11 +698,11 @@ static int console_read(void) {
         }
         if (start_open) {
             if (key == 27 || key == 'm' || key == 'M') desktop_toggle_start();
-            else if (key == '\r') desktop_action(1 + (int)start_selected);
+            else if (key == '\r') desktop_start_activate(start_selected);
             else if (key == '\t' || key == DOOR_KEY_DOWN)
-                desktop_start_select((start_selected + 1) % 3);
+                desktop_start_select((start_selected + 1) % DOOR_START_ITEMS);
             else if (key == DOOR_KEY_BACKTAB || key == DOOR_KEY_UP)
-                desktop_start_select((start_selected + 2) % 3);
+                desktop_start_select((start_selected + DOOR_START_ITEMS - 1) % DOOR_START_ITEMS);
             return -1;
         }
         if (key == DOOR_KEY_SCROLL_UP || key == DOOR_KEY_SCROLL_DOWN) {
