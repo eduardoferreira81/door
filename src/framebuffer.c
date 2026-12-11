@@ -105,6 +105,24 @@ static unsigned mix8(unsigned a, unsigned b, unsigned fraction) {
     return (a * (256u - fraction) + b * fraction + 128u) >> 8;
 }
 
+/* Copy exact-size art without interpolation. Clip in destination space first
+ * and match the bar/dirty repaint's source origin, including negative offsets. */
+static void copy_rgb(const DoorFrame *f, const unsigned char *image,
+                     unsigned stride, int x, int y, Rect clip) {
+    volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
+    const unsigned red_shift = f->format == DOOR_PIXEL_BGR ? 16 : 0;
+    const unsigned blue_shift = 16 - red_shift;
+    const unsigned start = (unsigned)((int)clip.x0 - x);
+    for (unsigned j = clip.y0; j < clip.y1; ++j) {
+        const unsigned row = (unsigned)((int)j - y);
+        const unsigned char *s = image + 3u * (stride * row + start);
+        volatile uint32_t *dst = video + (uint64_t)j * f->stride + clip.x0;
+        for (unsigned i = clip.x0; i < clip.x1; ++i, s += 3)
+            *dst++ = (uint32_t)s[0] << red_shift | (uint32_t)s[1] << 8 |
+                     (uint32_t)s[2] << blue_shift;
+    }
+}
+
 /* Bilinear sample in source pixel space, clipped to the framebuffer and damage area. */
 static void draw_rgb(const DoorFrame *f, const unsigned char *image,
                      unsigned sw, unsigned sh, int x, int y, unsigned w, unsigned h) {
@@ -117,6 +135,10 @@ static void draw_rgb(const DoorFrame *f, const unsigned char *image,
         bottom > (int)f->height ? f->height : (unsigned)bottom
     };
     if (!clip_rect(f, &r)) return;
+    if (sw == w && sh == h) {
+        copy_rgb(f, image, sw, x, y, r);
+        return;
+    }
     volatile uint32_t *const video = (volatile uint32_t *)(uintptr_t)f->base;
     const unsigned dx = ((sw - 1) << 16) / (w - 1), dy = ((sh - 1) << 16) / (h - 1);
     const unsigned begin_x = (unsigned)((int)r.x0 - x) * dx;

@@ -154,6 +154,7 @@ jobs:
           path: |
             out/vm_desktop_fhd/door-desktop.png
             out/vm_desktop_fhd/door-system.png
+            out/vm_desktop_fhd/door-fhd-terminal-moved.png
           if-no-files-found: error
           retention-days: 30
       - name: Upload the tested Full HD desktop ISO

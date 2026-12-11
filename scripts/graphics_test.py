@@ -926,6 +926,32 @@ def check_desktop_pixels(home, system, restored, pages):
         print("Door desktop: antialiased typography, overview, system, return, and terminal validated in QEMU.")
 
 
+def check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as image:
+            assert image.size == (1920, 1080)
+            return image.convert("RGB")
+
+    tx, ty = (w-608)//2, (h-316)//2
+    box = tx+12, ty+50, tx+596, ty+304
+    before = capture(directory/"fhd-before-drag.png")
+    title = tx+180, ty+24
+    dx, dy = 74, 56
+    drag_at(channel, mouse, title, (title[0]+dx, title[1]+dy))
+    await_serial(serial, transcript, b"DOOR_WINDOW_MOVED\r\n", 5)
+    moved = capture(out/"door-fhd-terminal-moved.png")
+    assert moved.getpixel((tx+304+dx, ty+dy)) == (0x4d, 0x86, 0xff)
+    dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
+    assert before.crop(box).tobytes() == moved.crop(dest).tobytes()
+    for marker in (b"REVEALED", b"RESTORED"):
+        send_key(channel, "f5")
+        await_serial(serial, transcript, b"DOOR_WORKSPACE_"+marker+b"\r\n", 5)
+    full = capture(directory/"fhd-full-repaint.png")
+    assert moved.tobytes() == full.tobytes(), "Full HD dirty paint differs from full paint"
+    print("Door Full HD direct copy: window drag and whole-frame repaint are pixel-identical in QEMU.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
@@ -1009,6 +1035,8 @@ def main():
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
+                            if opts.desktop_fhd:
+                                check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h)
                             if opts.desktop and not opts.desktop_fhd:
                                 send_key(channel, "x")
                                 await_serial(serial, transcript, b"x", 5)
