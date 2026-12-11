@@ -130,6 +130,15 @@ GetLogicalDrives:
     .globl GetLogicalDriveStringsW
 GetLogicalDriveStringsW:
     ud2
+    .globl FindFirstFileW
+FindFirstFileW:
+    ud2
+    .globl FindNextFileW
+FindNextFileW:
+    ud2
+    .globl FindClose
+FindClose:
+    ud2
 #else
     .globl win_probe
 win_probe:
