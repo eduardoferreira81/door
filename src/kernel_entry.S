@@ -1635,10 +1635,85 @@ door_win_cwd_w:
     movl $(DOOR_WIN_ROOT_UNITS + 1), %eax
     ret
 
+    .globl door_win_module_handle_w
+door_win_module_handle_w:
+    testq %rcx, %rcx
+    jz .Lwin_module_base
+    movabsq $DOOR_USER_PE_MODULE, %r10
+    movzwl (%r10), %r9d
+    addq $2, %r10
+    /* Compare the complete guest path first, then its last component.
+     * The stored path bounds all comparison reads; no host or kernel lookup. */
+    callq .Lwin_module_compare
+    testl %eax, %eax
+    jnz .Lwin_module_base
+.Lwin_module_basename:
+    testl %r9d, %r9d
+    jz .Lwin_module_missing
+    decl %r9d
+    cmpw $DOOR_WIN_BACKSLASH, (%r10,%r9,2)
+    je .Lwin_module_name
+    cmpw $47, (%r10,%r9,2)
+    jne .Lwin_module_basename
+.Lwin_module_name:
+    leaq 2(%r10,%r9,2), %r10
+    callq .Lwin_module_compare
+    testl %eax, %eax
+    jnz .Lwin_module_base
+.Lwin_module_missing:
+    door_last_error DOOR_WIN_ERROR_MOD_NOT_FOUND
+    xorl %eax, %eax
+    ret
+.Lwin_module_base:
+    movabsq $DOOR_USER_PE_IMAGE_BASE, %rax
+    movq (%rax), %rax
+    ret
+.Lwin_module_compare:
+    xorl %r8d, %r8d
+.Lwin_module_unit:
+    movzwl (%r10,%r8,2), %eax
+    movzwl (%rcx,%r8,2), %edx
+    cmpw $47, %ax
+    jne .Lwin_module_expected_case
+    movw $DOOR_WIN_BACKSLASH, %ax
+.Lwin_module_expected_case:
+    cmpw $65, %ax
+    jb .Lwin_module_input_separator
+    cmpw $90, %ax
+    ja .Lwin_module_input_separator
+    addw $32, %ax
+.Lwin_module_input_separator:
+    cmpw $47, %dx
+    jne .Lwin_module_input_case
+    movw $DOOR_WIN_BACKSLASH, %dx
+.Lwin_module_input_case:
+    cmpw $65, %dx
+    jb .Lwin_module_units_equal
+    cmpw $90, %dx
+    ja .Lwin_module_units_equal
+    addw $32, %dx
+.Lwin_module_units_equal:
+    cmpw %ax, %dx
+    jne .Lwin_module_unequal
+    testw %ax, %ax
+    jz .Lwin_module_equal
+    incl %r8d
+    jmp .Lwin_module_unit
+.Lwin_module_equal:
+    movl $1, %eax
+    ret
+.Lwin_module_unequal:
+    xorl %eax, %eax
+    ret
+
     .globl door_win_module_path_w
 door_win_module_path_w:
     testq %rcx, %rcx
-    jnz .Lwin_path_handle
+    jz .Lwin_module_path_handle_ok
+    movabsq $DOOR_USER_PE_IMAGE_BASE, %rax
+    cmpq (%rax), %rcx
+    jne .Lwin_path_handle
+.Lwin_module_path_handle_ok:
     testl %r8d, %r8d
     jz .Lwin_path_size_zero
     testq %rdx, %rdx

@@ -112,10 +112,10 @@ def exercise(client, transcript, fat, user_file):
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId",
                        b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
-                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetFileAttributesW", b"GetFileAttributesExW"):
+                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 30\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 31\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -154,7 +154,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             path = command(b"runpe APPS/PATH.EXE\r")
             assert b"Codigo de saida: 112\r\n" in path, path
-        print("Door Win64 GetFullPathNameW: root, relative paths, aliasing, exact sizes and virtual-drive boundaries verified.")
+        print("Door Win64 paths and modules: root, exact sizes, main image base/name/path, missing DLLs and virtual-drive boundaries verified.")
         for _ in range(2):
             size = command(b"runpe APPS/SIZE.EXE\r")
             assert b"Codigo de saida: 120\r\n" in size, size
@@ -541,7 +541,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
-                            "/export:GetFullPathNameW", "/export:GetFileSize",
+                            "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",
                             "/export:FindFirstFileW", "/export:FindNextFileW", "/export:FindClose",

@@ -3,6 +3,8 @@ typedef unsigned long U32;
 typedef unsigned short W;
 __declspec(dllimport) U32 GetFullPathNameW(const W *, U32, W *, W **);
 __declspec(dllimport) U32 GetLastError(void);
+__declspec(dllimport) void *GetModuleHandleW(const W *);
+__declspec(dllimport) U32 GetModuleFileNameW(void *, W *, U32);
 __declspec(dllimport) void SetLastError(U32);
 __declspec(dllimport) __declspec(noreturn) void ExitProcess(U32);
 
@@ -43,5 +45,17 @@ void win_path(void) {
         out[65] != '3' || out[66] ||
         GetFullPathNameW(L"1234567890123456789012345678901234567890123456789012345678901234", 67, out, 0) ||
         GetLastError() != 206 || out[65] != '3' || out[66]) ExitProcess(111);
+    SetLastError(739);
+    void *base = GetModuleHandleW(0);
+    if (base != (void *)0x00007f8000000000ULL ||
+        GetModuleHandleW(L"path.exe") != base ||
+        GetModuleHandleW(L"d:\\apps\\path.EXE") != base ||
+        GetModuleFileNameW(base, out, 67) != 16 ||
+        !same(out, L"D:\\APPS\\PATH.EXE") || GetLastError() != 739) ExitProcess(113);
+    if (GetModuleHandleW(L"PATH") || GetLastError() != 126 ||
+        GetModuleHandleW(L"PATH.EXE.more") || GetLastError() != 126 ||
+        GetModuleHandleW(L"kernel32.dll") || GetLastError() != 126 ||
+        GetModuleHandleW(L"C:\\APPS\\PATH.EXE") || GetLastError() != 126)
+        ExitProcess(114);
     ExitProcess(112);
 }

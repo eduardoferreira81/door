@@ -10,6 +10,7 @@ __declspec(dllimport) const char *GetCommandLineA(void);
 __declspec(dllimport) const unsigned short *GetEnvironmentStringsW(void);
 __declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
 __declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
+__declspec(dllimport) void *GetModuleHandleW(const unsigned short *);
 __declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
 __declspec(dllimport) uint32 GetFileAttributesW(const unsigned short *);
 __declspec(dllimport) int GetFileAttributesExW(const unsigned short *, int, void *);
@@ -148,6 +149,9 @@ static void check_paths(const unsigned short *command, unsigned exe_units) {
         path[len + 1] != 0xaaaa) ExitProcess(60);
     for (unsigned i = 0; i < exe_units; ++i)
         if (path[i + 3] != command[i]) ExitProcess(61);
+    void *module = GetModuleHandleW(0);
+    if (!module || GetModuleFileNameW(module, path, len + 1) != len ||
+        GetLastError() != 733) ExitProcess(76);
     path[len] = 0xdddd;
     if (GetModuleFileNameW(0, path, len) != len || GetLastError() != 122 ||
         path[len - 1] || path[len] != 0xdddd ||

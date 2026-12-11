@@ -277,6 +277,7 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_ENV_FREE] = {"FreeEnvironmentStringsW", sizeof "FreeEnvironmentStringsW"},
     [DOOR_WIN_CWD_W] = {"GetCurrentDirectoryW", sizeof "GetCurrentDirectoryW"},
     [DOOR_WIN_MODULE_PATH_W] = {"GetModuleFileNameW", sizeof "GetModuleFileNameW"},
+    [DOOR_WIN_MODULE_HANDLE_W] = {"GetModuleHandleW", sizeof "GetModuleHandleW"},
     [DOOR_WIN_FILE_ATTR_W] = {"GetFileAttributesW", sizeof "GetFileAttributesW"},
     [DOOR_WIN_FILE_ATTR_EX_W] = {"GetFileAttributesExW", sizeof "GetFileAttributesExW"},
     [DOOR_WIN_FILE_OPEN] = {"CreateFileW", sizeof "CreateFileW"},

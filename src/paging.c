@@ -399,6 +399,7 @@ extern const unsigned char door_win_system_info[], door_win_codepage[], door_win
 extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
+extern const unsigned char door_win_module_handle_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
@@ -427,8 +428,10 @@ _Static_assert(DOOR_WIN_LINE_A_OFFSET >= DOOR_WIN_LINE_UNITS * sizeof(uint16_t) 
 _Static_assert(DOOR_WIN_MODULE_OFFSET % sizeof(uint16_t) == 0 &&
                DOOR_WIN_MODULE_OFFSET >= DOOR_WIN_LINE_A_OFFSET + DOOR_WIN_LINE_UNITS &&
                DOOR_WIN_MODULE_OFFSET + sizeof(uint16_t) *
-                   (1 + DOOR_WIN_ROOT_UNITS + DOOR_WIN_LINE_UNITS) <= DOOR_PAGE_SIZE,
-               "process module path and its length fit in the arguments page");
+                   (1 + DOOR_WIN_ROOT_UNITS + DOOR_WIN_LINE_UNITS) <= DOOR_WIN_IMAGE_BASE_OFFSET &&
+               DOOR_WIN_IMAGE_BASE_OFFSET % sizeof(uint64_t) == 0 &&
+               DOOR_WIN_IMAGE_BASE_OFFSET + sizeof(uint64_t) <= DOOR_PAGE_SIZE,
+               "process module path and its base fit in the read-only arguments page");
 _Static_assert(DOOR_WIN_ENV_BLOCKS > 0 && DOOR_WIN_ENV_BLOCKS < 32 &&
                DOOR_WIN_ENV_BYTES == 2 * sizeof(uint16_t) &&
                DOOR_USER_PE_ENV_MASK >= DOOR_USER_PE_LASTERR + sizeof(uint32_t) &&
@@ -650,6 +653,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_ENV_FREE] = door_win_env_free,
         [DOOR_WIN_CWD_W] = door_win_cwd_w,
         [DOOR_WIN_MODULE_PATH_W] = door_win_module_path_w,
+        [DOOR_WIN_MODULE_HANDLE_W] = door_win_module_handle_w,
         [DOOR_WIN_FILE_ATTR_W] = door_win_file_attr_w,
         [DOOR_WIN_FILE_ATTR_EX_W] = door_win_file_attr_ex_w,
         [DOOR_WIN_FILE_OPEN] = door_win_file_open,
@@ -752,6 +756,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     }
     module[0] = (uint16_t)(DOOR_WIN_ROOT_UNITS + path);
     module[1 + DOOR_WIN_ROOT_UNITS + path] = 0;
+    /* The image base is the RVA origin, not a promise of mapped PE headers. */
+    volatile uint64_t *const image_base = (volatile uint64_t *)(args + DOOR_WIN_IMAGE_BASE_OFFSET);
+    *image_base = DOOR_USER_TEXT + (uint64_t)code * DOOR_PAGE_SIZE - pe->section_alignment;
     if (!map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
                       PAGE_WRITE | PAGE_NX, &first)) return false;
     for (unsigned j = 0; j < pe->import_count; ++j) {
