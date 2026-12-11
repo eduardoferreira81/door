@@ -401,7 +401,7 @@ extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
-extern const unsigned char door_win_file_size_legacy[], door_win_file_info[];
+extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -656,7 +656,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILE_TIME] = door_win_file_time,
         [DOOR_WIN_FULL_PATH_W] = door_win_full_path_w,
         [DOOR_WIN_FILE_SIZE_LEGACY] = door_win_file_size_legacy,
-        [DOOR_WIN_FILE_INFO] = door_win_file_info
+        [DOOR_WIN_FILE_INFO] = door_win_file_info,
+        [DOOR_WIN_FILE_IDENTITY] = door_win_file_identity
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -754,6 +755,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_TYPE) *modes |= 128u;
         if (pe->imports[j] == DOOR_WIN_FILE_TIME) *modes |= 256u;
         if (pe->imports[j] == DOOR_WIN_FILE_INFO) *modes |= 512u;
+        if (pe->imports[j] == DOOR_WIN_FILE_IDENTITY) *modes |= 1024u;
     }
     if (*modes) {
         const uintptr_t frame = (uintptr_t)image->frames[first];
@@ -841,12 +843,26 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
             return failure | DOOR_WIN_ERROR_HANDLE;
         return DOOR_WIN_FILE_TYPE_DISK;
     }
-    if (!stat_mailbox || !stat_volume || mode > 9 || !(stat_modes & (1u << mode)))
+    if (!stat_mailbox || !stat_volume || mode > 10 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 3) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
         close_lab_file();
         return 1;
+    }
+    if (mode == 10) {
+        if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
+        /* IDs are stable in this immutable volume. Empty files have slots too. */
+        volatile uint32_t *out = (volatile uint32_t *)stat_mailbox;
+        out[0] = open_file.meta.attributes ? open_file.meta.attributes : FILE_ATTRIBUTE_NORMAL;
+        stat_store_times(out + 1, &open_file.meta);
+        out[7] = open_fs.serial;
+        out[8] = 0;
+        out[9] = open_file.size;
+        out[10] = 1;
+        out[11] = (uint32_t)(open_file.file_id >> 32);
+        out[12] = (uint32_t)open_file.file_id;
+        return 0;
     }
     if (mode == 9) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
@@ -952,7 +968,7 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
     WinStatIo io = {stat_volume, 64};
     const DoorFat16 fs = {
         stat_read_bounded, &io, stat_volume->fat, stat_volume->root, stat_volume->data,
-        stat_volume->clusters, stat_volume->root_entries, stat_volume->per_cluster
+        stat_volume->clusters, stat_volume->root_entries, stat_volume->per_cluster, stat_volume->serial
     };
     DoorFatMeta meta;
     DoorFatStatus status;

@@ -376,6 +376,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_STANDARD, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_IDENTITY, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -2046,6 +2048,26 @@ door_win_file_info:
 .Lwin_file_info_buffer:
     door_last_error DOOR_WIN_ERROR_BUFFER
     xorl %eax, %eax
+    ret
+    .globl door_win_file_identity
+door_win_file_identity:
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_IDENTITY, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* BY_HANDLE_FILE_INFORMATION contains exactly 13 DWORDs. */
+    movdqu (%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movdqu 32(%r10), %xmm2
+    movl 48(%r10), %r11d
+    movdqu %xmm0, (%rdx)
+    movdqu %xmm1, 16(%rdx)
+    movdqu %xmm2, 32(%rdx)
+    movl %r11d, 48(%rdx)
+    movl $1, %eax
     ret
 door_win_exit_blob_end:
 #endif

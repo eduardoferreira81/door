@@ -118,6 +118,9 @@ GetFileSize:
     .globl GetFileInformationByHandleEx
 GetFileInformationByHandleEx:
     ud2
+    .globl GetFileInformationByHandle
+GetFileInformationByHandle:
+    ud2
 #else
     .globl win_probe
 win_probe:

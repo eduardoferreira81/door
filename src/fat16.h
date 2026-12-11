@@ -22,6 +22,7 @@ typedef struct {
     uint32_t fat, root, data, clusters;
     uint16_t root_entries;
     uint8_t per_cluster;
+    uint32_t serial; /* Extended FAT16 BPB volume ID, or zero if absent. */
 } DoorFat16;
 
 /* Read-only FAT16 at sector zero, 512-byte sectors, up to four short-name path components. */
@@ -51,6 +52,7 @@ DoorFatStatus door_fat_prefix(const DoorFat16 *, const char *, unsigned char *,
 typedef struct {
     const DoorFat16 *fs;
     uint32_t size, fat_tag, data_tag;
+    uint64_t file_id; /* Directory slot within the mounted read-only volume. */
     DoorFatMeta meta; /* Captured from the same directory entry on open. */
     unsigned indexed;
     uint16_t chain[DOOR_FAT_RANGE_CLUSTERS];

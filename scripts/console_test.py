@@ -164,6 +164,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 128\r\n" in info, info
         print("Door Win64 FileStandardInfo: FAT allocation, EOF, empty files and error bounds verified.")
         for _ in range(2):
+            identity = command(b"runpe APPS/IDENTITY.EXE\r")
+            assert b"Codigo de saida: 136\r\n" in identity, identity
+        print("Door Win64 file identity: real volume serial, stable directory slots and distinct empty files verified.")
+        for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
@@ -317,7 +321,8 @@ def main():
 
         with disk.open("wb") as image:
             image.truncate(16 * 1024 * 1024)
-        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-n", "DOOR_TEST", disk], check=True)
+        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-i", "2468ACE0",
+                        "-n", "DOOR_TEST", disk], check=True)
         text = Path(directory) / "fixture.txt"
         text.write_bytes(b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
@@ -326,6 +331,7 @@ def main():
             subprocess.run(["mcopy", "-i", disk, text, "::READTEST.BIN"], check=True)
             text.write_bytes(b"")
             subprocess.run(["mcopy", "-i", disk, text, "::EMPTY.BIN"], check=True)
+            subprocess.run(["mcopy", "-i", disk, text, "::EMPTY2.BIN"], check=True)
         text.write_bytes(b"x" * 4097)
         subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
         subprocess.run(["mattrib", "-i", disk, "+a", "+r", "::GRANDE.TXT"], check=True)
@@ -508,7 +514,7 @@ def main():
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
                             "/export:GetFullPathNameW", "/export:GetFileSize",
-                            "/export:GetFileInformationByHandleEx",
+                            "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -582,6 +588,15 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
                             f"/out:{file_info_exe}", file_info_obj, stdlib], check=True)
             subprocess.run(["mcopy", "-i", disk, file_info_exe, "::APPS/FILEINFO.EXE"], check=True)
+            identity_obj, identity_exe = work / "win-identity.obj", work / "win-identity.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_identity_fixture.c",
+                            "-o", identity_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_identity",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{identity_exe}", identity_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, identity_exe, "::APPS/IDENTITY.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",

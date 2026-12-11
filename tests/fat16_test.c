@@ -50,6 +50,9 @@ int main(void) {
     put16(bpb + 17, 16);
     put16(bpb + 19, SECTORS);
     put16(bpb + 22, 16);
+    bpb[38] = 0x29;
+    put16(bpb + 39, 0xace0);
+    put16(bpb + 41, 0x2468);
     put16(bpb + 510, 0xaa55);
     memcpy(root, "HELLO   TXT", 11);
     root[11] = DOOR_FAT_ATTR_ARCHIVE | DOOR_FAT_ATTR_READONLY;
@@ -80,6 +83,7 @@ int main(void) {
     size_t size = 123;
     unsigned count = 0;
     assert(door_fat_mount(&fs, read_sector, NULL) == DOOR_FAT_OK);
+    assert(fs.serial == 0x2468ace0u);
     assert(door_fat_list(&fs, NULL, list, &count) == DOOR_FAT_OK && count == 3);
     DoorFatMeta meta;
     assert(door_fat_stat(&fs, NULL, &meta) == DOOR_FAT_OK);
@@ -129,6 +133,12 @@ int main(void) {
     put16(root + 28, 515);
     DoorFatFile file;
     assert(door_fat_open(&fs, "hello.txt", &file) == DOOR_FAT_OK && file.size == 515);
+    assert(file.file_id == (uint64_t)fs.root * 16);
+    const uint64_t first_id = file.file_id;
+    assert(door_fat_open(&fs, "EMPTY.TXT", &file) == DOOR_FAT_OK);
+    assert(!file.size && file.file_id == first_id + 3);
+    assert(door_fat_open(&fs, "HELLO.TXT", &file) == DOOR_FAT_OK);
+    assert(file.file_id == first_id);
     uint64_t allocated = 0;
     unreadable = DATA; /* Extents are checked without reading file contents. */
     assert(door_fat_allocation(&file, &allocated) == DOOR_FAT_OK && allocated == 1024);

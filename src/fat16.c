@@ -29,6 +29,7 @@ DoorFatStatus door_fat_mount(DoorFat16 *fs, DoorFatRead read, void *ctx) {
     if (clusters < 4085 || clusters >= 65525 ||
         clusters + 2 > fat_size * (DOOR_FAT_SECTOR / 2))
         return DOOR_FAT_FORMAT;
+    const uint32_t serial = b[38] == 0x29 ? le32(b + 39) : 0;
     /* Confirm the advertised volume fits the underlying block device. */
     if (!read(ctx, sectors - 1, b)) return DOOR_FAT_IO;
     fs->read = read;
@@ -39,6 +40,7 @@ DoorFatStatus door_fat_mount(DoorFat16 *fs, DoorFatRead read, void *ctx) {
     fs->clusters = clusters;
     fs->root_entries = (uint16_t)entries;
     fs->per_cluster = (uint8_t)spc;
+    fs->serial = serial;
     return DOOR_FAT_OK;
 }
 
@@ -91,6 +93,7 @@ static bool equal_name(const char *a, const char *b) {
 
 typedef struct {
     uint32_t size;
+    uint64_t file_id;
     uint16_t first, created_date, created_time, accessed_date, modified_date, modified_time;
     uint8_t attributes, created_fraction;
     bool directory;
@@ -119,7 +122,7 @@ static bool next_cluster(const DoorFat16 *fs, uint16_t cluster, uint16_t *next,
     return true;
 }
 
-static DoorFatStatus scan_sector(const unsigned char *b, FatSearch *search) {
+static DoorFatStatus scan_sector(const unsigned char *b, uint32_t sector, FatSearch *search) {
     for (unsigned i = 0; i < DOOR_FAT_SECTOR / 32; ++i) {
         const unsigned char *e = b + i * 32;
         if (!e[0]) { search->done = true; break; }
@@ -130,6 +133,7 @@ static DoorFatStatus scan_sector(const unsigned char *b, FatSearch *search) {
         if (search->find && equal_name(search->find, name)) {
             if (le16(e + 20) || (dir && le32(e + 28))) return DOOR_FAT_FORMAT;
             search->match->first = le16(e + 26);
+            search->match->file_id = (uint64_t)sector * (DOOR_FAT_SECTOR / 32) + i;
             search->match->size = le32(e + 28);
             search->match->directory = dir;
             search->match->attributes = e[11] & 0x37u;
@@ -156,7 +160,7 @@ static DoorFatStatus scan_directory(const DoorFat16 *fs, uint16_t cluster,
     if (!cluster) {
         for (unsigned i = 0; i < fs->root_entries / 16; ++i) {
             if (!fs->read(fs->context, fs->root + i, b)) return DOOR_FAT_IO;
-            status = scan_sector(b, search);
+            status = scan_sector(b, fs->root + i, search);
             if (search->done || status == DOOR_FAT_FORMAT) return status;
         }
         return status;
@@ -173,7 +177,7 @@ static DoorFatStatus scan_directory(const DoorFat16 *fs, uint16_t cluster,
         for (unsigned i = 0; i < fs->per_cluster; ++i) {
             if (sectors++ == 64) return DOOR_FAT_TOO_BIG;
             if (!fs->read(fs->context, start + i, b)) return DOOR_FAT_IO;
-            status = scan_sector(b, search);
+            status = scan_sector(b, start + i, search);
             if (search->done || status == DOOR_FAT_FORMAT) return status;
         }
         if (!next_cluster(fs, cluster, &cluster, b)) return DOOR_FAT_IO;
@@ -311,6 +315,7 @@ DoorFatStatus door_fat_open(const DoorFat16 *fs, const char *path, DoorFatFile *
     out->seen[file.first / 8u] = (unsigned char)(1u << (file.first % 8u));
     out->size = file.size;
     out->meta = entry_metadata(file);
+    out->file_id = file.file_id;
     out->fat_tag = out->data_tag = UINT32_MAX;
     out->fs = fs;
     return DOOR_FAT_OK;
