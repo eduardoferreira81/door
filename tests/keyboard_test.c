@@ -57,12 +57,29 @@ int main(void) {
     const uint8_t arrows[] = {0x48, 0x50, 0x4b, 0x4d};
     const int keys[] = {DOOR_KEY_UP, DOOR_KEY_DOWN, DOOR_KEY_LEFT, DOOR_KEY_RIGHT};
     for (unsigned i = 0; i < sizeof arrows; ++i) {
-        assert(door_keyboard_decode(&kb, arrows[i]) == -1); /* keypad, not extended */
+        assert(door_keyboard_decode(&kb, arrows[i]) == keys[i]); /* Num Lock starts off. */
         assert(door_keyboard_decode(&kb, 0xe0) == -1);
         assert(door_keyboard_decode(&kb, arrows[i]) == keys[i]);
         assert(door_keyboard_decode(&kb, 0xe0) == -1);
         assert(door_keyboard_decode(&kb, arrows[i] | 0x80) == -1);
     }
+    assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock);
+    assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock); /* repeated make */
+    for (unsigned i = 0; i < 13; ++i) {
+        assert(door_keyboard_decode(&kb, (uint8_t)(0x47 + i)) == "789-456+1230."[i]);
+        assert(door_keyboard_decode(&kb, (uint8_t)(0xc7 + i)) == -1);
+    }
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x48) == DOOR_KEY_UP); /* dedicated arrow unchanged */
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x1c) == '\r');
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x35) == '/');
+    assert(door_keyboard_decode(&kb, 0x37) == '*');
+    assert(door_keyboard_decode(&kb, 0xc5) == -1 && kb.num_lock);
+    assert(door_keyboard_decode(&kb, 0x45) == -1 && !kb.num_lock);
+    assert(door_keyboard_decode(&kb, 0xc5) == -1 && !kb.num_lock);
+    assert(door_keyboard_decode(&kb, 0x53) == DOOR_KEY_DELETE);
 #endif
     DoorMouse mouse = {0};
     DoorMouseEvent event;

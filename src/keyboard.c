@@ -23,6 +23,8 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
 #ifdef DOOR_VM_DESKTOP
         if (kb->left_alt) return -1;
         switch (code) {
+        case 0x1c: return '\r'; /* Keypad Enter. */
+        case 0x35: return '/';  /* Keypad divide. */
         case 0x48: return DOOR_KEY_UP;
         case 0x50: return DOOR_KEY_DOWN;
         case 0x4b: return DOOR_KEY_LEFT;
@@ -55,7 +57,34 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
         kb->alt_f4_down = true;
         return DOOR_KEY_ALT_F4;
     }
+    if (code == 0xc5u) { kb->num_lock_down = false; return -1; }
+    if (code == 0x45u) {
+        if (!kb->num_lock_down) kb->num_lock = !kb->num_lock;
+        kb->num_lock_down = true;
+        return -1;
+    }
     if (kb->left_alt) return -1;
+    if (code >= 0x47u && code <= 0x53u) {
+        static const char numeric[] = "789-456+1230.";
+        switch (code) {
+        case 0x4a: return '-';
+        case 0x4e: return '+';
+        }
+        if (kb->num_lock) return numeric[code - 0x47u];
+        switch (code) {
+        case 0x47: return DOOR_KEY_HOME;
+        case 0x48: return DOOR_KEY_UP;
+        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : -1;
+        case 0x4b: return DOOR_KEY_LEFT;
+        case 0x4d: return DOOR_KEY_RIGHT;
+        case 0x4f: return DOOR_KEY_END;
+        case 0x50: return DOOR_KEY_DOWN;
+        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : -1;
+        case 0x53: return DOOR_KEY_DELETE;
+        default: return -1; /* Keypad center, Insert. */
+        }
+    }
+    if (code == 0x37u) return '*';
 #endif
     if (code == 0x0fu && (kb->left_shift || kb->right_shift)) return DOOR_KEY_BACKTAB;
 #ifdef DOOR_VM_DESKTOP

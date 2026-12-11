@@ -163,6 +163,13 @@ def check_calc(channel, serial, transcript, path, mouse, w, h):
                        ("c", b"0")):
         send_key(channel, key)
         display(value)
+    send_key(channel, "num_lock")
+    for key, value in (("kp_8", b"8"), ("kp_add", b"8"), ("kp_2", b"2"), ("kp_enter", b"10"),
+                       ("kp_divide", b"10"), ("kp_5", b"5"), ("kp_enter", b"2"), ("c", b"0")):
+        send_key(channel, key)
+        display(value)
+    send_key(channel, "num_lock")
+    print("Door numeric keypad: Num Lock, digits, operators and keypad Enter passed in QEMU.")
     click_at(channel, plus, (x+350, y+24))
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
     send_key(channel, "c")

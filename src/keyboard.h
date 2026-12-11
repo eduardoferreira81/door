@@ -8,6 +8,7 @@ typedef struct {
     bool extended, left_shift, right_shift;
     uint8_t pause_bytes;
     bool left_alt, alt_tab_down, alt_f4_down;
+    bool num_lock, num_lock_down;
 } DoorKeyboard;
 
 enum {
