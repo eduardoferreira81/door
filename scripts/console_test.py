@@ -156,6 +156,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 112\r\n" in path, path
         print("Door Win64 GetFullPathNameW: root, relative paths, aliasing, exact sizes and virtual-drive boundaries verified.")
         for _ in range(2):
+            size = command(b"runpe APPS/SIZE.EXE\r")
+            assert b"Codigo de saida: 120\r\n" in size, size
+        print("Door Win64 GetFileSize: optional high word, empty files, invalid handles and cursor preservation verified.")
+        for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
@@ -316,6 +320,8 @@ def main():
         if user_file:
             text.write_bytes(bytes((i * 29 + 7) & 255 for i in range(530)))
             subprocess.run(["mcopy", "-i", disk, text, "::READTEST.BIN"], check=True)
+            text.write_bytes(b"")
+            subprocess.run(["mcopy", "-i", disk, text, "::EMPTY.BIN"], check=True)
         text.write_bytes(b"x" * 4097)
         subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
         subprocess.run(["mattrib", "-i", disk, "+a", "+r", "::GRANDE.TXT"], check=True)
@@ -497,7 +503,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
-                            "/export:GetFullPathNameW",
+                            "/export:GetFullPathNameW", "/export:GetFileSize",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -553,6 +559,15 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
                             f"/out:{path_exe}", path_obj, stdlib], check=True)
             subprocess.run(["mcopy", "-i", disk, path_exe, "::APPS/PATH.EXE"], check=True)
+            size_obj, size_exe = work / "win-size.obj", work / "win-size.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_size_fixture.c",
+                            "-o", size_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_size",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{size_exe}", size_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, size_exe, "::APPS/SIZE.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",

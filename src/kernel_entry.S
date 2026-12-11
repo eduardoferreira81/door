@@ -1991,5 +1991,31 @@ door_win_full_path_w:
     popq %rsi
     popq %rbx
     ret
+    /* GetFileSize and GetFileSizeEx share the same bounded scalar query.
+       A valid low word of all ones is disambiguated with LastError == 0. */
+    .globl door_win_file_size_legacy
+door_win_file_size_legacy:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_SIZE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_file_size_legacy_error
+    movl (%r10), %eax
+    testq %rdx, %rdx
+    jz .Lwin_file_size_legacy_result
+    movl 4(%r10), %r11d
+    movl %r11d, (%rdx)
+.Lwin_file_size_legacy_result:
+    cmpl $-1, %eax
+    jne .Lwin_file_size_legacy_done
+    door_last_error 0
+.Lwin_file_size_legacy_done:
+    ret
+.Lwin_file_size_legacy_error:
+    andl $0x7fffffff, %eax
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl %eax, (%r11)
+    movl $-1, %eax
+    ret
 door_win_exit_blob_end:
 #endif

@@ -112,6 +112,9 @@ GetFileTime:
     .globl GetFullPathNameW
 GetFullPathNameW:
     ud2
+    .globl GetFileSize
+GetFileSize:
+    ud2
 #else
     .globl win_probe
 win_probe:
