@@ -411,7 +411,7 @@ enum {
     PE_STACK_SLOT = (DOOR_USER_PE_STACK_TOP - DOOR_USER_TEXT) / DOOR_PAGE_SIZE - 1
 };
 _Static_assert(PE_GLUE_SLOT > (2 * DOOR_PE_LAB_STRIDE + DOOR_PE_LAB_DATA_BYTES) / DOOR_PAGE_SIZE &&
-               PE_GLUE_SLOT < PE_ARGS_SLOT && PE_ARGS_SLOT < PE_HEAP_SLOT &&
+               PE_GLUE_SLOT + 2 == PE_ARGS_SLOT && PE_ARGS_SLOT < PE_HEAP_SLOT &&
                PE_HEAP_SLOT < PE_STACK_SLOT - 1 &&
                PE_STACK_SLOT < TASK_LEAF_LIMIT * TABLE_ENTRIES - 1,
                "PE sections, glue and stack must have distinct ranges");
@@ -676,7 +676,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         !pe->import_count || pe->import_count > DOOR_WIN_API_COUNT ||
         (pe->iat_offset & 7u) || pe->iat_offset > imports_size ||
         8 * pe->import_count > imports_size - pe->iat_offset ||
-        pe->size > DOOR_PE_LAB_TEXT_BYTES || !len || len > DOOR_PAGE_SIZE)
+        pe->size > DOOR_PE_LAB_TEXT_BYTES || !len || len > (PE_ARGS_SLOT - PE_GLUE_SLOT) * DOOR_PAGE_SIZE)
         return false;
     /* The launch console accepts printable ASCII only, a byte-for-byte UTF-8 subset. */
     for (size_t i = 0; i + 1 < units; ++i)
@@ -694,6 +694,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     unsigned first;
     if (!map_pe_file_run(image, pool, pe, code, 1, pe->code_offset, pe->size, 0,
                          text_run)) return false;
+    /* At most two RX pages, ending before the separate NX argument page. */
     if (!map_pe_pages(image, pool, PE_GLUE_SLOT, door_win_exit_blob, len, len, 0, &first))
         return false;
     const unsigned ro_slot = code + (pe->rdata_rva - pe->section_alignment) / DOOR_PAGE_SIZE;
