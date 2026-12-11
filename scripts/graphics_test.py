@@ -1,5 +1,6 @@
 """Capture pixels drawn by the Door kernel, not the UEFI console."""
 import argparse
+import hashlib
 import json
 import re
 import select
@@ -97,6 +98,43 @@ def check_keyboard(channel, serial, transcript):
     response = await_serial(serial, transcript, b"door> ", 5)
     assert b"Paginas no alocador de RAM: 64\r\n" in response, response
     print("PS/2 keyboard edited and submitted a command; serial console still passed.")
+
+
+def check_files(channel, serial, transcript, out, w, h, has_disk):
+    send_key(channel, "f9")
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n" if has_disk else
+                 b"DOOR_FILES_NO_VOLUME\r\n", 5)
+    if has_disk:
+        root = out / "door-files.png"
+        execute(channel, "screendump", {"filename": str(root), "format": "png"})
+        # Root row 0 is a folder and row 1 is a file, with distinguishable icons.
+        left, top = (w-696)//2, (h-376)//2
+        with Image.open(root) as frame:
+            frame = frame.convert("RGB")
+            assert frame.getpixel((left+42, top+133)) == (0x79, 0xdc, 0xff)
+            assert frame.getpixel((left+42, top+163)) == (0x98, 0xae, 0xf8)
+            # The test file contains 16 bytes; match the two dynamic glyphs.
+            digits = [[4, 12, 4, 4, 4, 4, 14], [14, 16, 16, 30, 17, 17, 14]]
+            for col, glyph in enumerate(digits):
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
+                        assert frame.getpixel((left+511+col*6+pixel, top+161+row)) == expected
+        send_key(channel, "down")
+        send_key(channel, "up")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        nested = out / "door-files-folder.png"
+        execute(channel, "screendump", {"filename": str(nested), "format": "png"})
+        with Image.open(nested) as frame:
+            assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        print("Door Files: read-only FAT16 root, file sizes, folder navigation and Backspace verified.")
+    else:
+        print("Door Files: missing virtual volume reported without a crash.")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
 
 
 def send_key(channel, key):
@@ -1064,6 +1102,21 @@ def main():
             "-serial", f"unix:{serial_path},server=on,wait=on",
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
+        files_disk = None
+        if opts.desktop and not opts.desktop_fhd and not opts.desktop_no_ps2:
+            files_disk = directory / "files.img"
+            with files_disk.open("wb") as image:
+                image.truncate(16 * 1024 * 1024)
+            subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", str(files_disk)],
+                           check=True, stdout=subprocess.DEVNULL)
+            sample = directory / "sample.txt"
+            sample.write_text("Door Files test\n", encoding="ascii")
+            subprocess.run(["mmd", "-i", str(files_disk), "::PROJETOS"], check=True)
+            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::LEIA.TXT"], check=True)
+            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::PROJETOS/NOTAS.TXT"], check=True)
+            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
+            args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
+                     "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=errors) as qemu:
             try:
@@ -1110,6 +1163,7 @@ def main():
                                 if opts.desktop_fhd:
                                     assert (w, h) == (1920, 1080), (w, h)
                                     print("Door optional Full HD mode: 1920x1080 framebuffer verified in QEMU.")
+                                    check_files(channel, serial, transcript, out, w, h, False)
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:
@@ -1147,6 +1201,7 @@ def main():
                                 check_history(channel, serial, transcript, out, w, h)
                                 check_window_shortcuts(channel, serial, transcript, out, w, h)
                                 check_terminal_scrollback(channel, serial, transcript, out, w, h)
+                                check_files(channel, serial, transcript, out, w, h, True)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:
@@ -1160,6 +1215,9 @@ def main():
                 except subprocess.TimeoutExpired:
                     qemu.kill()
                     qemu.wait()
+        if files_disk:
+            assert hashlib.sha256(files_disk.read_bytes()).hexdigest() == files_digest
+            print("Door Files: FAT16 image remained byte-for-byte unchanged.")
 
 
 if __name__ == "__main__":

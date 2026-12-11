@@ -890,6 +890,72 @@ static void window_shadow(const DoorFrame *f, unsigned x, unsigned y, unsigned w
     }
 }
 
+static void file_text(const DoorFrame *f, unsigned x, unsigned y, const char *s,
+                      unsigned scale, uint32_t color) {
+    for (; *s; ++s, x += 6 * scale)
+        for (unsigned row = 0; row < 7; ++row) {
+            const unsigned bits = glyph_bits(*s, row);
+            for (unsigned n = 0; n < 5; ++n) {
+                if (!(bits & (16u >> n))) continue;
+                const unsigned a = x + n * scale, b = y + row * scale;
+                fill(f, (Rect){a,b,a+scale,b+scale}, color);
+            }
+        }
+}
+void door_frame_files_entry(const DoorFrame *f) {
+    const unsigned x = (f->width-768)/2, y = (f->height-472)/2;
+    round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
+    file_text(f, x+24, y+328, "ARQUIVOS   F9", 1, 0xf3efff);
+}
+void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
+    const unsigned x = (f->width-696)/2, y = (f->height-376)/2;
+    window_shadow(f, x, y, 696, 376);
+    round_box(f, x, y, 696, 376, 20, 0x4d86ff);
+    round_box(f, x+2, y+2, 692, 372, 18, 0x142545);
+    file_text(f, x+24, y+24, "ARQUIVOS", 2, 0xf3efff);
+    file_text(f, x+162, y+28, "SO LEITURA", 1, 0x79dcff);
+    round_box(f, x+616, y+17, 56, 27, 8, 0x234879);
+    file_text(f, x+629, y+27, "FECHAR", 1, 0xf3efff);
+    round_box(f, x+24, y+59, 648, 34, 8, 0x20365a);
+    file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
+    file_text(f, x+55, y+71, v->path, 1, 0xf3efff);
+    if (v->path[0]) {
+        round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
+        file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
+    }
+    file_text(f, x+38, y+104, "NOME", 1, 0xa9badb);
+    file_text(f, x+511, y+104, "TAMANHO", 1, 0xa9badb);
+    if (!v->ready || !v->readable || !v->count) {
+        const char *notice = !v->ready ? "SEM VOLUME FAT16 VIRTUAL" :
+                             !v->readable ? "NAO FOI POSSIVEL LER A PASTA" : "PASTA VAZIA";
+        file_text(f, x+39, y+155, notice, 2, 0xf3efff);
+    }
+    for (unsigned i = 0; i < DOOR_FILES_ROWS && v->offset+i < v->count; ++i) {
+        const unsigned index = v->offset + i, top = y + 120 + i*30;
+        const DoorFileRow *row = v->rows + index;
+        round_box(f, x+24, top, 648, 27, 6,
+                  index == v->selected ? 0x244878 : 0x1b3154);
+        if (index == v->selected) fill(f, (Rect){x+27,top+6,x+29,top+21}, 0x00c8ff);
+        const uint32_t accent = row->directory ? 0x79dcff : 0x98aef8;
+        if (row->directory) fill(f,(Rect){x+39,top+6,x+46,top+9},accent);
+        round_box(f, x+38, top+8, 16, 12, 3, accent);
+        file_text(f, x+68, top+7, row->name, 2, 0xf3efff);
+        if (row->directory) {
+            file_text(f, x+511, top+11, "PASTA", 1, 0xa9badb);
+        } else {
+            char size[11];
+            unsigned i = sizeof size - 1;
+            size[i] = 0;
+            uint32_t n = row->bytes;
+            do { size[--i] = (char)('0' + n % 10); n /= 10; } while (n);
+            file_text(f, x+511, top+11, size+i, 1, 0xf3efff);
+            file_text(f, x+582, top+11, "BYTES", 1, 0xa9badb);
+        }
+    }
+    file_text(f, x+25, y+352, "SETAS: SELECIONAR  ENTER: ABRIR PASTA  ESC: FECHAR", 1, 0xa9badb);
+    if (v->limited) file_text(f, x+543, y+352, "LISTAGEM LIMITADA", 1, 0x79dcff);
+}
+
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
                        const DeskLabel *title, bool active) {
     window_shadow(f, x, y, w, h);

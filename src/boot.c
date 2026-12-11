@@ -11,6 +11,8 @@
 #include "framebuffer.h"
 #ifdef DOOR_VM_DESKTOP
 #include "desktop_calculator.h"
+#include "fat16.h"
+#include "virtio_blk.h"
 #endif
 #ifdef DOOR_VM_KEYBOARD
 #include "keyboard.h"
@@ -89,6 +91,11 @@ static bool desktop_active, terminal_open, calc_open, start_open;
 static unsigned start_selected;
 static bool terminal_hidden, calc_hidden;
 static DoorCalculator calculator;
+static DoorFilesView files_view;
+static DoorFat16 files_volume;
+static PagePool *files_pool;
+static unsigned files_reads;
+static bool files_open;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
 static enum DoorApp front_app, reveal_previous;
 static unsigned reveal_mask;
@@ -213,7 +220,7 @@ static bool desktop_can_arrange(void) {
 static enum DoorApp desktop_hit_app(unsigned x, unsigned y);
 
 static int desktop_dock_hint(void) {
-    if (!pointer_ready || start_open || dragging || keyboard_move ||
+    if (!pointer_ready || start_open || files_open || dragging || keyboard_move ||
         desktop_hit_app(pointer_x, pointer_y) != APP_NONE) return -1;
     const int task = door_frame_desktop_task_hit(&boot_frame, pointer_x, pointer_y);
     return task == 5 || task == 6 ? task : -1;
@@ -221,6 +228,7 @@ static int desktop_dock_hint(void) {
 
 static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_conventional_pages, keyboard_ready, pointer_ready);
+    door_frame_files_entry(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
     if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
@@ -234,6 +242,7 @@ static void desktop_paint(const DoorFrame *draw) {
     desktop_paint_app(draw, front_app, !start_open);
     if (keyboard_move) door_frame_window_move_hint(draw, desktop_window(front_app));
     if (start_open) door_frame_start_menu(draw, start_selected);
+    if (files_open) door_frame_files(draw, &files_view);
 }
 
 static void desktop_refresh_frame(const DoorFrame *draw) {
@@ -462,7 +471,95 @@ static void desktop_reveal(void) {
     }
 }
 
+static bool files_read_sector(void *context, uint32_t lba, unsigned char *out) {
+    if (!files_reads) return false;
+    --files_reads;
+    return door_block_read(context, lba, out) == DOOR_BLOCK_OK;
+}
+
+static void files_list(void) {
+    files_view.count = files_view.offset = files_view.selected = 0;
+    files_view.limited = false;
+    files_view.readable = false;
+    if (!files_view.ready) return;
+    files_reads = 160;
+    DoorFatDirectory dir;
+    DoorFatStatus status = door_fat_directory_open(&files_volume, files_view.path, &dir);
+    if (status != DOOR_FAT_OK) return;
+    DoorFatDirEntry entry;
+    while ((status = door_fat_directory_next(&dir, &entry)) == DOOR_FAT_OK) {
+        if (files_view.count == DOOR_FILES_CAP) { files_view.limited = true; break; }
+        DoorFileRow *row = files_view.rows + files_view.count++;
+        for (unsigned i = 0; i < sizeof row->name; ++i) row->name[i] = entry.name[i];
+        row->directory = (entry.meta.attributes & DOOR_FAT_ATTR_DIRECTORY) != 0;
+        row->bytes = entry.meta.size;
+    }
+    files_view.readable = files_view.limited || status == DOOR_FAT_MISSING;
+    if (!files_view.readable) files_view.count = 0;
+}
+
+static void files_toggle(void) {
+    if (files_open) {
+        files_open = false;
+        desktop_refresh();
+        serial_write("DOOR_FILES_CLOSED\r\n");
+        return;
+    }
+    if (dragging || keyboard_move || !files_pool) return;
+    start_open = false;
+    files_open = true;
+    files_view.path[0] = 0;
+    files_reads = 160;
+    files_view.ready = door_fat_mount(&files_volume, files_read_sector, files_pool) == DOOR_FAT_OK;
+    files_list();
+    desktop_refresh();
+    serial_write(files_view.ready ? "DOOR_FILES_ROOT\r\n" : "DOOR_FILES_NO_VOLUME\r\n");
+}
+
+static void files_navigate(bool up) {
+    unsigned end = 0, level = 0;
+    char *path = files_view.path;
+    while (path[end]) { if (path[end] == '/') ++level; ++end; }
+    if (up) {
+        if (!end) return;
+        while (end && path[end-1] != '/') --end;
+        path[end ? end-1 : 0] = 0;
+    } else {
+        if (files_view.selected >= files_view.count) return;
+        const DoorFileRow *row = files_view.rows + files_view.selected;
+        if (!row->directory || (end && level >= 3)) return;
+        unsigned len = 0;
+        while (row->name[len]) ++len;
+        if (end + (end != 0) + len >= sizeof files_view.path) return;
+        if (end) path[end++] = '/';
+        for (unsigned i = 0; i <= len; ++i) path[end+i] = row->name[i];
+    }
+    files_list();
+    desktop_refresh();
+    serial_write(up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
+}
+
+static void files_select(unsigned row) {
+    files_view.selected = row;
+    if (row < files_view.offset) files_view.offset = row;
+    else if (row >= files_view.offset + DOOR_FILES_ROWS) files_view.offset = row + 1 - DOOR_FILES_ROWS;
+    desktop_refresh();
+}
+
 static int desktop_click(unsigned x, unsigned y) {
+    if (files_open) {
+        const unsigned left = (boot_frame.width-696)/2, top = (boot_frame.height-376)/2;
+        if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) files_navigate(true);
+        else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
+            const unsigned row = files_view.offset + (y-top-120)/30;
+            if (row < files_view.count) {
+                files_select(row);
+                if (files_view.rows[row].directory) files_navigate(false);
+            }
+        }
+        return -1;
+    }
     if (start_open) {
         const int item = door_frame_start_hit(&boot_frame, x, y);
         if (item >= 0) desktop_action(item);
@@ -471,6 +568,11 @@ static int desktop_click(unsigned x, unsigned y) {
     }
     const enum DoorApp app = desktop_hit_app(x, y);
     if (app == APP_NONE) {
+        const unsigned left = (boot_frame.width-768)/2, top = (boot_frame.height-472)/2;
+        if (x >= left+12 && x < left+152 && y >= top+314 && y < top+348) {
+            files_toggle();
+            return -1;
+        }
         const int task = door_frame_desktop_task_hit(&boot_frame, x, y);
         if (task == 6) desktop_arrange();
         else if (task == 5) desktop_reveal();
@@ -538,6 +640,17 @@ static int console_read(void) {
     }
     if (desktop_active && key >= 0) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (key == DOOR_KEY_F9) { files_toggle(); return -1; }
+        if (files_open) {
+            if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
+            else if (key == 8) files_navigate(true);
+            else if (key == '\r') files_navigate(false);
+            else if (key == DOOR_KEY_UP && files_view.selected > 0)
+                files_select(files_view.selected-1);
+            else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
+                files_select(files_view.selected+1);
+            return -1;
+        }
         if (key == DOOR_KEY_ALT_TAB || key == DOOR_KEY_ALT_F4) {
             if (start_open || dragging) return -1;
             if (key == DOOR_KEY_ALT_TAB) desktop_switch_open_app();
@@ -640,7 +753,7 @@ static void serial_write(const char *s) {
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void console_write(const char *s) {
 #ifdef DOOR_VM_DESKTOP
-    if (terminal_open && (front_app != APP_TERMINAL || start_open)) {
+    if (terminal_open && (front_app != APP_TERMINAL || start_open || files_open)) {
         /* The serial channel shares the shell model, not foreground pixels. */
         door_frame_console_store(s);
         if (!terminal_hidden) desktop_refresh();
@@ -887,11 +1000,13 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     else serial_write("DOOR_KBD_SKIPPED PS/2 controller or keyboard handshake failed\r\n");
 #ifdef DOOR_VM_DESKTOP
     keyboard_ready = ps2_keyboard;
+    files_pool = &conventional_pool;
     desktop_conventional_pages = memory.conventional_pages;
     if (boot_frame_visible && boot_frame.width >= 800 && boot_frame.height >= 560) {
         pointer_ready = door_mouse_vm_init();
         desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages,
                                             keyboard_ready, pointer_ready);
+        if (desktop_active) door_frame_files_entry(&boot_frame);
     }
     if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
     if (desktop_active && pointer_ready) {

@@ -17,7 +17,7 @@ enum {
     DOOR_KEY_UP, DOOR_KEY_DOWN, DOOR_KEY_LEFT, DOOR_KEY_RIGHT,
     DOOR_KEY_F1, DOOR_KEY_SUPER, DOOR_KEY_HOME, DOOR_KEY_END, DOOR_KEY_DELETE,
     DOOR_KEY_SCROLL_UP, DOOR_KEY_SCROLL_DOWN,
-    DOOR_KEY_ALT_TAB, DOOR_KEY_ALT_F4
+    DOOR_KEY_ALT_TAB, DOOR_KEY_ALT_F4, DOOR_KEY_F9
 };
 int door_keyboard_decode(DoorKeyboard *, uint8_t);
 typedef struct { uint8_t count, bytes[3]; } DoorMouse;
