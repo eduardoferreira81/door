@@ -337,9 +337,26 @@ static unsigned desk_number(const DoorFrame *f, unsigned x, unsigned y,
     return x;
 }
 
+static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
+                                bool keyboard_ready, bool pointer_ready) {
+    const DeskLabel *labels[] = {
+        keyboard_ready ? &label_input_kbd_ok : &label_input_kbd_fail,
+        pointer_ready ? &label_input_mouse_ok : &label_input_mouse_fail,
+    };
+    desk_text(f, x+16, y+220, &label_input_title, 0xa9badb);
+    for (unsigned i = 0; i < 2; ++i) {
+        const bool ready = i ? pointer_ready : keyboard_ready;
+        const unsigned top = y+242+i*26;
+        round_box(f, x+12, top, 140, 22, 7, ready ? 0x20365a : 0x3c2c46);
+        round_box(f, x+19, top+8, 6, 6, 3, ready ? 0x92e4c2 : 0xffbf79);
+        desk_text(f, x+30, top+(22-labels[i]->height)/2, labels[i], 0xf3efff);
+    }
+}
+
 /* A native framebuffer preview. Every input and repaint runs under Door,
  * but this is not yet a compositor or a window manager. */
-bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional_pages) {
+bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional_pages,
+                        bool keyboard_ready, bool pointer_ready) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
     desktop_wallpaper(f);
@@ -362,6 +379,8 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
     round_box(f, x + 12, y + (page ? 159 : 116), 140, 36, 9, 0x244878);
     desk_text(f, x + 21, y + 127, &label_overview, page ? muted : light);
     desk_text(f, x + 21, y + 171, &label_system, page ? light : muted);
+    if (page || !keyboard_ready || !pointer_ready)
+        desktop_input_state(f, x, y, keyboard_ready, pointer_ready);
 
     round_box(f, x + 180, y + 72, 588, 336, 20, 0x17284a);
     if (!page) {

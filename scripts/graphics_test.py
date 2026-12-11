@@ -919,6 +919,7 @@ def check_desktop_pixels(home, system, restored, pages):
         assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
         assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
         check_session_numbers(b, x, y, pages)
+        check_input_status(b, (0x92, 0xe4, 0xc2))
         # Edge coverage is blended, not limited to solid/blank glyph blocks.
         title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
         assert (0xf3, 0xef, 0xff) in title and (0x17, 0x28, 0x4a) in title
@@ -952,37 +953,53 @@ def check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h):
     print("Door Full HD direct copy: window drag and whole-frame repaint are pixel-identical in QEMU.")
 
 
+def check_input_status(frame, indicator):
+    x, y = (frame.width-768)//2, (frame.height-472)//2
+    for row in range(2):
+        top = y+242+26*row
+        assert frame.getpixel((x+22, top+11))[:3] == indicator
+        colors = set(frame.crop((x+30, top+3, x+151, top+19)).convert("RGB").getdata())
+        assert (0xf3, 0xef, 0xff) in colors and len(colors) > 5
+
+
 def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--keyboard", action="store_true")
     group.add_argument("--desktop", action="store_true")
     group.add_argument("--desktop-fhd", action="store_true")
+    group.add_argument("--desktop-no-ps2", action="store_true")
     opts = parser.parse_args()
-    opts.desktop = opts.desktop or opts.desktop_fhd
+    opts.desktop = opts.desktop or opts.desktop_fhd or opts.desktop_no_ps2
     keyboard = opts.keyboard or opts.desktop
     profile = ("vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
                else "vm_keyboard" if keyboard else "")
     out = ROOT / "out" / profile
-    capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
-    system = out / "door-system.png"
-    restored = out / "door-restored.png"
-    pointer = out / "door-pointer.png"
+    if opts.desktop_no_ps2:
+        images = out / "no-ps2"
+        images.mkdir(exist_ok=True)
+    else:
+        images = out
+    capture = images / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
+    system = images / "door-system.png"
+    restored = images / "door-restored.png"
+    pointer = images / "door-pointer.png"
     pointer.unlink(missing_ok=True)
     system.unlink(missing_ok=True)
     restored.unlink(missing_ok=True)
     capture.unlink(missing_ok=True)
-    terminal = out / "door-console.png"
+    terminal = images / "door-console.png"
     terminal.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
-         (out / "graphics-serial.log").open("wb") as transcript, \
-         (out / "graphics-qemu.log").open("wb") as errors:
+         (images / "graphics-serial.log").open("wb") as transcript, \
+         (images / "graphics-qemu.log").open("wb") as errors:
         directory = Path(tmp)
         vars_file = directory / "vars.fd"
         shutil.copyfile(OVMF_VARS, vars_file)
         qmp_path, serial_path = directory / "qmp", directory / "serial"
+        machine = "q35,accel=tcg" + (",i8042=off" if opts.desktop_no_ps2 else "")
         args = [
-            "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
+            "qemu-system-x86_64", "-machine", machine, "-m", "256M",
             "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
             "-drive", f"if=pflash,format=raw,file={vars_file}",
             "-cdrom", str(out / "door.iso"), "-boot", "order=d",
@@ -998,10 +1015,14 @@ def main():
                     if keyboard:
                         boot = await_serial(serial, transcript, b"door> ", 45)
                         assert b"DOOR_GFX_READY kernel framebuffer\r\n" in boot
-                        assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
+                        if opts.desktop_no_ps2:
+                            assert b"DOOR_KBD_SKIPPED PS/2" in boot and b"DOOR_POINTER_SKIPPED PS/2" in boot
+                        else:
+                            assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
                         if opts.desktop:
                             assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
-                            assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
+                            if not opts.desktop_no_ps2:
+                                assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
                             memory = re.search(rb"DOOR_MEMMAP_OK conventional_pages=([0-9a-f]{16})", boot)
                             assert memory, boot[:512]
                             pages = int(memory[1], 16)
@@ -1016,6 +1037,11 @@ def main():
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if opts.desktop_no_ps2:
+                                with Image.open(capture) as frame:
+                                    check_input_status(frame, (0xff, 0xbf, 0x79))
+                                print("Door input diagnostics: both PS/2 failures visible without using input in QEMU.")
+                                return
                             if opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),

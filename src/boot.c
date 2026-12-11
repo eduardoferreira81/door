@@ -100,7 +100,7 @@ static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
 static uint64_t desktop_conventional_pages;
 static int desktop_focus = -1;
-static bool pointer_ready, pointer_left;
+static bool keyboard_ready, pointer_ready, pointer_left;
 #endif
 #endif
 
@@ -220,7 +220,7 @@ static int desktop_dock_hint(void) {
 }
 
 static void desktop_paint(const DoorFrame *draw) {
-    door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
+    door_frame_desktop(draw, desktop_page, desktop_conventional_pages, keyboard_ready, pointer_ready);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
     if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
@@ -874,15 +874,19 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                   conventional_pool.pages, door_boot_archive,
                                   &conventional_pool};
 #ifdef DOOR_VM_KEYBOARD
-    if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
+    const bool ps2_keyboard = door_keyboard_vm_init();
+    if (ps2_keyboard) serial_write("DOOR_KBD_READY translated PS/2\r\n");
     else serial_write("DOOR_KBD_SKIPPED PS/2 controller or keyboard handshake failed\r\n");
 #ifdef DOOR_VM_DESKTOP
+    keyboard_ready = ps2_keyboard;
     desktop_conventional_pages = memory.conventional_pages;
-    if (boot_frame_visible)
-        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages);
+    if (boot_frame_visible && boot_frame.width >= 800 && boot_frame.height >= 560) {
+        pointer_ready = door_mouse_vm_init();
+        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages,
+                                            keyboard_ready, pointer_ready);
+    }
     if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
-    if (desktop_active && door_mouse_vm_init()) {
-        pointer_ready = true;
+    if (desktop_active && pointer_ready) {
         pointer_x = boot_frame.width / 2;
         pointer_y = boot_frame.height / 2;
         door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);

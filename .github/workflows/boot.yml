@@ -103,6 +103,13 @@ jobs:
             tail -n 40 out/vm_desktop/graphics-serial.log out/vm_desktop/graphics-qemu.log
             exit 1
           fi
+      - name: Boot desktop without a PS/2 controller
+        timeout-minutes: 2
+        run: |
+          if ! /usr/bin/python3 scripts/graphics_test.py --desktop-no-ps2; then
+            tail -n 40 out/vm_desktop/no-ps2/graphics-serial.log out/vm_desktop/no-ps2/graphics-qemu.log
+            exit 1
+          fi
       - name: Prepare desktop ISO checksum after the QEMU test
         run: |
           sha256sum -c out/vm_desktop/door.iso.sha256
@@ -135,6 +142,7 @@ jobs:
             out/vm_desktop/door-dock-show-hint.png
             out/vm_desktop/door-dock-restore-hint.png
             out/vm_desktop/door-alt-tab-restored.png
+            out/vm_desktop/no-ps2/door-desktop.png
           if-no-files-found: error
           retention-days: 30
       - name: Verify the optional Full HD desktop
