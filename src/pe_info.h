@@ -49,8 +49,8 @@ typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
                DOOR_WIN_CWD_W, DOOR_WIN_MODULE_PATH_W, DOOR_WIN_FILE_ATTR_W, DOOR_WIN_FILE_ATTR_EX_W,
                DOOR_WIN_FILE_OPEN, DOOR_WIN_FILE_CLOSE, DOOR_WIN_FILE_READ, DOOR_WIN_FILE_SIZE, DOOR_WIN_FILE_SEEK,
                DOOR_WIN_FILE_TIME, DOOR_WIN_FULL_PATH_W,
-               DOOR_WIN_FILE_SIZE_LEGACY, DOOR_WIN_FILE_INFO, DOOR_WIN_FILE_IDENTITY,
-               DOOR_WIN_API_COUNT } DoorWinApi;
+               DOOR_WIN_FILE_SIZE_LEGACY, DOOR_WIN_FILE_INFO, DOOR_WIN_FILE_IDENTITY, DOOR_WIN_DRIVE_TYPE,
+               DOOR_WIN_DRIVES, DOOR_WIN_DRIVE_STRINGS, DOOR_WIN_API_COUNT } DoorWinApi;
 /* Registry check only; does not imply the image can be loaded. */
 bool door_pe_win_api_known(const char *dll, const char *name);
 typedef struct {

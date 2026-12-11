@@ -121,6 +121,15 @@ GetFileInformationByHandleEx:
     .globl GetFileInformationByHandle
 GetFileInformationByHandle:
     ud2
+    .globl GetDriveTypeW
+GetDriveTypeW:
+    ud2
+    .globl GetLogicalDrives
+GetLogicalDrives:
+    ud2
+    .globl GetLogicalDriveStringsW
+GetLogicalDriveStringsW:
+    ud2
 #else
     .globl win_probe
 win_probe:

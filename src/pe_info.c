@@ -288,7 +288,10 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_FULL_PATH_W] = {"GetFullPathNameW", sizeof "GetFullPathNameW"},
     [DOOR_WIN_FILE_SIZE_LEGACY] = {"GetFileSize", sizeof "GetFileSize"},
     [DOOR_WIN_FILE_INFO] = {"GetFileInformationByHandleEx", sizeof "GetFileInformationByHandleEx"},
-    [DOOR_WIN_FILE_IDENTITY] = {"GetFileInformationByHandle", sizeof "GetFileInformationByHandle"}
+    [DOOR_WIN_FILE_IDENTITY] = {"GetFileInformationByHandle", sizeof "GetFileInformationByHandle"},
+    [DOOR_WIN_DRIVE_TYPE] = {"GetDriveTypeW", sizeof "GetDriveTypeW"},
+    [DOOR_WIN_DRIVES] = {"GetLogicalDrives", sizeof "GetLogicalDrives"},
+    [DOOR_WIN_DRIVE_STRINGS] = {"GetLogicalDriveStringsW", sizeof "GetLogicalDriveStringsW"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

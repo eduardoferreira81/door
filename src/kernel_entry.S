@@ -2069,5 +2069,48 @@ door_win_file_identity:
     movl %r11d, 48(%rdx)
     movl $1, %eax
     ret
+    /* The Win64 loader already mounted this guest's read-only launch volume.
+       These queries describe only the lab's own namespace; no I/O or host data. */
+    .globl door_win_drives
+door_win_drives:
+    movl $DOOR_WIN_DRIVE_MASK, %eax
+    ret
+
+    .globl door_win_drive_type
+door_win_drive_type:
+    testq %rcx, %rcx
+    jz .Lwin_drive_fixed
+    movzwl (%rcx), %eax
+    orl $32, %eax
+    cmpw $(DOOR_WIN_DRIVE + 32), %ax
+    jne .Lwin_drive_invalid
+    cmpw $DOOR_WIN_COLON, 2(%rcx)
+    jne .Lwin_drive_invalid
+    cmpw $DOOR_WIN_BACKSLASH, 4(%rcx)
+    jne .Lwin_drive_invalid
+    cmpw $0, 6(%rcx)
+    jne .Lwin_drive_invalid
+.Lwin_drive_fixed:
+    movl $DOOR_WIN_DRIVE_FIXED, %eax
+    ret
+.Lwin_drive_invalid:
+    movl $DOOR_WIN_DRIVE_NO_ROOT, %eax
+    ret
+
+    .globl door_win_drive_strings
+door_win_drive_strings:
+    cmpl $(DOOR_WIN_ROOT_UNITS + 2), %ecx
+    jb .Lwin_drive_strings_size
+    testq %rdx, %rdx
+    jz .Lwin_path_badparam
+    movw $DOOR_WIN_DRIVE, (%rdx)
+    movw $DOOR_WIN_COLON, 2(%rdx)
+    movw $DOOR_WIN_BACKSLASH, 4(%rdx)
+    movl $0, 6(%rdx)                 /* Drive NUL plus list NUL. */
+    movl $(DOOR_WIN_ROOT_UNITS + 1), %eax
+    ret
+.Lwin_drive_strings_size:
+    movl $(DOOR_WIN_ROOT_UNITS + 2), %eax
+    ret
 door_win_exit_blob_end:
 #endif

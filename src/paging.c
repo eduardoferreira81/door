@@ -402,6 +402,7 @@ extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
+extern const unsigned char door_win_drive_type[], door_win_drives[], door_win_drive_strings[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -657,7 +658,10 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FULL_PATH_W] = door_win_full_path_w,
         [DOOR_WIN_FILE_SIZE_LEGACY] = door_win_file_size_legacy,
         [DOOR_WIN_FILE_INFO] = door_win_file_info,
-        [DOOR_WIN_FILE_IDENTITY] = door_win_file_identity
+        [DOOR_WIN_FILE_IDENTITY] = door_win_file_identity,
+        [DOOR_WIN_DRIVE_TYPE] = door_win_drive_type,
+        [DOOR_WIN_DRIVES] = door_win_drives,
+        [DOOR_WIN_DRIVE_STRINGS] = door_win_drive_strings
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -1018,6 +1022,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     output->count = 0;
     output->exit_status = 0;
     const bool win = pe && pe->import_count;
+    /* The Win64 namespace advertises only its already-mounted launch volume. */
+    if (win && (!volume || !volume->read)) return DOOR_PROBE_FAILED;
     const size_t max_size = win ? DOOR_PE_LAB_TEXT_BYTES : DOOR_PAGE_SIZE;
     if (!app || !app->code || app->size > max_size || app->entry >= app->size ||
         !enable_nx() || !legacy_fx_ready()) return DOOR_PROBE_FAILED;
