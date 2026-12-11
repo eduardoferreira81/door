@@ -152,6 +152,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 104\r\n" in times, times
         print("Door Win64 GetFileTime: precise FAT dates, optional outputs, closed handles and unchanged file cursor verified.")
         for _ in range(2):
+            path = command(b"runpe APPS/PATH.EXE\r")
+            assert b"Codigo de saida: 112\r\n" in path, path
+        print("Door Win64 GetFullPathNameW: root, relative paths, aliasing, exact sizes and virtual-drive boundaries verified.")
+        for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
@@ -493,6 +497,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
+                            "/export:GetFullPathNameW",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -539,6 +544,15 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
                             f"/out:{time_exe}", time_obj, stdlib], check=True)
             subprocess.run(["mcopy", "-i", disk, time_exe, "::APPS/TIME.EXE"], check=True)
+            path_obj, path_exe = work / "win-path.obj", work / "win-path.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_path_fixture.c",
+                            "-o", path_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_path",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{path_exe}", path_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, path_exe, "::APPS/PATH.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",

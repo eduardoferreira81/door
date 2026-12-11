@@ -400,7 +400,7 @@ extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
-extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[];
+extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -652,7 +652,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILE_READ] = door_win_file_read,
         [DOOR_WIN_FILE_SIZE] = door_win_file_size,
         [DOOR_WIN_FILE_SEEK] = door_win_file_seek,
-        [DOOR_WIN_FILE_TIME] = door_win_file_time
+        [DOOR_WIN_FILE_TIME] = door_win_file_time,
+        [DOOR_WIN_FULL_PATH_W] = door_win_full_path_w
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||

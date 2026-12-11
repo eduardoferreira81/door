@@ -109,6 +109,9 @@ SetFilePointerEx:
     .globl GetFileTime
 GetFileTime:
     ud2
+    .globl GetFullPathNameW
+GetFullPathNameW:
+    ud2
 #else
     .globl win_probe
 win_probe:

@@ -1867,5 +1867,129 @@ door_win_file_time:
     movq 16(%r10), %r11
     movq %r11, (%r9)
     jmp .Lwin_file_u64_done
+    /* Lexical normalization in ring 3. The current directory is always D:\.
+       Stage before writing so that input and output may be the same buffer. */
+    .globl door_win_full_path_w
+door_win_full_path_w:
+    pushq %rbx
+    pushq %rsi
+    pushq %rdi
+    subq $DOOR_WIN_FULL_PATH_SCRATCH, %rsp
+    testq %rcx, %rcx
+    jz .Lwin_full_param
+    cmpw $0, (%rcx)
+    je .Lwin_full_name
+    xorl %esi, %esi                  /* Input index, bounded before each read. */
+    cmpw $DOOR_WIN_COLON, 2(%rcx)
+    jne .Lwin_full_leading
+    movzwl (%rcx), %eax
+    orl $32, %eax
+    cmpw $0x64, %ax
+    jne .Lwin_full_drive
+    movl $2, %esi
+.Lwin_full_leading:
+    movzwl (%rcx,%rsi,2), %eax
+    cmpw $DOOR_WIN_BACKSLASH, %ax
+    je .Lwin_full_skip
+    cmpw $0x2f, %ax
+    jne .Lwin_full_start
+.Lwin_full_skip:
+    incl %esi
+.Lwin_full_start:
+    movw $DOOR_WIN_DRIVE, (%rsp)
+    movw $DOOR_WIN_COLON, 2(%rsp)
+    movw $DOOR_WIN_BACKSLASH, 4(%rsp)
+    movl $DOOR_WIN_ROOT_UNITS, %ebx   /* Output length excluding NUL. */
+    movl %ebx, %edi                  /* Current component start. */
+.Lwin_full_next:
+    cmpl $DOOR_WIN_FILE_PATH_UNITS, %esi
+    jae .Lwin_full_long
+    movzwl (%rcx,%rsi,2), %eax
+    incl %esi
+    testw %ax, %ax
+    jz .Lwin_full_component
+    cmpw $0x2f, %ax
+    je .Lwin_full_separator
+    cmpw $DOOR_WIN_BACKSLASH, %ax
+    je .Lwin_full_separator
+    cmpw $0x21, %ax
+    jb .Lwin_full_name
+    cmpw $0x7e, %ax
+    ja .Lwin_full_name
+    cmpw $0x3a, %ax
+    je .Lwin_full_name
+    cmpw $0x2a, %ax
+    je .Lwin_full_name
+    cmpw $0x3f, %ax
+    je .Lwin_full_name
+    cmpw $0x22, %ax
+    je .Lwin_full_name
+    cmpw $0x3c, %ax
+    je .Lwin_full_name
+    cmpw $0x3e, %ax
+    je .Lwin_full_name
+    cmpw $0x7c, %ax
+    je .Lwin_full_name
+    movw %ax, (%rsp,%rbx,2)
+    incl %ebx
+    jmp .Lwin_full_next
+.Lwin_full_separator:
+    cmpl %edi, %ebx
+    je .Lwin_full_name               /* No UNC or doubled separators. */
+.Lwin_full_component:
+    /* The Door lab does not resolve dot/traversal components or trailing dots. */
+    cmpl %edi, %ebx
+    je .Lwin_full_finish
+    cmpw $0x2e, -2(%rsp,%rbx,2)
+    je .Lwin_full_name
+    testw %ax, %ax
+    jz .Lwin_full_finish
+    movw $DOOR_WIN_BACKSLASH, (%rsp,%rbx,2)
+    incl %ebx
+    movl %ebx, %edi
+    jmp .Lwin_full_next
+.Lwin_full_finish:
+    movw $0, (%rsp,%rbx,2)
+    leal 1(%rbx), %eax
+    cmpl %eax, %edx
+    jb .Lwin_full_return             /* Required units include NUL; no stores. */
+    testq %r8, %r8
+    jz .Lwin_full_param
+    xorl %esi, %esi
+.Lwin_full_copy:
+    movw (%rsp,%rsi,2), %r10w
+    movw %r10w, (%r8,%rsi,2)
+    incl %esi
+    cmpl %ebx, %esi
+    jbe .Lwin_full_copy
+    movl %ebx, %eax
+    testq %r9, %r9
+    jz .Lwin_full_return
+    xorl %edx, %edx
+    cmpl %ebx, %edi
+    je .Lwin_full_part               /* Root or an explicit trailing separator. */
+    leaq (%r8,%rdi,2), %rdx
+.Lwin_full_part:
+    movq %rdx, (%r9)
+    jmp .Lwin_full_return
+.Lwin_full_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    jmp .Lwin_full_error
+.Lwin_full_long:
+    door_last_error DOOR_WIN_ERROR_FILENAME_RANGE
+    jmp .Lwin_full_error
+.Lwin_full_drive:
+    door_last_error 15
+    jmp .Lwin_full_error
+.Lwin_full_name:
+    door_last_error 123
+.Lwin_full_error:
+    xorl %eax, %eax
+.Lwin_full_return:
+    addq $DOOR_WIN_FULL_PATH_SCRATCH, %rsp
+    popq %rdi
+    popq %rsi
+    popq %rbx
+    ret
 door_win_exit_blob_end:
 #endif
