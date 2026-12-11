@@ -367,6 +367,9 @@ def main():
                 report = subprocess.check_output([host_reader, import_exe], text=True).lower()
                 assert report.splitlines() == ["doortest.dll!doornotice", "doortest.dll!#7",
                                                 "imports: 2"], report
+                coverage = subprocess.check_output([host_reader, "--coverage", import_exe], text=True).lower()
+                assert coverage.splitlines() == ["missing\tdoortest.dll!doornotice", "missing\tdoortest.dll!#7",
+                                                  "imports: 2", "coverage: 0 recognized, 2 missing (inspection only; no execution)."], coverage
                 print("Offline Door PE reader matched the named and ordinal fixture.")
             subprocess.run(["mcopy", "-i", disk, import_exe, "::PASTA/IMPORT.EXE"], check=True)
             # Keep linker-generated RVAs, but move the entire import section on disk.
@@ -446,6 +449,12 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f7fffff0000",
                             "/align:65536", "/filealign:512", f"/out:{win}", imported, library],
                            check=True)
+            host_reader = ROOT / "out" / "pe_reference"
+            if host_reader.is_file():
+                coverage = subprocess.check_output([host_reader, "--coverage", win], text=True).lower()
+                assert coverage.splitlines() == ["recognized\tkernel32.dll!exitprocess", "imports: 1",
+                                                  "coverage: 1 recognized, 0 missing (inspection only; no execution)."], coverage
+                print("Offline PE coverage agreed with the Win64 lab registry.")
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
             for id_name, id_flags in (("WINIDATA", []), ("WINROFIX", ["-DDOOR_PE_RO_FIXUP"]),
                                       ("ROWTF", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RO_WRITE"]),

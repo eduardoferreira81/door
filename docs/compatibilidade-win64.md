@@ -1,0 +1,49 @@
+# Compatibilidade Win64: referência SQLite CLI
+
+**O executável oficial ainda não roda no Door.** O alvo inicial é executar
+`sqlite3.exe :memory: "SELECT 1;"` e retornar `1`, sem tocar em arquivos do
+hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
+
+## Medição do laboratório
+
+Na revisão `08ea3a7`, o binário importa **147 entradas de KERNEL32.dll**: o
+registro do Door reconhece **38** delas e ainda não reconhece **109**. São
+entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
+API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
+só abre arquivos existentes na unidade virtual D: em modo de leitura.
+
+Além das lacunas na API, a imagem inclui seções `.00cfg` e `.fptable`
+fora do subconjunto aceito pelo carregador. Contar todos os nomes não basta
+para iniciar o binário. O teste de referência não o executa e não publica
+cópias dele no repositório nem nos artefatos de CI.
+
+Focos seguintes:
+
+1. Implementar enumeração de arquivos da unidade virtual FAT16, começando
+   por `FindFirstFileW` e `FindClose`, com testes sintéticos em QEMU.
+2. Medir lacunas de inicialização em relógio, sincronização e resolução de
+   módulos, sem declarar suporte para operações que o Door não oferece.
+3. Estender o modelo do carregador separadamente e manter a recusa de
+   metadados de segurança não suportados. Só chamar o marco de concluído
+   após executar o binário oficial e conferir saída e código de retorno.
+
+## Repetir a inspeção
+
+Baixe `sqlite-tools-win-x64-3550000.zip` da [página oficial do SQLite](https://www.sqlite.org/download.html)
+e extraia `sqlite3.exe` fora do repositório.
+
+- SHA3-256 do ZIP, publicado pelo SQLite: `44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890`
+- SHA3-256 de `sqlite3.exe` extraído: `88fec85a3870d168af6c0ef357730437eb149fafbe63854b258f6a12080e2bcc`
+
+Na raiz do Door, execute em um ambiente de build:
+
+```sh
+mkdir -p out
+cc -std=c11 -O2 -DDOOR_PE_MAX_DLLS=32 -DDOOR_PE_MAX_SYMBOLS=1024 \
+  src/pe_info.c scripts/pe_reference.c -o out/pe_reference
+out/pe_reference --coverage /caminho/para/sqlite3.exe
+```
+
+`recognized` significa que o registro conhece a combinação DLL e nome;
+`missing` inclui importações por ordinal não aceitas pelo laboratório.
+O utilitário apenas lê o arquivo e imprime os metadados.
