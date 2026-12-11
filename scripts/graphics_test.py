@@ -120,8 +120,17 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
                         assert frame.getpixel((left+511+col*6+pixel, top+161+row)) == expected
-        send_key(channel, "down")
-        send_key(channel, "up")
+        send_key(channel, "end")
+        await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
+        scrolled = out / "door-files-scrolled.png"
+        execute(channel, "screendump", {"filename": str(scrolled), "format": "png"})
+        with Image.open(scrolled) as frame:
+            frame = frame.convert("RGB")
+            # The last row is selected after scrolling; the first visible row is a file.
+            assert frame.getpixel((left+28, top+120+6*30+10)) == (0, 0xc8, 0xff)
+            assert frame.getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "home")
+        await_serial(serial, transcript, b"DOOR_FILES_FIRST\r\n", 5)
         send_key(channel, "ret")
         await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
         nested = out / "door-files-folder.png"
@@ -130,7 +139,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
-        print("Door Files: read-only FAT16 root, file sizes, folder navigation and Backspace verified.")
+        print("Door Files: read-only FAT16 root, file sizes, Home/End scrolling, folder navigation and Backspace verified.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
     send_key(channel, "esc")
@@ -1114,6 +1123,9 @@ def main():
             subprocess.run(["mmd", "-i", str(files_disk), "::PROJETOS"], check=True)
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::LEIA.TXT"], check=True)
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::PROJETOS/NOTAS.TXT"], check=True)
+            for index in range(9):
+                subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
+                               check=True)
             files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]

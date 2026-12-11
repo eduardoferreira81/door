@@ -645,7 +645,11 @@ static int console_read(void) {
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
             else if (key == 8) files_navigate(true);
             else if (key == '\r') files_navigate(false);
-            else if (key == DOOR_KEY_UP && files_view.selected > 0)
+            else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
+                const bool last = key == DOOR_KEY_END;
+                files_select(last ? files_view.count-1 : 0);
+                serial_write(last ? "DOOR_FILES_LAST\r\n" : "DOOR_FILES_FIRST\r\n");
+            } else if (key == DOOR_KEY_UP && files_view.selected > 0)
                 files_select(files_view.selected-1);
             else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
                 files_select(files_view.selected+1);

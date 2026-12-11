@@ -953,7 +953,21 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         }
     }
     file_text(f, x+25, y+352, "SETAS: SELECIONAR  ENTER: ABRIR PASTA  ESC: FECHAR", 1, 0xa9badb);
-    if (v->limited) file_text(f, x+543, y+352, "LISTAGEM LIMITADA", 1, 0x79dcff);
+    if (v->count) {
+        /* At most two digits apiece: DOOR_FILES_CAP is 48. */
+        const unsigned first = v->offset + 1;
+        const unsigned end = v->offset + DOOR_FILES_ROWS;
+        const unsigned last = end < v->count ? end : v->count;
+        const char range[] = {
+            (char)('0'+first/10), (char)('0'+first%10), '-',
+            (char)('0'+last/10), (char)('0'+last%10), '/',
+            (char)('0'+v->count/10), (char)('0'+v->count%10),
+            v->limited ? '+' : ' ', 0,
+        };
+        file_text(f, x+610, y+104, range, 1, 0x79dcff);
+        file_text(f, x+491, y+352, "HOME/END: EXTREMOS", 1, 0xa9badb);
+    }
+    if (v->limited) file_text(f, x+543, y+336, "LISTAGEM LIMITADA", 1, 0x79dcff);
 }
 
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,
