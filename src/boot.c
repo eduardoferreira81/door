@@ -348,6 +348,14 @@ static void desktop_action(int action) {
     }
 }
 
+static void desktop_switch_open_app(void) {
+    enum DoorApp target = APP_NONE;
+    if (reveal_mask) target = reveal_previous;
+    else if (calc_open && front_app != APP_CALC) target = APP_CALC;
+    else if (terminal_open && front_app != APP_TERMINAL) target = APP_TERMINAL;
+    if (target != APP_NONE) desktop_action(target == APP_TERMINAL ? 2 : 3);
+}
+
 static int desktop_close_terminal(void) {
     door_frame_terminal_close();
     terminal_open = terminal_hidden = dragging = false;
@@ -483,6 +491,13 @@ static int console_read(void) {
     }
     if (desktop_active && key >= 0) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (key == DOOR_KEY_ALT_TAB || key == DOOR_KEY_ALT_F4) {
+            if (start_open || dragging) return -1;
+            if (key == DOOR_KEY_ALT_TAB) desktop_switch_open_app();
+            else if (front_app == APP_TERMINAL) return desktop_close_terminal();
+            else if (front_app == APP_CALC) desktop_calc_key(27);
+            return -1;
+        }
         if (key == DOOR_KEY_F1 || key == DOOR_KEY_SUPER) {
             if (!dragging) desktop_toggle_start();
             return -1;

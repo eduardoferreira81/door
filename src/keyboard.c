@@ -21,6 +21,7 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     if (kb->extended) {
         kb->extended = false;
 #ifdef DOOR_VM_DESKTOP
+        if (kb->left_alt) return -1;
         switch (code) {
         case 0x48: return DOOR_KEY_UP;
         case 0x50: return DOOR_KEY_DOWN;
@@ -36,6 +37,24 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
     }
     if (code == 0x2a || code == 0xaa) { kb->left_shift = code == 0x2a; return -1; }
     if (code == 0x36 || code == 0xb6) { kb->right_shift = code == 0x36; return -1; }
+#ifdef DOOR_VM_DESKTOP
+    /* Left Alt only: keep right Alt available for a future AltGr layout.
+       Take one action per press, even if the controller repeats the make. */
+    if (code == 0x38 || code == 0xb8) { kb->left_alt = code == 0x38; return -1; }
+    if (code == 0x8f) { kb->alt_tab_down = false; return -1; }
+    if (code == 0xbe) { kb->alt_f4_down = false; return -1; }
+    if (code == 0x0f && (kb->left_alt || kb->alt_tab_down)) {
+        if (kb->alt_tab_down) return -1;
+        kb->alt_tab_down = true;
+        return DOOR_KEY_ALT_TAB;
+    }
+    if (code == 0x3e && (kb->left_alt || kb->alt_f4_down)) {
+        if (kb->alt_f4_down) return -1;
+        kb->alt_f4_down = true;
+        return DOOR_KEY_ALT_F4;
+    }
+    if (kb->left_alt) return -1;
+#endif
     if (code == 0x0fu && (kb->left_shift || kb->right_shift)) return DOOR_KEY_BACKTAB;
 #ifdef DOOR_VM_DESKTOP
     if (code == 0x3bu) return DOOR_KEY_F1;

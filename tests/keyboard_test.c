@@ -34,6 +34,26 @@ int main(void) {
     assert(door_keyboard_decode(&kb, 0x42) == DOOR_KEY_F8);
     assert(door_keyboard_decode(&kb, 0xc2) == -1);
     assert(door_keyboard_decode(&kb, 0xc1) == -1);
+    assert(door_keyboard_decode(&kb, 0x38) == -1); /* left Alt make */
+    assert(door_keyboard_decode(&kb, 0x0f) == DOOR_KEY_ALT_TAB);
+    assert(door_keyboard_decode(&kb, 0x0f) == -1);
+    assert(door_keyboard_decode(&kb, 0x8f) == -1);
+    assert(door_keyboard_decode(&kb, 0x3e) == DOOR_KEY_ALT_F4);
+    assert(door_keyboard_decode(&kb, 0x3e) == -1);
+    assert(door_keyboard_decode(&kb, 0x17) == -1); /* no Alt text leak */
+    assert(door_keyboard_decode(&kb, 0xb8) == -1); /* release Alt first */
+    assert(door_keyboard_decode(&kb, 0x3e) == -1); /* held F4 does not minimize */
+    assert(door_keyboard_decode(&kb, 0xbe) == -1);
+    assert(door_keyboard_decode(&kb, 0x3e) == DOOR_KEY_F4);
+    assert(door_keyboard_decode(&kb, 0xbe) == -1);
+    assert(door_keyboard_decode(&kb, 0x0f) == '\t');
+    assert(door_keyboard_decode(&kb, 0x8f) == -1);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0x38) == -1); /* right Alt is not a shortcut modifier */
+    assert(door_keyboard_decode(&kb, 0x0f) == '\t');
+    assert(door_keyboard_decode(&kb, 0x8f) == -1);
+    assert(door_keyboard_decode(&kb, 0xe0) == -1);
+    assert(door_keyboard_decode(&kb, 0xb8) == -1);
     const uint8_t arrows[] = {0x48, 0x50, 0x4b, 0x4d};
     const int keys[] = {DOOR_KEY_UP, DOOR_KEY_DOWN, DOOR_KEY_LEFT, DOOR_KEY_RIGHT};
     for (unsigned i = 0; i < sizeof arrows; ++i) {

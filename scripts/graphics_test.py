@@ -692,6 +692,57 @@ def check_history(channel, serial, transcript, out, w, h):
     print("Door Terminal editing: insertion, deletion, Home/End, visible caret and draft position verified in QEMU.")
 
 
+def check_window_shortcuts(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def alt(key, repeat=False):
+        events = [("alt", True), (key, True)]
+        if repeat:
+            events.append((key, True))
+        events += [(key, False), ("alt", False)]
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}
+            for name, down in events
+        ]})
+
+    for key in "inf":
+        send_key(channel, key)
+        wait(key.encode())
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "c")
+    wait(b"DOOR_CALC_DISPLAY 0\r\n")
+    send_key(channel, "9")
+    wait(b"DOOR_CALC_DISPLAY 9\r\n")
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    send_key(channel, "o")
+    wait(b"o")
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+
+    alt("f4", repeat=True)
+    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n")
+    send_key(channel, "f4")
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    path = out/"door-alt-tab-restored.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        tx, cx, top = (w-608-24-380)//2, (w-608-24-380)//2+608+24, (h-368)//2
+        assert frame.getpixel((cx+190, top))[:3] == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((tx+304, top))[:3] not in ((0x4d, 0x86, 0xff), (0x31, 0x40, 0x64))
+    send_key(channel, "ret")
+    wait(b"DOOR_CALC_DISPLAY 9\r\n")
+    alt("f4")
+    wait(b"DOOR_CALC_CLOSED\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_CALC_DISPLAY 0\r\n")
+    print("Door window shortcuts: Alt+Tab preserves app state and restores minimized windows; Alt+F4 closes only the focused app.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -977,6 +1028,7 @@ def main():
                                 cursor = check_arrange(channel, serial, transcript, out, cursor, w, h)
                                 check_dock_hints(channel, serial, transcript, out, cursor, w, h)
                                 check_history(channel, serial, transcript, out, w, h)
+                                check_window_shortcuts(channel, serial, transcript, out, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:
