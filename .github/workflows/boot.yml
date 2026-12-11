@@ -130,8 +130,41 @@ jobs:
             out/vm_desktop/door-workspace-restored.png
             out/vm_desktop/door-windows-arranged.png
             out/vm_desktop/door-terminal-history.png
+            out/vm_desktop/door-terminal-caret.png
+            out/vm_desktop/door-dock-arrange-hint.png
+            out/vm_desktop/door-dock-show-hint.png
+            out/vm_desktop/door-dock-restore-hint.png
+            out/vm_desktop/door-alt-tab-restored.png
           if-no-files-found: error
           retention-days: 30
+      - name: Verify the optional Full HD desktop
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_desktop_fhd bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --desktop-fhd; then
+            tail -n 40 out/vm_desktop_fhd/graphics-serial.log out/vm_desktop_fhd/graphics-qemu.log
+            exit 1
+          fi
+          sha256sum -c out/vm_desktop_fhd/door.iso.sha256
+          (cd out/vm_desktop_fhd && sha256sum door.iso > SHA256SUMS)
+      - name: Upload verified Full HD screenshots
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-fhd-preview
+          path: |
+            out/vm_desktop_fhd/door-desktop.png
+            out/vm_desktop_fhd/door-system.png
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload the tested Full HD desktop ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-fhd-vm-iso
+          path: |
+            out/vm_desktop_fhd/door.iso
+            out/vm_desktop_fhd/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
       - name: Load an external program in QEMU
         timeout-minutes: 2
         run: |

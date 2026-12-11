@@ -931,9 +931,13 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--keyboard", action="store_true")
     group.add_argument("--desktop", action="store_true")
+    group.add_argument("--desktop-fhd", action="store_true")
     opts = parser.parse_args()
+    opts.desktop = opts.desktop or opts.desktop_fhd
     keyboard = opts.keyboard or opts.desktop
-    out = ROOT / "out" / ("vm_desktop" if opts.desktop else "vm_keyboard" if keyboard else "")
+    profile = ("vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
+               else "vm_keyboard" if keyboard else "")
+    out = ROOT / "out" / profile
     capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
     system = out / "door-system.png"
     restored = out / "door-restored.png"
@@ -995,6 +999,9 @@ def main():
                                     execute(channel, "screendump", {"filename": str(path), "format": "png"})
                                 mouse, (w, h) = click_system_with_mouse(
                                     channel, serial, transcript, capture, pointer)
+                                if opts.desktop_fhd:
+                                    assert (w, h) == (1920, 1080), (w, h)
+                                    print("Door optional Full HD mode: 1920x1080 framebuffer verified in QEMU.")
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:
@@ -1002,7 +1009,7 @@ def main():
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
-                            if opts.desktop:
+                            if opts.desktop and not opts.desktop_fhd:
                                 send_key(channel, "x")
                                 await_serial(serial, transcript, b"x", 5)
                                 send_key(channel, "esc")

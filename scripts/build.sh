@@ -6,7 +6,10 @@ case "$variant" in
     boot) out=out; fault=() ;;
     vm_user_file) out=out/vm_user_file; fault=(-DDOOR_VM_USER_FILE=1) ;;
     vm_keyboard) out=out/vm_keyboard; fault=(-DDOOR_VM_KEYBOARD=1) ;;
-    vm_desktop) out=out/vm_desktop; fault=(-DDOOR_VM_KEYBOARD=1 -DDOOR_VM_DESKTOP=1) ;;
+    vm_desktop|vm_desktop_fhd)
+        out=out/"$variant"; fault=(-DDOOR_VM_KEYBOARD=1 -DDOOR_VM_DESKTOP=1)
+        if [[ "$variant" == vm_desktop_fhd ]]; then fault+=(-DDOOR_DESKTOP_FHD=1); fi
+        ;;
     ud) out=out/ud; fault=(-DDOOR_FAULT_VECTOR=6) ;;
     np) out=out/np; fault=(-DDOOR_FAULT_VECTOR=11) ;;
     pf) out=out/pf; fault=(-DDOOR_FAULT_VECTOR=14) ;;
@@ -31,7 +34,7 @@ clang "${flags[@]}" "${fault[@]}" -c src/paging.c -o "$out/paging.obj"
 clang "${flags[@]}" -c src/segments.c -o "$out/segments.obj"
 clang "${flags[@]}" "${fault[@]}" -c src/keyboard.c -o "$out/keyboard.obj"
 artwork=()
-if [[ "$variant" == vm_desktop ]]; then artwork=(--desktop); fi
+if [[ "$variant" == vm_desktop || "$variant" == vm_desktop_fhd ]]; then artwork=(--desktop); fi
 python3 scripts/make_runtime_artwork.py "$out" "${artwork[@]}"
 clang --target=x86_64-pc-windows-msvc -c "$out/runtime-artwork.S" -o "$out/runtime-artwork.obj"
 clang "${flags[@]}" "${fault[@]}" -c src/framebuffer.c -o "$out/framebuffer.obj"

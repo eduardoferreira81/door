@@ -22,6 +22,7 @@ typedef uint64_t Uintn;
 typedef Status (*AllocatePages)(uint32_t, uint32_t, Uintn, uint64_t *);
 typedef Status (*GetMemoryMap)(Uintn *, void *, Uintn *, Uintn *, uint32_t *);
 typedef Status (*ExitBootServices)(Handle, Uintn);
+typedef Status (*FreePool)(void *);
 typedef struct {
     uint32_t a;
     uint16_t b, c;
@@ -36,17 +37,24 @@ typedef struct {
     const GopInfo *info;
     Uintn info_size, base, frame_size;
 } GopMode;
-typedef struct {
-    void *query_mode, *set_mode, *blt;
+typedef struct Gop Gop;
+typedef Status (*GopQueryMode)(Gop *, uint32_t, Uintn *, GopInfo **);
+typedef Status (*GopSetMode)(Gop *, uint32_t);
+struct Gop {
+    GopQueryMode query_mode;
+    GopSetMode set_mode;
+    void *blt;
     const GopMode *mode;
-} Gop;
+};
 typedef struct {
     unsigned char header[24];
     void *raise_tpl, *restore_tpl;
     AllocatePages allocate_pages;
     void *free_pages;
     GetMemoryMap get_memory_map;
-    void *other_services[21];
+    void *allocate_pool;
+    FreePool free_pool;
+    void *other_services[19];
     ExitBootServices exit_boot_services;
     void *following_services[10];
     LocateProtocol locate_protocol;
@@ -57,6 +65,7 @@ typedef struct {
 } SystemTable;
 _Static_assert(offsetof(BootServices, allocate_pages) == 40, "UEFI layout");
 _Static_assert(offsetof(BootServices, get_memory_map) == 56, "UEFI layout");
+_Static_assert(offsetof(BootServices, free_pool) == 72, "UEFI layout");
 _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout");
 _Static_assert(offsetof(BootServices, locate_protocol) == 320, "UEFI layout");
 _Static_assert(offsetof(Gop, mode) == 24 && offsetof(GopMode, base) == 24 &&
@@ -95,20 +104,58 @@ static bool pointer_ready, pointer_left;
 #endif
 #endif
 
-static void capture_frame(BootServices *boot) {
-    static const EfiGuid guid = {0x9042a9de, 0x23dc, 0x4a38,
-                                 {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}};
-    void *interface = NULL;
-    if (boot->locate_protocol(&guid, NULL, &interface) || !interface) return;
-    const GopMode *mode = ((const Gop *)interface)->mode;
+static bool read_gop_frame(const Gop *gop) {
+    const GopMode *mode = gop->mode;
     if (!mode || mode->current >= mode->max_mode || !mode->info ||
-        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return;
+        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return false;
     boot_frame.base = mode->base;
     boot_frame.bytes = mode->frame_size;
     boot_frame.width = mode->info->width;
     boot_frame.height = mode->info->height;
     boot_frame.stride = mode->info->stride;
     boot_frame.format = mode->info->format;
+    uint64_t span;
+    return door_frame_span(&boot_frame, &span);
+}
+
+#ifdef DOOR_DESKTOP_FHD
+enum { FHD_WIDTH = 1920, FHD_HEIGHT = 1080, GOP_MODE_SCAN_LIMIT = 256 };
+
+static void prefer_full_hd(BootServices *boot, Gop *gop) {
+    if (!gop->mode || !gop->query_mode || !gop->set_mode || !boot->free_pool) return;
+    const uint32_t previous = gop->mode->current, count = gop->mode->max_mode;
+    const bool previous_valid = read_gop_frame(gop);
+    if (previous_valid && boot_frame.width == FHD_WIDTH && boot_frame.height == FHD_HEIGHT) return;
+    for (uint32_t index = 0; index < count && index < GOP_MODE_SCAN_LIMIT; ++index) {
+        if (index == previous) continue;
+        Uintn size = 0;
+        GopInfo *info = NULL;
+        if (gop->query_mode(gop, index, &size, &info) || !info) continue;
+        const bool direct = size >= sizeof(*info) && !info->version &&
+            info->width == FHD_WIDTH && info->height == FHD_HEIGHT &&
+            info->format <= DOOR_PIXEL_BGR && info->stride >= FHD_WIDTH && info->stride <= 8192;
+        if (boot->free_pool(info)) return;
+        if (!direct) continue;
+        const Status change = gop->set_mode(gop, index);
+        if (!change && read_gop_frame(gop) &&
+            boot_frame.width == FHD_WIDTH && boot_frame.height == FHD_HEIGHT) return;
+        if (previous_valid && gop->mode && gop->mode->current != previous)
+            (void)gop->set_mode(gop, previous);
+        return;
+    }
+}
+#endif
+
+static void capture_frame(BootServices *boot) {
+    static const EfiGuid guid = {0x9042a9de, 0x23dc, 0x4a38,
+                                 {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}};
+    void *interface = NULL;
+    if (boot->locate_protocol(&guid, NULL, &interface) || !interface) return;
+    Gop *gop = interface;
+#ifdef DOOR_DESKTOP_FHD
+    prefer_full_hd(boot, gop);
+#endif
+    if (!read_gop_frame(gop)) boot_frame.base = 0;
 }
 #endif
 
