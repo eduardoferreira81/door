@@ -57,5 +57,7 @@ typedef struct {
     unsigned char seen[8192], fat_sector[DOOR_FAT_SECTOR], data_sector[DOOR_FAT_SECTOR];
 } DoorFatFile;
 DoorFatStatus door_fat_open(const DoorFat16 *, const char *, DoorFatFile *);
+/* Validate the exact bounded chain using FAT sectors only. Leave output on error. */
+DoorFatStatus door_fat_allocation(DoorFatFile *, uint64_t *bytes);
 DoorFatStatus door_fat_read_at(DoorFatFile *, uint32_t offset, unsigned char *, size_t);
 #endif

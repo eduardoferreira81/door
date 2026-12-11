@@ -374,6 +374,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_TIME, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_STANDARD, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -2016,6 +2018,34 @@ door_win_file_size_legacy:
     movabsq $DOOR_USER_PE_LASTERR, %r11
     movl %eax, (%r11)
     movl $-1, %eax
+    ret
+    .globl door_win_file_info
+door_win_file_info:
+    cmpl $DOOR_WIN_FILE_STANDARD_CLASS, %edx
+    jne .Lwin_file_info_class
+    cmpl $DOOR_WIN_FILE_STANDARD_BYTES, %r9d
+    jb .Lwin_file_info_buffer
+    testq %r8, %r8
+    jz .Lwin_read_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_STANDARD, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* Stage the entire result before copying to caller memory in ring 3. */
+    movdqu (%r10), %xmm0
+    movq 16(%r10), %r11
+    movdqu %xmm0, (%r8)
+    movq %r11, 16(%r8)
+    movl $1, %eax
+    ret
+.Lwin_file_info_class:
+    door_last_error 50
+    xorl %eax, %eax
+    ret
+.Lwin_file_info_buffer:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
     ret
 door_win_exit_blob_end:
 #endif

@@ -115,6 +115,9 @@ GetFullPathNameW:
     .globl GetFileSize
 GetFileSize:
     ud2
+    .globl GetFileInformationByHandleEx
+GetFileInformationByHandleEx:
+    ud2
 #else
     .globl win_probe
 win_probe:

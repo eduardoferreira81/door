@@ -401,7 +401,7 @@ extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
-extern const unsigned char door_win_file_size_legacy[];
+extern const unsigned char door_win_file_size_legacy[], door_win_file_info[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
     PE_ARGS_SLOT = (DOOR_USER_PE_ARGS - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -655,7 +655,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILE_SEEK] = door_win_file_seek,
         [DOOR_WIN_FILE_TIME] = door_win_file_time,
         [DOOR_WIN_FULL_PATH_W] = door_win_full_path_w,
-        [DOOR_WIN_FILE_SIZE_LEGACY] = door_win_file_size_legacy
+        [DOOR_WIN_FILE_SIZE_LEGACY] = door_win_file_size_legacy,
+        [DOOR_WIN_FILE_INFO] = door_win_file_info
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||
@@ -752,6 +753,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_SEEK) *modes |= 64u;
         if (pe->imports[j] == DOOR_WIN_FILE_TYPE) *modes |= 128u;
         if (pe->imports[j] == DOOR_WIN_FILE_TIME) *modes |= 256u;
+        if (pe->imports[j] == DOOR_WIN_FILE_INFO) *modes |= 512u;
     }
     if (*modes) {
         const uintptr_t frame = (uintptr_t)image->frames[first];
@@ -771,7 +773,7 @@ volatile char door_app_output[DOOR_APP_OUTPUT_MAX];
  * address or a sector number. Its capability is limited to the launch volume. */
 static volatile uint16_t *stat_mailbox;
 static const DoorFat16 *stat_volume;
-static unsigned stat_calls, stat_modes, open_calls, read_calls;
+static unsigned stat_calls, stat_modes, open_calls, read_calls, file_info_calls;
 static uint32_t open_token, next_file_token;
 static uint64_t open_cursor;
 _Alignas(16) unsigned char door_stat_user_fx[512];
@@ -839,12 +841,30 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
             return failure | DOOR_WIN_ERROR_HANDLE;
         return DOOR_WIN_FILE_TYPE_DISK;
     }
-    if (!stat_mailbox || !stat_volume || mode > 8 || !(stat_modes & (1u << mode)))
+    if (!stat_mailbox || !stat_volume || mode > 9 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 3) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
         close_lab_file();
         return 1;
+    }
+    if (mode == 9) {
+        if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
+        if (file_info_calls >= 16) return failure | BUSY;
+        ++file_info_calls;
+        open_io.budget = 64;
+        uint64_t bytes;
+        const DoorFatStatus st = door_fat_allocation(&open_file, &bytes);
+        if (st != DOOR_FAT_OK)
+            return failure | (st == DOOR_FAT_IO || st == DOOR_FAT_TOO_BIG ? READ_FAULT : FILE_CORRUPT);
+        /* FILE_STANDARD_INFO: signed 64-bit allocation and EOF, one FAT
+           directory entry, no pending deletion, not a directory, zero pad. */
+        volatile uint32_t *out = (volatile uint32_t *)stat_mailbox;
+        stat_store_time(out, bytes);
+        stat_store_time(out + 2, open_file.size);
+        out[4] = 1;
+        out[5] = 0;
+        return 0;
     }
     if (mode == 8) {
         if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
@@ -1015,14 +1035,14 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         stat_volume = volume;
         stat_mailbox = mailbox;
         stat_modes = modes;
-        stat_calls = open_calls = read_calls = 0;
+        stat_calls = open_calls = read_calls = file_info_calls = 0;
         close_lab_file();
         result = dispatch_task(&image, &context, root, true);
         close_lab_file();
         stat_mailbox = NULL;
         stat_volume = NULL;
         stat_modes = 0;
-        stat_calls = open_calls = read_calls = 0;
+        stat_calls = open_calls = read_calls = file_info_calls = 0;
         door_app_output_active = 0;
         door_app_exit_text = door_app_exit_top = 0;
     }

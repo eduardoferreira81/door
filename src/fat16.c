@@ -334,13 +334,7 @@ static DoorFatStatus file_next(DoorFatFile *file, uint16_t from, uint16_t *next)
     return st;
 }
 
-DoorFatStatus door_fat_read_at(DoorFatFile *file, uint32_t offset,
-                               unsigned char *out, size_t n) {
-    if (!file || !file->fs || (n && !out) || offset > file->size || n > file->size - offset)
-        return DOOR_FAT_FORMAT;
-    if (!n) return DOOR_FAT_OK;
-    const uint32_t cluster_bytes = file->fs->per_cluster * DOOR_FAT_SECTOR;
-    const uint32_t last = (offset + (uint32_t)n - 1u) / cluster_bytes;
+static DoorFatStatus file_index_to(DoorFatFile *file, uint32_t last) {
     if (last >= DOOR_FAT_RANGE_CLUSTERS) return DOOR_FAT_TOO_BIG;
     while (file->indexed <= last) {
         uint16_t next;
@@ -352,11 +346,44 @@ DoorFatStatus door_fat_read_at(DoorFatFile *file, uint32_t offset,
         file->seen[next / 8u] |= flag;
         file->chain[file->indexed++] = next;
     }
+    return DOOR_FAT_OK;
+}
+
+static DoorFatStatus file_end(DoorFatFile *file, uint32_t last) {
+    uint16_t end;
+    const DoorFatStatus st = file_next(file, file->chain[last], &end);
+    if (st != DOOR_FAT_OK) return st;
+    return end < 0xfff8 ? DOOR_FAT_FORMAT : DOOR_FAT_OK;
+}
+
+DoorFatStatus door_fat_allocation(DoorFatFile *file, uint64_t *bytes) {
+    if (!file || !file->fs || !bytes) return DOOR_FAT_FORMAT;
+    if (!file->size) {
+        *bytes = 0;
+        return DOOR_FAT_OK;
+    }
+    const uint32_t cluster_bytes = file->fs->per_cluster * DOOR_FAT_SECTOR;
+    const uint32_t last = (file->size - 1u) / cluster_bytes;
+    DoorFatStatus st = file_index_to(file, last);
+    if (st != DOOR_FAT_OK) return st;
+    st = file_end(file, last);
+    if (st != DOOR_FAT_OK) return st;
+    *bytes = (uint64_t)(last + 1u) * cluster_bytes;
+    return DOOR_FAT_OK;
+}
+
+DoorFatStatus door_fat_read_at(DoorFatFile *file, uint32_t offset,
+                               unsigned char *out, size_t n) {
+    if (!file || !file->fs || (n && !out) || offset > file->size || n > file->size - offset)
+        return DOOR_FAT_FORMAT;
+    if (!n) return DOOR_FAT_OK;
+    const uint32_t cluster_bytes = file->fs->per_cluster * DOOR_FAT_SECTOR;
+    const uint32_t last = (offset + (uint32_t)n - 1u) / cluster_bytes;
+    const DoorFatStatus indexed = file_index_to(file, last);
+    if (indexed != DOOR_FAT_OK) return indexed;
     if (offset + n == file->size) {
-        uint16_t end;
-        const DoorFatStatus st = file_next(file, file->chain[last], &end);
+        const DoorFatStatus st = file_end(file, last);
         if (st != DOOR_FAT_OK) return st;
-        if (end < 0xfff8) return DOOR_FAT_FORMAT;
     }
     while (n) {
         const unsigned in_sector = offset % DOOR_FAT_SECTOR;
