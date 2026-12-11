@@ -609,6 +609,14 @@ static struct {
     char cells[TERM_ROWS][TERM_COLS];
 } term;
 
+#ifdef DOOR_VM_DESKTOP
+enum { TERM_SCROLL_ROWS = 64 };
+static struct {
+    unsigned next, count, offset;
+    char cells[TERM_SCROLL_ROWS][TERM_COLS];
+} scrollback;
+#endif
+
 static unsigned glyph_bits(char c, unsigned y) {
     static const unsigned char digits[10][7] = {
         {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31},
@@ -637,11 +645,10 @@ static unsigned glyph_bits(char c, unsigned y) {
     }
 }
 
-static void draw_cell(const DoorFrame *f, unsigned x, unsigned y) {
+static void draw_cell_value(const DoorFrame *f, unsigned x, unsigned y, char c) {
     const unsigned s = term.scale;
     const unsigned left = term.x + 6 * x * s, top = term.y + 8 * y * s;
     fill(f, (Rect){left, top, left + 6*s, top + 8*s}, TERM_BACK);
-    const char c = term.cells[y][x];
     for (unsigned gy = 0; gy < 7; ++gy) {
         const unsigned bits = glyph_bits(c, gy);
         for (unsigned gx = 0; gx < 5; ++gx) {
@@ -652,9 +659,19 @@ static void draw_cell(const DoorFrame *f, unsigned x, unsigned y) {
     }
 }
 
+static void draw_cell(const DoorFrame *f, unsigned x, unsigned y) {
+    draw_cell_value(f, x, y, term.cells[y][x]);
+}
+
 static void advance_row(bool paint) {
     if (++term.row < term.rows) return;
     term.row = term.rows - 1;
+#ifdef DOOR_VM_DESKTOP
+    for (unsigned x = 0; x < term.cols; ++x)
+        scrollback.cells[scrollback.next][x] = term.cells[0][x];
+    scrollback.next = (scrollback.next + 1) % TERM_SCROLL_ROWS;
+    if (scrollback.count < TERM_SCROLL_ROWS) ++scrollback.count;
+#endif
     for (unsigned y = 0; y < term.rows; ++y) {
         for (unsigned x = 0; x < term.cols; ++x) {
             const char c = y == term.row ? ' ' : term.cells[y + 1][x];
@@ -674,12 +691,50 @@ static void terminal_caret(const DoorFrame *f, uint32_t color) {
     const unsigned y = term.y + (8 * term.row + 7) * s;
     fill(f, (Rect){x, y, x + 5*s, y + s}, color);
 }
+
+/* Display the saved rows without moving the live input caret or editing its cells. */
+static void terminal_view(const DoorFrame *f) {
+    const unsigned offset = scrollback.offset;
+    const unsigned cells_height = 8 * term.rows * term.scale;
+    fill(f, (Rect){term.x-6, term.y, term.x+6*term.cols*term.scale,
+                   term.y+cells_height}, TERM_BACK);
+    for (unsigned y = 0; y < term.rows; ++y) {
+        const char *line = y < offset
+            ? scrollback.cells[(scrollback.next + TERM_SCROLL_ROWS + y - offset) % TERM_SCROLL_ROWS]
+            : term.cells[y-offset];
+        for (unsigned x = 0; x < term.cols; ++x)
+            if (line[x] != ' ') draw_cell_value(f, x, y, line[x]);
+    }
+    if (offset) {
+        const unsigned total = scrollback.count + term.rows;
+        const unsigned bar_y = term.y + cells_height * (scrollback.count - offset) / total;
+        const unsigned bar_h = cells_height * term.rows / total;
+        fill(f, (Rect){term.x-6, term.y, term.x-4, term.y+cells_height}, 0x304765);
+        fill(f, (Rect){term.x-6, bar_y, term.x-4, bar_y+bar_h}, 0x79dcff);
+    }
+}
+
+bool door_frame_terminal_scroll(bool older) {
+    if (!term.frame) return false;
+    const unsigned offset = scrollback.offset;
+    if (older) {
+        const unsigned next = offset + term.rows;
+        scrollback.offset = next < scrollback.count ? next : scrollback.count;
+    } else {
+        scrollback.offset = offset > term.rows ? offset - term.rows : 0;
+    }
+    return scrollback.offset != offset;
+}
 #endif
 
 static void console_apply(const char *text, bool paint) {
     if (!term.frame) return;
 #ifdef DOOR_VM_DESKTOP
-    if (paint) terminal_caret(term.frame, TERM_BACK);
+    if (scrollback.offset && *text) {
+        scrollback.offset = 0;
+        if (paint) terminal_view(term.frame);
+    }
+    if (paint && !scrollback.offset) terminal_caret(term.frame, TERM_BACK);
 #endif
     for (; *text; ++text) {
         const char c = *text;
@@ -697,7 +752,7 @@ static void console_apply(const char *text, bool paint) {
         ++term.col;
     }
 #ifdef DOOR_VM_DESKTOP
-    if (paint) terminal_caret(term.frame, 0x00c8ff);
+    if (paint && !scrollback.offset) terminal_caret(term.frame, 0x00c8ff);
 #endif
     __asm__ volatile("sfence" ::: "memory");
 }
@@ -713,6 +768,9 @@ static void console_at(const DoorFrame *f, Rect box) {
     term.x = box.x0 + TERM_MARGIN;
     term.y = box.y0 + TERM_MARGIN;
     term.col = term.row = 0;
+#ifdef DOOR_VM_DESKTOP
+    scrollback.next = scrollback.count = scrollback.offset = 0;
+#endif
     term.scale = f->width >= 640 ? 2u : 1u;
     const unsigned cols = (width - 2*TERM_MARGIN) / (6*term.scale);
     const unsigned rows = (height - 2*TERM_MARGIN) / (8*term.scale);
@@ -880,10 +938,8 @@ void door_frame_terminal_repaint(const DoorFrame *f, const DoorWindow *win, bool
     fill(f, box, TERM_BACK);
     term.x = box.x0 + TERM_MARGIN;
     term.y = box.y0 + TERM_MARGIN;
-    for (unsigned y = 0; y < term.rows; ++y)
-        for (unsigned x = 0; x < term.cols; ++x)
-            if (term.cells[y][x] != ' ') draw_cell(f, x, y);
-    if (active) terminal_caret(f, 0x00c8ff);
+    terminal_view(f);
+    if (active && !scrollback.offset) terminal_caret(f, 0x00c8ff);
     __asm__ volatile("sfence" ::: "memory");
 }
 

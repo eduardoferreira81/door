@@ -743,6 +743,55 @@ def check_window_shortcuts(channel, serial, transcript, out, w, h):
     print("Door window shortcuts: Alt+Tab preserves app state and restores minimized windows; Alt+F4 closes only the focused app.")
 
 
+def check_terminal_scrollback(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def shift(key):
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}
+            for name, down in (("shift", True), (key, True), (key, False), ("shift", False))
+        ]})
+
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as image:
+            return image.convert("RGB")
+
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    for i in range(42):
+        command = b"mem" if i < 38 else b"info"
+        serial.sendall(command+b"\r")
+        assert (b"64\r\n" if command == b"mem" else b"kernel proprio") in wait(b"door> ")
+    for key in "inf":
+        send_key(channel, key)
+        wait(key.encode())
+    live = capture(out/"door-terminal-live.png")
+    for _ in range(5):
+        shift("pgup")
+        wait(b"DOOR_TERMINAL_SCROLL_UP\r\n")
+    old = capture(out/"door-terminal-scrollback.png")
+    tx, ty = (w-608)//2+20, (h-316)//2+58
+    content = tx, ty, tx+550, ty+240
+    assert old.getpixel((tx-6, ty)) == (0x79, 0xdc, 0xff)
+    assert old.crop(content).tobytes() != live.crop(content).tobytes()
+    assert (0, 200, 255) not in set(old.crop(content).getdata()), "live caret shown in history"
+    for _ in range(5):
+        shift("pgdn")
+        wait(b"DOOR_TERMINAL_SCROLL_DOWN\r\n")
+    assert live.tobytes() == capture(out/"door-terminal-live.png").tobytes()
+    shift("pgup")
+    wait(b"DOOR_TERMINAL_SCROLL_UP\r\n")
+    send_key(channel, "o")
+    wait(b"o")
+    resumed = capture(out/"door-terminal-live.png")
+    assert resumed.getpixel((tx-6, ty)) == (0x10, 0x1b, 0x2d)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+    print("Door Terminal scrollback: bounded ring, exact live redraw, indicator and preserved input passed in QEMU.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -1090,6 +1139,7 @@ def main():
                                 check_dock_hints(channel, serial, transcript, out, cursor, w, h)
                                 check_history(channel, serial, transcript, out, w, h)
                                 check_window_shortcuts(channel, serial, transcript, out, w, h)
+                                check_terminal_scrollback(channel, serial, transcript, out, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:

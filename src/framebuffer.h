@@ -40,6 +40,7 @@ void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
 void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_console_store(const char *);
 void door_frame_terminal_close(void);
+bool door_frame_terminal_scroll(bool older);
 void door_frame_desktop_focus(const DoorFrame *, unsigned control);
 void door_frame_calc_paint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_calc_display(const DoorFrame *, const DoorWindow *, const char *digits, char op);

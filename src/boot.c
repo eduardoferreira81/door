@@ -583,6 +583,14 @@ static int console_read(void) {
                 desktop_start_select((start_selected + 2) % 3);
             return -1;
         }
+        if (key == DOOR_KEY_SCROLL_UP || key == DOOR_KEY_SCROLL_DOWN) {
+            const bool older = key == DOOR_KEY_SCROLL_UP;
+            if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll(older)) {
+                desktop_refresh();
+                serial_write(older ? "DOOR_TERMINAL_SCROLL_UP\r\n" : "DOOR_TERMINAL_SCROLL_DOWN\r\n");
+            }
+            return -1;
+        }
         if (front_app == APP_TERMINAL) {
             switch (key) {
             case DOOR_KEY_UP: return DOOR_CONSOLE_HISTORY_PREVIOUS;

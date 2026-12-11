@@ -30,6 +30,8 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
         case 0x47: return DOOR_KEY_HOME;
         case 0x4f: return DOOR_KEY_END;
         case 0x53: return DOOR_KEY_DELETE;
+        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : -1;
+        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : -1;
         case 0x5b: case 0x5c: return DOOR_KEY_SUPER;
         }
 #endif
