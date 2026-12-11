@@ -469,7 +469,33 @@ enum { HISTORY_LINES = 8, HISTORY_LINE_BYTES = 64 };
 typedef struct {
     char entries[HISTORY_LINES][HISTORY_LINE_BYTES], draft[HISTORY_LINE_BYTES];
     unsigned next, count, age;
+    size_t draft_cursor;
 } ConsoleHistory;
+
+/* Repaint only the affected suffix, then return the caret to the edit point.
+ * One spare cell clears a deletion; all edits fit the fixed line buffer. */
+static void line_suffix(const char *line, size_t from, size_t end, size_t cursor,
+                        bool erased, void (*write)(const char *)) {
+    char echo[2 * HISTORY_LINE_BYTES + 2], *out = echo;
+    for (size_t i = from; i < end; ++i) *out++ = line[i];
+    if (erased) *out++ = ' ';
+    for (size_t i = cursor; i < end + erased; ++i) *out++ = '\b';
+    *out = 0;
+    if (out != echo) write(echo);
+}
+
+static void line_move(const char *line, size_t *cursor, size_t to,
+                      void (*write)(const char *)) {
+    char echo[HISTORY_LINE_BYTES], *out = echo;
+    if (to < *cursor) {
+        for (size_t i = to; i < *cursor; ++i) *out++ = '\b';
+    } else {
+        for (size_t i = *cursor; i < to; ++i) *out++ = line[i];
+    }
+    *out = 0;
+    *cursor = to;
+    if (out != echo) write(echo);
+}
 
 static void history_push(ConsoleHistory *h, const char *line) {
     if (!*line || (h->count &&
@@ -480,13 +506,14 @@ static void history_push(ConsoleHistory *h, const char *line) {
     if (h->count < HISTORY_LINES) ++h->count;
 }
 
-static void history_recall(ConsoleHistory *h, bool previous, char *line, size_t *used,
+static void history_recall(ConsoleHistory *h, bool previous, char *line, size_t *used, size_t *cursor,
                            void (*write)(const char *)) {
     if (previous) {
         if (h->age == h->count) return;
         if (!h->age) {
             for (size_t i = 0; i < *used; ++i) h->draft[i] = line[i];
             h->draft[*used] = 0;
+            h->draft_cursor = *cursor;
         }
         ++h->age;
     } else {
@@ -494,6 +521,7 @@ static void history_recall(ConsoleHistory *h, bool previous, char *line, size_t 
         --h->age;
     }
     const char *source = h->age ? h->entries[(h->next + HISTORY_LINES - h->age) % HISTORY_LINES] : h->draft;
+    line_move(line, cursor, *used, write);
     char echo[4 * HISTORY_LINE_BYTES], *out = echo;
     for (size_t i = 0; i < *used; ++i) {
         *out++ = '\b';
@@ -508,6 +536,8 @@ static void history_recall(ConsoleHistory *h, bool previous, char *line, size_t 
     }
     *out = 0;
     write(echo);
+    *cursor = *used;
+    if (!h->age) line_move(line, cursor, h->draft_cursor, write);
 }
 #endif
 
@@ -517,6 +547,7 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
     size_t used = 0;
     bool drop_line = false, after_cr = false;
 #ifdef DOOR_VM_DESKTOP
+    size_t cursor = 0;
     ConsoleHistory history;
     history.next = history.count = history.age = 0;
     _Static_assert(sizeof line == HISTORY_LINE_BYTES, "history covers the console line");
@@ -534,6 +565,9 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
         }
         after_cr = ch == '\r';
         if (ch == '\r' || ch == '\n') {
+#ifdef DOOR_VM_DESKTOP
+            line_move(line, &cursor, used, write);
+#endif
             write("\r\n");
             if (drop_line) {
                 write("Linha longa demais.\r\n");
@@ -548,6 +582,7 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
             drop_line = false;
 #ifdef DOOR_VM_DESKTOP
             history.age = 0;
+            cursor = 0;
 #endif
             write("door> ");
             continue;
@@ -557,28 +592,57 @@ _Noreturn void door_console_run(const DoorConsoleInfo *info,
             drop_line = false;
 #ifdef DOOR_VM_DESKTOP
             history.age = 0;
+            cursor = 0;
 #endif
             continue;
         }
         if (drop_line) continue;
 #ifdef DOOR_VM_DESKTOP
         if (ch == DOOR_CONSOLE_HISTORY_PREVIOUS || ch == DOOR_CONSOLE_HISTORY_NEXT) {
-            history_recall(&history, ch == DOOR_CONSOLE_HISTORY_PREVIOUS, line, &used, write);
+            history_recall(&history, ch == DOOR_CONSOLE_HISTORY_PREVIOUS, line, &used, &cursor, write);
             continue;
         }
-#endif
+        if (ch == DOOR_CONSOLE_LEFT || ch == DOOR_CONSOLE_RIGHT ||
+            ch == DOOR_CONSOLE_HOME || ch == DOOR_CONSOLE_END) {
+            size_t to = cursor;
+            if (ch == DOOR_CONSOLE_HOME) to = 0;
+            if (ch == DOOR_CONSOLE_END) to = used;
+            if (ch == DOOR_CONSOLE_LEFT && cursor) --to;
+            if (ch == DOOR_CONSOLE_RIGHT && cursor < used) ++to;
+            line_move(line, &cursor, to, write);
+            continue;
+        }
+        if (ch == 8 || ch == 127 || ch == DOOR_CONSOLE_DELETE) {
+            if (ch != DOOR_CONSOLE_DELETE) {
+                if (!cursor) continue;
+                line_move(line, &cursor, cursor - 1, write);
+            } else if (cursor == used) continue;
+            for (size_t i = cursor; i + 1 < used; ++i) line[i] = line[i + 1];
+            --used;
+            line_suffix(line, cursor, used, cursor, true, write);
+            continue;
+        }
+#else
         if ((ch == 8 || ch == 127) && used) {
             --used;
             write("\b \b");
             continue;
         }
+#endif
         if (ch < 32 || ch > 126) continue;
         if (used == sizeof line - 1) {
             drop_line = true;
             continue;
         }
+#ifdef DOOR_VM_DESKTOP
+        for (size_t i = used; i > cursor; --i) line[i] = line[i - 1];
+        line[cursor++] = (char)ch;
+        ++used;
+        line_suffix(line, cursor - 1, used, cursor, false, write);
+#else
         line[used++] = (char)ch;
         char echo[] = {(char)ch, 0};
         write(echo);
+#endif
     }
 }

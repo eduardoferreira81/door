@@ -604,6 +604,54 @@ def check_history(channel, serial, transcript, out, w, h):
     submit(b"Paginas no alocador de RAM: ")
     print("Door Terminal history: Up/Down, draft restoration and guest-session recall verified in QEMU.")
 
+    # Change an existing command in-place, including a history round trip with
+    # the cursor in the middle of the draft rather than at its end.
+    type_word("mxm")
+    send_key(channel, "home")
+    assert wait(b"\b\b\b").endswith(b"\b\b\b")
+    send_key(channel, "right")
+    wait(b"m")
+    path = out/"door-terminal-caret.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        # Only the active caret should use the exact Nexus ciano inside
+        # the terminal content, and it should start one column after "door> ".
+        x = (w-608)//2+20+7*12
+        tx, ty = (w-608)//2+20, (h-316)//2+58
+        points = [(cx, cy) for cy in range(ty, ty+240)
+                  for cx in range(tx, tx+560)
+                  if frame.getpixel((cx, cy))[:3] == (0, 200, 255)]
+        assert points and min(cx for cx, _ in points) == x and len(points) == 20, points[:24]
+    send_key(channel, "delete")
+    wait(b"m \b\b")
+    send_key(channel, "e")
+    wait(b"em\b")
+    send_key(channel, "end")
+    wait(b"m")
+    send_key(channel, "backspace")
+    wait(b"\b \b")
+    type_word("m")
+    submit(b"Paginas no alocador de RAM: ")
+    type_word("ifno")
+    send_key(channel, "home")
+    wait(b"\b\b\b\b")
+    send_key(channel, "right")
+    wait(b"i")
+    send_key(channel, "up")
+    wait(b"\b \b"*4+b"mem")
+    send_key(channel, "down")
+    wait(b"\b \b"*3+b"ifno\b\b\b")
+    send_key(channel, "delete")
+    wait(b"no \b\b\b")
+    send_key(channel, "n")
+    wait(b"nno\b\b")
+    send_key(channel, "delete")
+    wait(b"o \b\b")
+    send_key(channel, "f")
+    wait(b"fo\b")
+    submit(b"kernel proprio")
+    print("Door Terminal editing: insertion, deletion, Home/End, visible caret and draft position verified in QEMU.")
+
 
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:

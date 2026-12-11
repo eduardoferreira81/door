@@ -602,8 +602,21 @@ static void advance_row(bool paint) {
     }
 }
 
+#ifdef DOOR_VM_DESKTOP
+static void terminal_caret(const DoorFrame *f, uint32_t color) {
+    if (term.col >= term.cols) return;
+    const unsigned s = term.scale;
+    const unsigned x = term.x + 6 * term.col * s;
+    const unsigned y = term.y + (8 * term.row + 7) * s;
+    fill(f, (Rect){x, y, x + 5*s, y + s}, color);
+}
+#endif
+
 static void console_apply(const char *text, bool paint) {
     if (!term.frame) return;
+#ifdef DOOR_VM_DESKTOP
+    if (paint) terminal_caret(term.frame, TERM_BACK);
+#endif
     for (; *text; ++text) {
         const char c = *text;
         if (c == '\r') { term.col = 0; continue; }
@@ -619,6 +632,9 @@ static void console_apply(const char *text, bool paint) {
         if (paint) draw_cell(term.frame, term.col, term.row);
         ++term.col;
     }
+#ifdef DOOR_VM_DESKTOP
+    if (paint) terminal_caret(term.frame, 0x00c8ff);
+#endif
     __asm__ volatile("sfence" ::: "memory");
 }
 
@@ -803,6 +819,7 @@ void door_frame_terminal_repaint(const DoorFrame *f, const DoorWindow *win, bool
     for (unsigned y = 0; y < term.rows; ++y)
         for (unsigned x = 0; x < term.cols; ++x)
             if (term.cells[y][x] != ' ') draw_cell(f, x, y);
+    if (active) terminal_caret(f, 0x00c8ff);
     __asm__ volatile("sfence" ::: "memory");
 }
 

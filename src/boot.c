@@ -496,11 +496,19 @@ static int console_read(void) {
                 desktop_start_select((start_selected + 2) % 3);
             return -1;
         }
-        if (key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) {
-            if (front_app == APP_TERMINAL && key == DOOR_KEY_UP) return DOOR_CONSOLE_HISTORY_PREVIOUS;
-            if (front_app == APP_TERMINAL && key == DOOR_KEY_DOWN) return DOOR_CONSOLE_HISTORY_NEXT;
-            return -1;
+        if (front_app == APP_TERMINAL) {
+            switch (key) {
+            case DOOR_KEY_UP: return DOOR_CONSOLE_HISTORY_PREVIOUS;
+            case DOOR_KEY_DOWN: return DOOR_CONSOLE_HISTORY_NEXT;
+            case DOOR_KEY_LEFT: return DOOR_CONSOLE_LEFT;
+            case DOOR_KEY_RIGHT: return DOOR_CONSOLE_RIGHT;
+            case DOOR_KEY_HOME: return DOOR_CONSOLE_HOME;
+            case DOOR_KEY_END: return DOOR_CONSOLE_END;
+            case DOOR_KEY_DELETE: return DOOR_CONSOLE_DELETE;
+            }
         }
+        if ((key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) ||
+            (key >= DOOR_KEY_HOME && key <= DOOR_KEY_DELETE)) return -1;
         if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
         if (front_app == APP_TERMINAL) {
             if (key == 27) return desktop_close_terminal();
