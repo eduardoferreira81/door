@@ -108,7 +108,24 @@ static void fat_list_entry(void *context, const char *name, bool directory) {
     write("\r\n");
 }
 
-typedef enum { FAT_LIST, FAT_CAT, FAT_STAT } FatCommand;
+typedef enum { FAT_LIST, FAT_CAT, FAT_STAT, FAT_FIND } FatCommand;
+
+static DoorFatStatus fat_find(const DoorFat16 *fs, const char *pattern, PciOutput *out) {
+    DoorFatSearch search;
+    DoorFatStatus status = door_fat_search_open(fs, pattern, &search);
+    if (status != DOOR_FAT_OK) return status;
+    DoorFatDirEntry item;
+    unsigned printed = 0;
+    while ((status = door_fat_search_next(&search, &item)) == DOOR_FAT_OK) {
+        if (printed == 64) {
+            out->write("Busca FAT16: mostrando os primeiros 64 resultados.\r\n");
+            return DOOR_FAT_OK;
+        }
+        fat_list_entry(out, item.name, (item.meta.attributes & DOOR_FAT_ATTR_DIRECTORY) != 0);
+        ++printed;
+    }
+    return printed && status == DOOR_FAT_MISSING ? DOOR_FAT_OK : status;
+}
 static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *),
                         const char *name, FatCommand op) {
     static unsigned char bytes[DOOR_FAT_TEXT_LIMIT];  /* Single serial console. */
@@ -142,7 +159,8 @@ static void fat_command(const DoorConsoleInfo *info, void (*write)(const char *)
             }
         } else {
             PciOutput output = {write};
-            status = door_fat_list(&fs, name, fat_list_entry, &output);
+            status = op == FAT_FIND ? fat_find(&fs, name, &output) :
+                                      door_fat_list(&fs, name, fat_list_entry, &output);
         }
     }
     switch (status) {
@@ -374,7 +392,7 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
+        write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
@@ -426,6 +444,11 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
                line[4] == 'l' && line[5] == 's' && line[6] == ' ') {
         fat_command(info, write, line + 7, FAT_LIST);
+    } else if (equal(line, "diskfind")) {
+        write("Uso: diskfind <padrao>, por exemplo PASTA/*.TXT\r\n");
+    } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&
+               line[4] == 'f' && line[5] == 'i' && line[6] == 'n' && line[7] == 'd' && line[8] == ' ') {
+        fat_command(info, write, line + 9, FAT_FIND);
     } else if (equal(line, "diskcat")) {
         write("Uso: diskcat <arquivo>\r\n");
     } else if (line[0] == 'd' && line[1] == 'i' && line[2] == 's' && line[3] == 'k' &&

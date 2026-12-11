@@ -20,7 +20,10 @@ cópias dele no repositório nem nos artefatos de CI.
 Focos seguintes:
 
 1. A leitura FAT16 já permite pausar e retomar uma enumeração de nomes curtos
-   com metadados, sem ler o conteúdo dos arquivos. Próximo: expor
+   com metadados, sem ler o conteúdo dos arquivos. O console `diskfind`
+   já exercita o mesmo cursor filtrando nomes exatos ou curingas simples
+   em QEMU. Só o último componente aceita `*` e `?`, sem nomes longos
+   nem todas as regras DOS. Próximo: expor
    `FindFirstFileW` e `FindClose` com handles de busca próprios e testar em
    QEMU. A base FAT16 ainda não acrescenta chamadas Win64 ao registro.
 2. Medir lacunas de inicialização em relógio, sincronização e resolução de

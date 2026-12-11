@@ -59,6 +59,17 @@ typedef struct {
 DoorFatStatus door_fat_directory_open(const DoorFat16 *, const char *, DoorFatDirectory *);
 DoorFatStatus door_fat_directory_next(DoorFatDirectory *, DoorFatDirEntry *);
 
+/* Bounded search for canonical short names. Only the final component may
+ * contain wildcards: '*' matches any run (including a dot); '?' matches one
+ * non-dot character. '*.*' matches all names, including extensionless ones.
+ * ASCII case-insensitive, no DOS-specific wildcard extensions or long names. */
+typedef struct {
+    DoorFatDirectory cursor;
+    char pattern[13];
+} DoorFatSearch;
+DoorFatStatus door_fat_search_open(const DoorFat16 *, const char *, DoorFatSearch *);
+DoorFatStatus door_fat_search_next(DoorFatSearch *, DoorFatDirEntry *);
+
 /* Root is NULL or empty. FAT timestamps are raw local values (zero if absent),
  * with creation fractions in 10 ms units. This does not inspect file contents
  * or validate the full data chain. Output is unchanged on error. */

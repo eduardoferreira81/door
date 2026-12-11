@@ -120,6 +120,38 @@ static void check_directory_iterator(const DoorFat16 *fs) {
     put16(subdir + 64 + 26, 5);
 }
 
+static void check_short_search(const DoorFat16 *fs) {
+    DoorFatSearch a, b;
+    DoorFatDirEntry item;
+    assert(door_fat_search_open(fs, "*.tXt", &a) == DOOR_FAT_OK);
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_OK && !strcmp(item.name, "HELLO.TXT"));
+    assert(door_fat_search_open(fs, "FoLdEr/n?st*.t?t", &b) == DOOR_FAT_OK);
+    assert(door_fat_search_next(&b, &item) == DOOR_FAT_OK && !strcmp(item.name, "NESTED.TXT"));
+    assert(item.meta.size == 3);
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_OK && !strcmp(item.name, "EMPTY.TXT"));
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_MISSING);
+    assert(!strcmp(item.name, "EMPTY.TXT"));
+    assert(door_fat_search_next(&b, &item) == DOOR_FAT_MISSING);
+
+    assert(door_fat_search_open(fs, "*.*", &a) == DOOR_FAT_OK);
+    unsigned matched = 0;
+    while (door_fat_search_next(&a, &item) == DOOR_FAT_OK) ++matched;
+    assert(matched == 3 && !strcmp(item.name, "FOLDER") && !item.name[7]);
+
+    assert(door_fat_search_open(fs, "folder", &a) == DOOR_FAT_OK);
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_OK && !strcmp(item.name, "FOLDER"));
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_MISSING);
+    assert(door_fat_search_open(fs, "HELL??TXT", &a) == DOOR_FAT_NAME);
+    assert(door_fat_search_open(fs, "HELLO?TX", &a) == DOOR_FAT_OK);
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_MISSING);
+    assert(door_fat_search_open(fs, "FOLDER/../*", &a) == DOOR_FAT_NAME);
+    assert(door_fat_search_open(fs, "F*/NESTED.TXT", &a) == DOOR_FAT_NAME);
+    assert(door_fat_search_open(fs, "FOLDER/", &a) == DOOR_FAT_NAME);
+    assert(door_fat_search_open(fs, "/FOLDER/*", &a) == DOOR_FAT_NAME);
+    assert(door_fat_search_open(fs, "HELLO.TXT/*", &a) == DOOR_FAT_NOT_DIR);
+    assert(door_fat_search_next(&a, &item) == DOOR_FAT_FORMAT);
+}
+
 int main(void) {
     bpb[0] = 0xeb; bpb[2] = 0x90;
     put16(bpb + 11, 512);
@@ -164,6 +196,7 @@ int main(void) {
     assert(fs.serial == 0x2468ace0u);
     assert(door_fat_list(&fs, NULL, list, &count) == DOOR_FAT_OK && count == 3);
     check_directory_iterator(&fs);
+    check_short_search(&fs);
     DoorFatMeta meta;
     assert(door_fat_stat(&fs, NULL, &meta) == DOOR_FAT_OK);
     assert(meta.attributes == DOOR_FAT_ATTR_DIRECTORY && !meta.size && !meta.modified_date);

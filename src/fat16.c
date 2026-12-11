@@ -261,25 +261,109 @@ DoorFatStatus door_fat_directory_open(const DoorFat16 *fs, const char *path,
     return DOOR_FAT_OK;
 }
 
-DoorFatStatus door_fat_directory_next(DoorFatDirectory *dir, DoorFatDirEntry *out) {
-    if (!out) return DOOR_FAT_FORMAT;
-    char name[13] = {0};
-    const unsigned char *raw;
-    uint64_t id;
-    DoorFatStatus status = directory_next(dir, name, &raw, &id);
-    if (status != DOOR_FAT_OK) return status;
+static DoorFatStatus directory_result(DoorFatDirectory *dir, const char name[13],
+                                      const unsigned char *raw, uint64_t id,
+                                      DoorFatDirEntry *out) {
     FatEntry entry;
-    status = entry_decode(raw, id, &entry);
+    const DoorFatStatus status = entry_decode(raw, id, &entry);
     if (status != DOOR_FAT_OK ||
         (entry.directory ? !valid_cluster(dir->fs, entry.first) :
          (entry.size ? !valid_cluster(dir->fs, entry.first) : entry.first != 0))) {
         dir->status = DOOR_FAT_FORMAT;
         return dir->status;
     }
-    for (unsigned i = 0; i < sizeof out->name; ++i) out->name[i] = name[i];
+    unsigned pos = 0;
+    while (name[pos]) { out->name[pos] = name[pos]; ++pos; }
+    for (; pos < sizeof out->name; ++pos) out->name[pos] = 0;
     out->meta = entry_metadata(entry);
     out->file_id = id;
     return DOOR_FAT_OK;
+}
+
+DoorFatStatus door_fat_directory_next(DoorFatDirectory *dir, DoorFatDirEntry *out) {
+    if (!out) return DOOR_FAT_FORMAT;
+    char name[13] = {0};
+    const unsigned char *raw;
+    uint64_t id;
+    const DoorFatStatus status = directory_next(dir, name, &raw, &id);
+    return status == DOOR_FAT_OK ? directory_result(dir, name, raw, id, out) : status;
+}
+
+static bool short_pattern(const char *src, char out[13]) {
+    unsigned len = 0, part = 0;
+    bool dot = false;
+    while (*src) {
+        const char c = upper(*src++);
+        if (len == 12) return false;
+        if (c == '.') {
+            if (!part || dot) return false;
+            dot = true;
+            part = 0;
+        } else {
+            if (c != '*' && c != '?' && !name_char(c)) return false;
+            if (++part > (dot ? 3u : 8u)) return false;
+        }
+        out[len++] = c;
+    }
+    if (!part) return false;
+    out[len] = 0;
+    if (len == 3 && out[0] == '*' && out[1] == '.' && out[2] == '*') out[1] = 0;
+    return true;
+}
+
+static bool matches_pattern(const char *name, const char *pattern) {
+    /* Remember only the last star. Both strings fit in 12 ASCII characters. */
+    const char *after_star = NULL, *star_end = NULL;
+    while (*name) {
+        if (*pattern == '*') {
+            after_star = ++pattern;
+            star_end = name;
+        } else if (*pattern == *name || (*pattern == '?' && *name != '.')) {
+            ++pattern;
+            ++name;
+        } else if (after_star) {
+            name = ++star_end;
+            pattern = after_star;
+        } else return false;
+    }
+    while (*pattern == '*') ++pattern;
+    return !*pattern;
+}
+
+DoorFatStatus door_fat_search_open(const DoorFat16 *fs, const char *path, DoorFatSearch *s) {
+    if (!s) return DOOR_FAT_FORMAT;
+    s->cursor.fs = NULL;
+    if (!path || !*path) return DOOR_FAT_NAME;
+    char parent[39]; /* Three 8.3 components plus two separators and NUL. */
+    size_t n = 0, leaf = 0;
+    unsigned slash = 0;
+    for (; path[n]; ++n) {
+        if (n == 51) return DOOR_FAT_NAME;
+        if (path[n] == '/') {
+            if (n == leaf || ++slash > 3) return DOOR_FAT_NAME;
+            leaf = n + 1;
+        }
+    }
+    if (!short_pattern(path + leaf, s->pattern)) return DOOR_FAT_NAME;
+    if (leaf) {
+        if (leaf > sizeof parent) return DOOR_FAT_NAME;
+        for (size_t i = 0; i + 1 < leaf; ++i) parent[i] = path[i];
+        parent[leaf - 1] = 0;
+    }
+    return door_fat_directory_open(fs, leaf ? parent : NULL, &s->cursor);
+}
+
+DoorFatStatus door_fat_search_next(DoorFatSearch *s, DoorFatDirEntry *out) {
+    if (!s || !out) return DOOR_FAT_FORMAT;
+    char name[13] = {0};
+    const unsigned char *raw;
+    uint64_t id;
+    DoorFatStatus status;
+    while ((status = directory_next(&s->cursor, name, &raw, &id)) == DOOR_FAT_OK) {
+        if (matches_pattern(name, s->pattern))
+            return directory_result(&s->cursor, name, raw, id, out);
+    }
+    return status;
 }
 
 DoorFatStatus door_fat_stat(const DoorFat16 *fs, const char *path, DoorFatMeta *out) {

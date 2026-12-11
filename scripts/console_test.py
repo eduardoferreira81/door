@@ -190,6 +190,17 @@ def exercise(client, transcript, fat, user_file):
         assert b"NESTED.TXT\r\n" in command(b"diskls pasta/interna\r")
         assert b"FIM DO ARQUIVO\r\n" in command(b"diskcat pasta/interna/nested.txt\r")
         assert b"Caminho FAT16 nao e uma pasta." in command(b"diskls LEIA.TXT\r")
+        matching = command(b"diskfind *.txt\r")
+        assert b"LEIA.TXT\r\n" in matching and b"GRANDE.TXT\r\n" in matching
+        assert b"PASTA/\r\n" not in matching
+        assert b"PASTA/\r\n" in command(b"diskfind *.*\r")
+        exact = command(b"diskfind pAsTa\r")
+        assert b"PASTA/\r\n" in exact and b"LEIA.TXT\r\n" not in exact, exact
+        nested = command(b"diskfind pasta/interna/n?st*.t?t\r")
+        assert b"NESTED.TXT\r\n" in nested, nested
+        assert b"Arquivo FAT16 nao encontrado." in command(b"diskfind *.ZZZ\r")
+        assert b"Use um caminho curto" in command(b"diskfind pasta/../*.txt\r")
+        print("Door FAT16 search: exact short paths, wildcard matches and traversal rejection passed in QEMU.")
         content = command(b"diskcat leia.txt\r")
         assert content.count(b"DOOR FAT16 read-only probe\r\n") == 40
         assert b"FIM DO ARQUIVO\r\n" in content
