@@ -54,6 +54,10 @@ LABELS = (
     ("display_size", "Resolução", 14, "Regular"),
     ("unit_mib", "MiB", 16, "Regular"),
     ("unit_gib", "GiB", 16, "Regular"),
+    ("dock_show", "Mostrar área de trabalho · F5", 13, "SemiBold"),
+    ("dock_restore", "Restaurar janelas · F5", 13, "SemiBold"),
+    ("dock_arrange", "Lado a lado · F8", 13, "SemiBold"),
+    ("dock_arrange_disabled", "Abra as duas janelas para alinhar", 13, "Regular"),
 )
 
 

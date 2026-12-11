@@ -556,6 +556,45 @@ def check_arrange(channel, serial, transcript, out, mouse, w, h):
         assert frame.getpixel((tx+304, top)) == (0x31, 0x40, 0x64)
         assert frame.getpixel((cx+190, top)) == (0x4d, 0x86, 0xff)
     print("Door window arrangement: shortcut and dock, focus, hidden windows and preserved app state verified.")
+    return button
+
+
+def check_dock_hints(channel, serial, transcript, out, mouse, w, h):
+    x, y = (w-768)//2, (h-472)//2
+    neutral, arrange, reveal = (x+689, y+412), (x+707, y+449), (x+731, y+449)
+    crop = (x+350, y+479, x+768, y+507)
+
+    def capture(name):
+        path = out/name
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as frame:
+            return frame.convert("RGB").crop(crop).tobytes()
+
+    move_at(channel, mouse, neutral)
+    plain = capture("door-dock-no-hint.png")
+    move_at(channel, neutral, arrange)
+    paired = capture("door-dock-arrange-hint.png")
+    assert plain != paired
+    assert b"\x36\x51\x7a" in paired
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    assert capture("door-dock-modal-no-hint.png") == plain
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_CLOSED\r\n", 5)
+    assert capture("door-dock-repainted-hint.png") == paired
+    move_at(channel, arrange, reveal)
+    showing = capture("door-dock-show-hint.png")
+    assert showing != plain and showing != paired
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    restoring = capture("door-dock-restore-hint.png")
+    assert restoring != plain and restoring != showing
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    move_at(channel, reveal, neutral)
+    assert capture("door-dock-hint-cleared.png") == plain
+    print("Door dock hints: hover, current action, menu suppression and pixel-exact removal verified in QEMU.")
+
 
 
 def check_history(channel, serial, transcript, out, w, h):
@@ -935,7 +974,8 @@ def main():
                                 cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_reveal(channel, serial, transcript, out, cursor, w, h)
-                                check_arrange(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_arrange(channel, serial, transcript, out, cursor, w, h)
+                                check_dock_hints(channel, serial, transcript, out, cursor, w, h)
                                 check_history(channel, serial, transcript, out, w, h)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)

@@ -163,6 +163,15 @@ static bool desktop_can_arrange(void) {
            boot_frame.width >= terminal_window.w + calc_window.w + ARRANGE_GAP + 2 * ARRANGE_MARGIN;
 }
 
+static enum DoorApp desktop_hit_app(unsigned x, unsigned y);
+
+static int desktop_dock_hint(void) {
+    if (!pointer_ready || start_open || dragging || keyboard_move ||
+        desktop_hit_app(pointer_x, pointer_y) != APP_NONE) return -1;
+    const int task = door_frame_desktop_task_hit(&boot_frame, pointer_x, pointer_y);
+    return task == 5 || task == 6 ? task : -1;
+}
+
 static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
@@ -170,6 +179,9 @@ static void desktop_paint(const DoorFrame *draw) {
     if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
     if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
     if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
+    const int hint = desktop_dock_hint();
+    if (hint >= 0) door_frame_desktop_hint(draw, (unsigned)hint,
+                                           hint == 5 ? reveal_mask != 0 : desktop_can_arrange());
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
     if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(draw, APP_CALC, false);
     desktop_paint_app(draw, front_app, !start_open);
@@ -184,6 +196,12 @@ static void desktop_refresh_frame(const DoorFrame *draw) {
 }
 
 static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
+
+static void desktop_refresh_dock_hint(void) {
+    DoorFrame dirty;
+    door_frame_desktop_hint_damage(&boot_frame, &dirty);
+    desktop_refresh_frame(&dirty);
+}
 
 static void desktop_arrange(void) {
     if (!desktop_can_arrange() || dragging) {
@@ -217,6 +235,7 @@ static void desktop_end_keyboard_move(bool cancel) {
     keyboard_move = false;
     desktop_position(win, cancel ? move_origin_x : (int)win->x,
                      cancel ? move_origin_y : (int)win->y, true);
+    if (desktop_dock_hint() >= 0) desktop_refresh_dock_hint();
     serial_write(cancel ? "DOOR_KEY_MOVE_CANCELLED\r\n" : "DOOR_KEY_MOVE_CONFIRMED\r\n");
 }
 
@@ -430,6 +449,7 @@ static int console_read(void) {
         const unsigned x = pointer_clamp((int)pointer_x + mouse.dx, boot_frame.width);
         const unsigned y = pointer_clamp((int)pointer_y + mouse.dy, boot_frame.height);
         const bool new_position = x != pointer_x || y != pointer_y;
+        const int previous_hint = desktop_dock_hint();
         pointer_x = x;
         pointer_y = y;
         const bool click = mouse.left && !pointer_left;
@@ -441,10 +461,13 @@ static int console_read(void) {
             } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
             if (!mouse.left) {
                 dragging = false;
+                if (desktop_dock_hint() >= 0) desktop_refresh_dock_hint();
                 if (drag_moved) serial_write("DOOR_WINDOW_MOVED\r\n");
             }
         } else {
-            if (new_position) {
+            if (new_position && previous_hint != desktop_dock_hint()) {
+                desktop_refresh_dock_hint();
+            } else if (new_position) {
                 const int item = start_open ? door_frame_start_hit(&boot_frame, x, y) : -1;
                 if (item > 0 && (unsigned)(item - 1) != start_selected)
                     desktop_start_select((unsigned)(item - 1));
@@ -469,8 +492,10 @@ static int console_read(void) {
                 DoorWindow *win = desktop_window(front_app);
                 move_origin_x = (int)win->x;
                 move_origin_y = (int)win->y;
+                const bool had_hint = desktop_dock_hint() >= 0;
                 keyboard_move = true;
                 desktop_position(win, move_origin_x, move_origin_y, true);
+                if (had_hint) desktop_refresh_dock_hint();
                 serial_write("DOOR_KEY_MOVE_STARTED\r\n");
             }
             return -1;

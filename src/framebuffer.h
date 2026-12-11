@@ -30,6 +30,8 @@ bool door_frame_window_minimize_hit(const DoorWindow *, unsigned x, unsigned y);
 void door_frame_desktop_reveal(const DoorFrame *, bool restoring);
 void door_frame_desktop_arrange(const DoorFrame *, bool enabled);
 int door_frame_desktop_task_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_desktop_hint(const DoorFrame *, unsigned action, bool enabled);
+void door_frame_desktop_hint_damage(const DoorFrame *, DoorFrame *);
 void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
 bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_desktop(const DoorFrame *, unsigned page, uint64_t conventional_pages);

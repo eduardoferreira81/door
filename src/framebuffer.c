@@ -503,6 +503,29 @@ void door_frame_desktop_arrange(const DoorFrame *f, bool enabled) {
     fill(f,(Rect){x+17,y+10,x+21,y+21},background);
 }
 
+enum { DOCK_HINT_TOP = 479, DOCK_HINT_HEIGHT = 28 };
+
+void door_frame_desktop_hint(const DoorFrame *f, unsigned action, bool enabled) {
+    const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
+    const DeskLabel *label = action == 5 ? (enabled ? &label_dock_restore : &label_dock_show)
+                                       : (enabled ? &label_dock_arrange : &label_dock_arrange_disabled);
+    const unsigned width = label->width + 24, right = action == 5 ? 754 : 721;
+    const unsigned x = left + right - width, y = top + DOCK_HINT_TOP;
+    round_box(f, x, y, width, DOCK_HINT_HEIGHT, 10, 0x36517a);
+    round_box(f, x+1, y+1, width-2, DOCK_HINT_HEIGHT-2, 9, 0x111e37);
+    desk_text(f, x+12, y+(DOCK_HINT_HEIGHT-label->height)/2, label, 0xf3efff);
+}
+
+void door_frame_desktop_hint_damage(const DoorFrame *f, DoorFrame *draw) {
+    const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
+    *draw = *f;
+    draw->clipped = true;
+    draw->clip_x0 = left + 350;
+    draw->clip_x1 = left + 768;
+    draw->clip_y0 = top + DOCK_HINT_TOP;
+    draw->clip_y1 = top + DOCK_HINT_TOP + DOCK_HINT_HEIGHT;
+}
+
 int door_frame_desktop_task_hit(const DoorFrame *f, unsigned x, unsigned y) {
     const unsigned left=(f->width-768)/2, top=(f->height-472)/2;
     if (y<top+426 || y>=top+472 || x<left) return -1;
