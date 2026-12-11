@@ -120,6 +120,23 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
                         assert frame.getpixel((left+511+col*6+pixel, top+161+row)) == expected
+        send_key(channel, "pgdn")
+        await_serial(serial, transcript, b"DOOR_FILES_PAGE_DOWN\r\n", 5)
+        paged = out / "door-files-page-down.png"
+        execute(channel, "screendump", {"filename": str(paged), "format": "png"})
+        with Image.open(paged) as frame:
+            frame = frame.convert("RGB")
+            # Move by seven entries: entry 7 is selected at the bottom;
+            # entry 1 (the first file) has replaced the folder at the top.
+            assert frame.getpixel((left+28, top+120+6*30+10)) == (0, 0xc8, 0xff)
+            assert frame.getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "pgup")
+        await_serial(serial, transcript, b"DOOR_FILES_PAGE_UP\r\n", 5)
+        returned = out / "door-files-page-up.png"
+        execute(channel, "screendump", {"filename": str(returned), "format": "png"})
+        area = (left+20, top+110, left+670, top+328)
+        with Image.open(root) as initial, Image.open(returned) as frame:
+            assert frame.convert("RGB").crop(area).tobytes() == initial.convert("RGB").crop(area).tobytes()
         send_key(channel, "end")
         await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
         scrolled = out / "door-files-scrolled.png"
@@ -139,7 +156,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
-        print("Door Files: read-only FAT16 root, file sizes, Home/End scrolling, folder navigation and Backspace verified.")
+        print("Door Files: read-only FAT16 root, file sizes, Home/End and Page Up/Down, folder navigation and Backspace verified.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
     send_key(channel, "esc")

@@ -32,8 +32,8 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
         case 0x47: return DOOR_KEY_HOME;
         case 0x4f: return DOOR_KEY_END;
         case 0x53: return DOOR_KEY_DELETE;
-        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : -1;
-        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : -1;
+        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : DOOR_KEY_PAGE_UP;
+        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : DOOR_KEY_PAGE_DOWN;
         case 0x5b: case 0x5c: return DOOR_KEY_SUPER;
         }
 #endif
@@ -74,12 +74,12 @@ int door_keyboard_decode(DoorKeyboard *kb, uint8_t code) {
         switch (code) {
         case 0x47: return DOOR_KEY_HOME;
         case 0x48: return DOOR_KEY_UP;
-        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : -1;
+        case 0x49: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_UP : DOOR_KEY_PAGE_UP;
         case 0x4b: return DOOR_KEY_LEFT;
         case 0x4d: return DOOR_KEY_RIGHT;
         case 0x4f: return DOOR_KEY_END;
         case 0x50: return DOOR_KEY_DOWN;
-        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : -1;
+        case 0x51: return kb->left_shift || kb->right_shift ? DOOR_KEY_SCROLL_DOWN : DOOR_KEY_PAGE_DOWN;
         case 0x53: return DOOR_KEY_DELETE;
         default: return -1; /* Keypad center, Insert. */
         }

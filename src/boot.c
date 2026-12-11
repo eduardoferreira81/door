@@ -654,6 +654,14 @@ static int console_read(void) {
                 const bool last = key == DOOR_KEY_END;
                 files_select(last ? files_view.count-1 : 0);
                 serial_write(last ? "DOOR_FILES_LAST\r\n" : "DOOR_FILES_FIRST\r\n");
+            } else if (files_view.count && (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN)) {
+                const bool down = key == DOOR_KEY_PAGE_DOWN;
+                const unsigned current = files_view.selected, last = files_view.count - 1;
+                const unsigned next = down
+                    ? (last - current < DOOR_FILES_ROWS ? last : current + DOOR_FILES_ROWS)
+                    : (current < DOOR_FILES_ROWS ? 0 : current - DOOR_FILES_ROWS);
+                if (next != current) files_select(next);
+                serial_write(down ? "DOOR_FILES_PAGE_DOWN\r\n" : "DOOR_FILES_PAGE_UP\r\n");
             } else if (key == DOOR_KEY_UP && files_view.selected > 0)
                 files_select(files_view.selected-1);
             else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
@@ -705,6 +713,7 @@ static int console_read(void) {
                 desktop_start_select((start_selected + DOOR_START_ITEMS - 1) % DOOR_START_ITEMS);
             return -1;
         }
+        if (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN) return -1;
         if (key == DOOR_KEY_SCROLL_UP || key == DOOR_KEY_SCROLL_DOWN) {
             const bool older = key == DOOR_KEY_SCROLL_UP;
             if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll(older)) {

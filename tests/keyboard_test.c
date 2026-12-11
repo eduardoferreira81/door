@@ -63,6 +63,20 @@ int main(void) {
         assert(door_keyboard_decode(&kb, 0xe0) == -1);
         assert(door_keyboard_decode(&kb, arrows[i] | 0x80) == -1);
     }
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint8_t code = i ? 0x51 : 0x49;
+        const int page = i ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP;
+        const int scroll = i ? DOOR_KEY_SCROLL_DOWN : DOOR_KEY_SCROLL_UP;
+        assert(door_keyboard_decode(&kb, code) == page); /* Num Lock off. */
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code) == page);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code | 0x80) == -1);
+        assert(door_keyboard_decode(&kb, 0x2a) == -1);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code) == scroll);
+        assert(door_keyboard_decode(&kb, 0xaa) == -1);
+    }
     assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock);
     assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock); /* repeated make */
     for (unsigned i = 0; i < 13; ++i) {
