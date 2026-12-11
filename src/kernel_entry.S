@@ -378,6 +378,12 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FILE_IDENTITY, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_FIRST, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_NEXT, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_CLOSE, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -1716,6 +1722,26 @@ door_win_file_close:
     movl $DOOR_SYSCALL_PE_FILE_CLOSE, %r9d
     jmp .Lwin_attr_query
 
+    .globl door_win_find_close
+door_win_find_close:
+    movl $DOOR_SYSCALL_PE_FIND_CLOSE, %r9d
+    jmp .Lwin_attr_query
+    .globl door_win_find_first
+door_win_find_first:
+    movl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    movq %rdx, %r8
+    testq %r8, %r8
+    jz .Lwin_attr_param
+    jmp .Lwin_attr_begin
+    .globl door_win_find_next
+door_win_find_next:
+    movl $DOOR_SYSCALL_PE_FIND_NEXT, %r9d
+    movq %rdx, %r8
+    testq %r8, %r8
+    jz .Lwin_attr_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    jmp .Lwin_attr_query
+
 .Lwin_attr_begin:
     testq %rcx, %rcx
     jz .Lwin_attr_param
@@ -1736,6 +1762,10 @@ door_win_file_close:
     int $DOOR_USER_SYSCALL_VECTOR
     testl %eax, %eax
     js .Lwin_attr_error
+    cmpl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    je .Lwin_find_output
+    cmpl $DOOR_SYSCALL_PE_FIND_NEXT, %r9d
+    je .Lwin_find_output
     cmpl $DOOR_SYSCALL_PE_FILE_META, %r9d
     jne .Lwin_attr_result
     /* Stage all 36 bytes before the first store, including overlapping outputs. */
@@ -1748,6 +1778,29 @@ door_win_file_close:
     movl $1, %eax
 .Lwin_attr_result:
     ret
+.Lwin_find_output:
+    /* Stage the prefix before touching the destination (which may overlap).
+       Finish the UTF-16 path and the alternate short name with zeros. */
+    movdqu 0(%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movdqu 32(%r10), %xmm2
+    movdqu 48(%r10), %xmm3
+    movdqu 64(%r10), %xmm4
+    movl %eax, %r11d
+    pushq %rdi
+    leaq DOOR_WIN_FIND_STAGE_BYTES(%r8), %rdi
+    xorl %eax, %eax
+    movl $((DOOR_WIN_FIND_DATA_BYTES - DOOR_WIN_FIND_STAGE_BYTES) / 8), %ecx
+    cld
+    rep stosq
+    popq %rdi
+    movdqu %xmm0, 0(%r8)
+    movdqu %xmm1, 16(%r8)
+    movdqu %xmm2, 32(%r8)
+    movdqu %xmm3, 48(%r8)
+    movdqu %xmm4, 64(%r8)
+    movl %r11d, %eax
+    ret
 .Lwin_attr_error:
     andl $0x7fffffff, %eax
     movabsq $DOOR_USER_PE_LASTERR, %r11
@@ -1758,6 +1811,8 @@ door_win_file_close:
 .Lwin_attr_failure:
     xorl %eax, %eax
     cmpl $DOOR_SYSCALL_PE_FILE_OPEN, %r9d
+    je .Lwin_open_invalid
+    cmpl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
     je .Lwin_open_invalid
     cmpl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
     jne .Lwin_attr_result

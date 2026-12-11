@@ -22,10 +22,14 @@ Focos seguintes:
 1. A leitura FAT16 já permite pausar e retomar uma enumeração de nomes curtos
    com metadados, sem ler o conteúdo dos arquivos. O console `diskfind`
    já exercita o mesmo cursor filtrando nomes exatos ou curingas simples
-   em QEMU. Só o último componente aceita `*` e `?`, sem nomes longos
-   nem todas as regras DOS. Próximo: expor
-   `FindFirstFileW` e `FindClose` com handles de busca próprios e testar em
-   QEMU. A base FAT16 ainda não acrescenta chamadas Win64 ao registro.
+   em QEMU. `FindFirstFileW`, `FindNextFileW` e `FindClose` usam o mesmo
+   cursor na unidade virtual D:, com metadados básicos em `WIN32_FIND_DATAW`.
+   Só o último componente aceita `*` e `?`, sem nomes longos nem todas as
+   regras DOS. Há uma busca ativa por tarefa, até 128 chamadas de busca por
+   execução e até 160 leituras de setor por busca. O identificador de busca
+   não pode ser fechado via `CloseHandle`. O número de importações acima
+   refere-se à medição na revisão indicada, não à contagem desta revisão.
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew).
 2. Medir lacunas de inicialização em relógio, sincronização e resolução de
    módulos, sem declarar suporte para operações que o Door não oferece.
 3. Estender o modelo do carregador separadamente e manter a recusa de

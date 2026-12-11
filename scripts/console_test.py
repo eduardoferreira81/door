@@ -172,6 +172,10 @@ def exercise(client, transcript, fat, user_file):
             assert b"Codigo de saida: 144\r\n" in drives, drives
         print("Door Win64 virtual drives: only D: is exposed, with exact UTF-16 sizing and root-only drive type.")
         for _ in range(2):
+            found = command(b"runpe APPS/FIND.EXE\r")
+            assert b"Codigo de saida: 152\r\n" in found, found
+        print("Door Win64 file search: FAT16 wildcards, metadata, EOF, handle types and cleanup verified.")
+        for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
             assert "OLÁ € 😀\r\n".encode() in big, big
@@ -540,6 +544,7 @@ def main():
                             "/export:GetFullPathNameW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",
+                            "/export:FindFirstFileW", "/export:FindNextFileW", "/export:FindClose",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -631,6 +636,15 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
                             f"/out:{drives_exe}", drives_obj, stdlib], check=True)
             subprocess.run(["mcopy", "-i", disk, drives_exe, "::APPS/DRIVES.EXE"], check=True)
+            find_obj, find_exe = work / "find.obj", work / "find.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_find_fixture.c",
+                            "-o", find_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_find",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{find_exe}", find_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, find_exe, "::APPS/FIND.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
