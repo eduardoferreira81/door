@@ -19,8 +19,10 @@ cópias dele no repositório nem nos artefatos de CI.
 
 Focos seguintes:
 
-1. Implementar enumeração de arquivos da unidade virtual FAT16, começando
-   por `FindFirstFileW` e `FindClose`, com testes sintéticos em QEMU.
+1. A leitura FAT16 já permite pausar e retomar uma enumeração de nomes curtos
+   com metadados, sem ler o conteúdo dos arquivos. Próximo: expor
+   `FindFirstFileW` e `FindClose` com handles de busca próprios e testar em
+   QEMU. A base FAT16 ainda não acrescenta chamadas Win64 ao registro.
 2. Medir lacunas de inicialização em relógio, sincronização e resolução de
    módulos, sem declarar suporte para operações que o Door não oferece.
 3. Estender o modelo do carregador separadamente e manter a recusa de

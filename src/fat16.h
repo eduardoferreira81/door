@@ -38,6 +38,27 @@ typedef struct {
     uint16_t created_date, created_time, accessed_date, modified_date, modified_time;
     uint8_t attributes, created_fraction;
 } DoorFatMeta;
+/* Caller-owned reader for the immutable mounted volume; one 512-byte cache.
+ * Open a directory path (NULL or empty denotes root). On next, MISSING means
+ * end. End and read/format/budget errors stay latched until reopened.
+ * Output is untouched unless next succeeds. Names are canonical ASCII 8.3. */
+#define DOOR_FAT_DIR_SECTORS 64u
+typedef struct {
+    const DoorFat16 *fs;
+    DoorFatStatus status;
+    unsigned sector_index, sectors, slot, visited;
+    uint32_t lba;
+    uint16_t chain[DOOR_FAT_DIR_SECTORS], cluster;
+    unsigned char sector[DOOR_FAT_SECTOR];
+} DoorFatDirectory;
+typedef struct {
+    char name[13];
+    DoorFatMeta meta;
+    uint64_t file_id;
+} DoorFatDirEntry;
+DoorFatStatus door_fat_directory_open(const DoorFat16 *, const char *, DoorFatDirectory *);
+DoorFatStatus door_fat_directory_next(DoorFatDirectory *, DoorFatDirEntry *);
+
 /* Root is NULL or empty. FAT timestamps are raw local values (zero if absent),
  * with creation fractions in 10 ms units. This does not inspect file contents
  * or validate the full data chain. Output is unchanged on error. */

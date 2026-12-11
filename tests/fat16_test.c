@@ -4,7 +4,10 @@
 
 enum { ROOT = 17, DATA = 18, SECTORS = 4112 };
 static unsigned char bpb[512], fat[512], root[512], first[512], last[512], subdir[512], output[4096];
+static unsigned char sub_tail[512];
 static uint32_t unreadable = UINT32_MAX;
+static unsigned root_reads;
+static bool long_directory;
 
 static void put16(unsigned char *p, uint16_t x) {
     p[0] = (unsigned char)x;
@@ -18,12 +21,14 @@ static bool read_sector(void *ctx, uint32_t lba, unsigned char *out) {
     switch (lba) {
     case 0: in = bpb; break;
     case 1: in = fat; break;
-    case ROOT: in = root; break;
+    case ROOT: ++root_reads; in = root; break;
     case DATA: in = first; break;
     case DATA + 3: in = last; break;
     case DATA + 4: in = subdir; break;
+    case DATA + 5: in = sub_tail; break;
     }
-    if (in) memcpy(out, in, 512);
+    if (long_directory && lba >= DATA + 4 && lba <= DATA + 68) memset(out, 0xe5, 512);
+    else if (in) memcpy(out, in, 512);
     else memset(out, 0, 512);
     return true;
 }
@@ -40,6 +45,79 @@ static void list_subdir(void *ctx, const char *name, bool directory) {
     unsigned *count = ctx;
     assert(!directory && !strcmp(name, "NESTED.TXT"));
     ++*count;
+}
+
+static void check_directory_iterator(const DoorFat16 *fs) {
+    DoorFatDirectory one, two;
+    DoorFatDirEntry entry = {0};
+    const unsigned before = root_reads;
+    assert(door_fat_directory_open(fs, NULL, &one) == DOOR_FAT_OK);
+    assert(root_reads == before); /* Root opens lazily. */
+    unreadable = DATA; /* Returning metadata never reads file data. */
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "HELLO.TXT") && entry.meta.size == 515);
+    assert(entry.meta.created_fraction == 71 && entry.meta.modified_date == 0x5b8c);
+    assert(entry.file_id == (uint64_t)ROOT * 16);
+
+    assert(door_fat_directory_open(fs, "", &two) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&two, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "HELLO.TXT"));
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "EMPTY.TXT") && entry.meta.size == 0);
+    assert(entry.file_id == (uint64_t)ROOT * 16 + 3);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "FOLDER") && entry.meta.attributes == DOOR_FAT_ATTR_DIRECTORY);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_MISSING);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_MISSING);
+    assert(!strcmp(entry.name, "FOLDER"));
+    assert(root_reads == before + 2); /* One disk read per cursor, not per entry. */
+    unreadable = UINT32_MAX;
+
+    assert(door_fat_directory_open(fs, "HELLO.TXT", &one) == DOOR_FAT_NOT_DIR);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_FORMAT);
+    assert(door_fat_directory_open(fs, "FOLDER/..", &one) == DOOR_FAT_NAME);
+
+    /* Full first sector, another cluster and an explicit end marker. */
+    memset(subdir + 96, 0xe5, sizeof subdir - 96);
+    memcpy(sub_tail, "NEXT    BIN", 11);
+    put16(fat + 12, 7);
+    put16(fat + 14, 0xffff);
+    assert(door_fat_directory_open(fs, "folder", &one) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "NESTED.TXT") && entry.meta.size == 3);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(!strcmp(entry.name, "NEXT.BIN") && entry.file_id == (uint64_t)(DATA + 5) * 16);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_MISSING);
+
+    assert(door_fat_directory_open(fs, "FOLDER", &one) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    unreadable = DATA + 5;
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_IO);
+    unreadable = UINT32_MAX;
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_IO);
+    assert(!strcmp(entry.name, "NESTED.TXT"));
+
+    put16(fat + 12, 6);
+    assert(door_fat_directory_open(fs, "FOLDER", &one) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_FORMAT);
+    assert(!strcmp(entry.name, "NESTED.TXT"));
+
+    long_directory = true;
+    for (unsigned i = 6; i < 70; ++i) put16(fat + i * 2, (uint16_t)(i + 1));
+    put16(fat + 70 * 2, 0xffff);
+    assert(door_fat_directory_open(fs, "FOLDER", &one) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_TOO_BIG);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_TOO_BIG);
+    assert(!strcmp(entry.name, "NESTED.TXT"));
+    long_directory = false;
+
+    put16(fat + 12, 0xffff);
+    memset(subdir + 96, 0, sizeof subdir - 96);
+    put16(subdir + 64 + 26, 1); /* Directory entry refers to an invalid file cluster. */
+    assert(door_fat_directory_open(fs, "FOLDER", &one) == DOOR_FAT_OK);
+    assert(door_fat_directory_next(&one, &entry) == DOOR_FAT_FORMAT);
+    put16(subdir + 64 + 26, 5);
 }
 
 int main(void) {
@@ -85,6 +163,7 @@ int main(void) {
     assert(door_fat_mount(&fs, read_sector, NULL) == DOOR_FAT_OK);
     assert(fs.serial == 0x2468ace0u);
     assert(door_fat_list(&fs, NULL, list, &count) == DOOR_FAT_OK && count == 3);
+    check_directory_iterator(&fs);
     DoorFatMeta meta;
     assert(door_fat_stat(&fs, NULL, &meta) == DOOR_FAT_OK);
     assert(meta.attributes == DOOR_FAT_ATTR_DIRECTORY && !meta.size && !meta.modified_date);
