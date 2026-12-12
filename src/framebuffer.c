@@ -974,10 +974,10 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
 }
 
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
-    const unsigned x = (f->width-696)/2, y = (f->height-376)/2;
-    window_shadow(f, x, y, 696, 376);
-    round_box(f, x, y, 696, 376, 20, 0x4d86ff);
-    round_box(f, x+2, y+2, 692, 372, 18, 0x142545);
+    const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
+    window_shadow(f, x, y, DOOR_FILES_WIDTH, DOOR_FILES_HEIGHT);
+    round_box(f, x, y, DOOR_FILES_WIDTH, DOOR_FILES_HEIGHT, 20, 0x4d86ff);
+    round_box(f, x+2, y+2, DOOR_FILES_WIDTH-4, DOOR_FILES_HEIGHT-4, 18, 0x142545);
     file_text(f, x+24, y+24, "ARQUIVOS", 2, 0xf3efff);
     file_text(f, x+162, y+28, "SO LEITURA", 1, 0x79dcff);
     round_box(f, x+616, y+17, 56, 27, 8, 0x234879);
@@ -1023,7 +1023,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             file_text(f, x+582, top+11, "BYTES", 1, 0xa9badb);
         }
     }
-    file_text(f, x+25, y+352, "SETAS: SELECIONAR  ENTER: ABRIR  ESC: FECHAR", 1, 0xa9badb);
+    file_text(f, x+25, y+340, "SETAS: SELECIONAR  ENTER: ABRIR  ESC: FECHAR", 1, 0xa9badb);
     if (v->count) {
         /* At most two digits apiece: DOOR_FILES_CAP is 48. */
         const unsigned first = v->offset + 1;
@@ -1036,9 +1036,18 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             v->limited ? '+' : ' ', 0,
         };
         file_text(f, x+610, y+104, range, 1, 0x79dcff);
-        file_text(f, x+350, y+352, "A-Z: IR AO NOME  HOME/END: EXTREMOS", 1, 0xa9badb);
+        file_text(f, x+25, y+355, "A-Z: IR AO NOME  HOME/END: EXTREMOS", 1, 0xa9badb);
+        const bool prev = v->selected != 0;
+        const bool next = v->selected + 1 < v->count;
+        const unsigned py = y + DOOR_FILES_PAGE_Y;
+        round_box(f, x+DOOR_FILES_PREV_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
+                  prev ? 0x234879 : 0x1b3154);
+        round_box(f, x+DOOR_FILES_NEXT_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
+                  next ? 0x234879 : 0x1b3154);
+        file_text(f, x+DOOR_FILES_PREV_X+26, py+9, "ANTERIOR", 1, prev ? 0xf3efff : 0x879abb);
+        file_text(f, x+DOOR_FILES_NEXT_X+26, py+9, "SEGUINTE", 1, next ? 0xf3efff : 0x879abb);
     }
-    if (v->limited) file_text(f, x+543, y+336, "LISTAGEM LIMITADA", 1, 0x79dcff);
+    if (v->limited) file_text(f, x+363, y+355, "LISTAGEM LIMITADA", 1, 0x79dcff);
 }
 
 static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, unsigned h,

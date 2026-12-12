@@ -21,7 +21,12 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
 typedef struct { unsigned x, y, w, h; } DoorWindow;
-enum { DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024 };
+enum {
+    DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
+    DOOR_FILES_WIDTH = 696, DOOR_FILES_HEIGHT = 376,
+    DOOR_FILES_PREV_X = 470, DOOR_FILES_NEXT_X = 573,
+    DOOR_FILES_PAGE_Y = 342, DOOR_FILES_PAGE_W = 99, DOOR_FILES_PAGE_H = 25,
+};
 enum DoorFilesPreview { FILES_LIST, FILES_TEXT, FILES_UNSUPPORTED, FILES_READ_ERROR };
 typedef struct {
     char name[13];

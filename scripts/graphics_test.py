@@ -101,7 +101,7 @@ def check_keyboard(channel, serial, transcript):
     print("PS/2 keyboard edited and submitted a command; serial console still passed.")
 
 
-def check_files(channel, serial, transcript, out, w, h, has_disk):
+def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
     send_key(channel, "f9")
     await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n" if has_disk else
                  b"DOOR_FILES_NO_VOLUME\r\n", 5)
@@ -151,6 +151,26 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
         area = (left+20, top+110, left+670, top+328)
         with Image.open(root) as initial, Image.open(returned) as frame:
             assert frame.convert("RGB").crop(area).tobytes() == initial.convert("RGB").crop(area).tobytes()
+        assert mouse is not None
+        last_page = (left+520, top+354)
+        next_page = (left+622, top+354)
+        # Both input routes share the page movement. A click on the first
+        # page's disabled Previous button leaves the list exactly as it is.
+        for cursor, target, signal, expected in (
+            (mouse, last_page, b"UP", root),
+            (last_page, next_page, b"DOWN", paged),
+            (next_page, last_page, b"UP", root),
+        ):
+            click_at(channel, cursor, target)
+            await_serial(serial, transcript, b"DOOR_FILES_PAGE_"+signal+b"\r\n", 5)
+            actual = out / ("door-files-mouse-page-"+signal.decode().lower()+".png")
+            execute(channel, "screendump", {"filename": str(actual), "format": "png"})
+            with Image.open(expected) as before, Image.open(actual) as after:
+                assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        with Image.open(root) as start, Image.open(out / "door-files-mouse-page-down.png") as after:
+            sample = (left+482, top+347)
+            assert start.convert("RGB").getpixel(sample) == (0x1b, 0x31, 0x54)
+            assert after.convert("RGB").getpixel(sample) == (0x23, 0x48, 0x79)
         # E starts at EX00.TXT, then cycles to EX01.TXT. Z has no match
         # and must leave the selected row and viewport exactly as they were.
         area = (left+20, top+110, left+670, top+328)
@@ -756,6 +776,7 @@ def check_dock_hints(channel, serial, transcript, out, mouse, w, h):
     move_at(channel, reveal, neutral)
     assert capture("door-dock-hint-cleared.png") == plain
     print("Door dock hints: hover, current action, menu suppression and pixel-exact removal verified in QEMU.")
+    return neutral
 
 
 
@@ -1324,11 +1345,11 @@ def main():
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_reveal(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_arrange(channel, serial, transcript, out, cursor, w, h)
-                                check_dock_hints(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_dock_hints(channel, serial, transcript, out, cursor, w, h)
                                 check_history(channel, serial, transcript, out, w, h)
                                 check_window_shortcuts(channel, serial, transcript, out, w, h)
                                 check_terminal_scrollback(channel, serial, transcript, out, w, h)
-                                check_files(channel, serial, transcript, out, w, h, True)
+                                check_files(channel, serial, transcript, out, w, h, True, cursor)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:

@@ -577,6 +577,16 @@ static void files_select(unsigned row) {
     desktop_refresh();
 }
 
+static void files_page(bool down) {
+    if (!files_view.count) return;
+    const unsigned current = files_view.selected, last = files_view.count - 1;
+    const unsigned next = down
+        ? (last - current < DOOR_FILES_ROWS ? last : current + DOOR_FILES_ROWS)
+        : (current < DOOR_FILES_ROWS ? 0 : current - DOOR_FILES_ROWS);
+    if (next != current) files_select(next);
+    serial_write(down ? "DOOR_FILES_PAGE_DOWN\r\n" : "DOOR_FILES_PAGE_UP\r\n");
+}
+
 // Cycle through the visible directory model, not the underlying disk.
 static void files_jump_to_letter(int key) {
     unsigned row = files_view.selected;
@@ -645,13 +655,19 @@ static void desktop_start_activate(unsigned item) {
 
 static int desktop_click(unsigned x, unsigned y) {
     if (files_open) {
-        const unsigned left = (boot_frame.width-696)/2, top = (boot_frame.height-376)/2;
+        const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
+        const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
         else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
             if (files_view.preview != FILES_LIST) files_back_from_preview();
             else files_navigate(true);
         } else if (files_view.preview != FILES_LIST) return -1;
-        else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
+        else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
+            if (x >= left+DOOR_FILES_PREV_X && x < left+DOOR_FILES_PREV_X+DOOR_FILES_PAGE_W)
+                files_page(false);
+            else if (x >= left+DOOR_FILES_NEXT_X && x < left+DOOR_FILES_NEXT_X+DOOR_FILES_PAGE_W)
+                files_page(true);
+        } else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
             if (row < files_view.count) {
                 files_select(row);
@@ -754,15 +770,9 @@ static int console_read(void) {
                 const bool last = key == DOOR_KEY_END;
                 files_select(last ? files_view.count-1 : 0);
                 serial_write(last ? "DOOR_FILES_LAST\r\n" : "DOOR_FILES_FIRST\r\n");
-            } else if (files_view.count && (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN)) {
-                const bool down = key == DOOR_KEY_PAGE_DOWN;
-                const unsigned current = files_view.selected, last = files_view.count - 1;
-                const unsigned next = down
-                    ? (last - current < DOOR_FILES_ROWS ? last : current + DOOR_FILES_ROWS)
-                    : (current < DOOR_FILES_ROWS ? 0 : current - DOOR_FILES_ROWS);
-                if (next != current) files_select(next);
-                serial_write(down ? "DOOR_FILES_PAGE_DOWN\r\n" : "DOOR_FILES_PAGE_UP\r\n");
-            } else if (key == DOOR_KEY_UP && files_view.selected > 0)
+            } else if (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN)
+                files_page(key == DOOR_KEY_PAGE_DOWN);
+            else if (key == DOOR_KEY_UP && files_view.selected > 0)
                 files_select(files_view.selected-1);
             else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
                 files_select(files_view.selected+1);
