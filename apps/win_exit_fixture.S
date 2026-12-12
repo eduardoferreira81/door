@@ -22,6 +22,9 @@ HeapAlloc:
     .globl HeapReAlloc
 HeapReAlloc:
     ud2
+    .globl HeapCompact
+HeapCompact:
+    ud2
     .globl HeapValidate
 HeapValidate:
     ud2

@@ -18,6 +18,7 @@ __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
 __declspec(dllimport) unsigned long long HeapSize(void *, uint32, const void *);
+__declspec(dllimport) unsigned long long HeapCompact(void *, uint32);
 __declspec(dllimport) int HeapValidate(void *, uint32, const void *);
 __declspec(dllimport) void *HeapReAlloc(void *, uint32, void *, unsigned long long);
 __declspec(dllimport) uint32 GetLastError(void);
@@ -77,6 +78,10 @@ static void check_heap(void) {
     if (!heap || heap != GetProcessHeap() || HeapAlloc(0, 0, 1) ||
         HeapAlloc(heap, 4, 1) || HeapAlloc(heap, 0, ~0ULL) || GetLastError() != 711)
         ExitProcess(15);
+    if (HeapCompact(heap, 0) != 256 || GetLastError() != 711 ||
+        HeapCompact(0, 0) || GetLastError() != 6 ||
+        HeapCompact(heap, 1) || GetLastError() != 87) ExitProcess(93);
+    SetLastError(711);
     volatile unsigned char *block = HeapAlloc(heap, 0, 256);
     if (!block || ((unsigned long long)block & 15) || block[0] || block[255] ||
         ((unsigned long long)block >> 21) <= ((unsigned long long)GetCommandLineW() >> 21))
@@ -108,6 +113,7 @@ static void check_heap(void) {
         for (unsigned j = 0; j < i; ++j)
             if (slots[i] == slots[j]) ExitProcess(20);
     }
+    if (HeapCompact(heap, 0) || GetLastError()) ExitProcess(94);
     if (HeapAlloc(heap, 0, 0) || !HeapFree(heap, 0, slots[13]) ||
         HeapSize(heap, 0, slots[13]) != ~0ULL ||
         HeapAlloc(heap, 0, 145) != slots[13] || HeapSize(heap, 0, slots[13]) != 145)
@@ -138,6 +144,8 @@ static void check_heap(void) {
         HeapValidate(heap, 1, same) || HeapValidate(0, 0, 0) ||
         HeapValidate(heap, 0, (const void *)1) || GetLastError() != 712 || *neighbor != 80)
         ExitProcess(91);
+    if (HeapCompact(heap, 0) != 256 || GetLastError() != 712 || *neighbor != 80 ||
+        HeapAlloc(heap, 0, 256) != slots[12]) ExitProcess(95);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
 }

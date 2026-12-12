@@ -7,7 +7,7 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
-reconhece **53** delas e ainda não reconhece **94**. São
+reconhece **54** delas e ainda não reconhece **93**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -61,6 +61,10 @@ Focos seguintes:
    `HeapValidate` verifica os metadados do heap padrão privado, com flags
    zero: ponteiro nulo verifica o conjunto de blocos; um endereço verifica um
    bloco vivo. Não lê o conteúdo dos blocos nem altera o último erro.
+   `HeapCompact` consulta o maior bloco disponível do heap padrão: 256 bytes
+   se houver um slot livre, zero e `NO_ERROR` quando estiver cheio. Os blocos
+   são fixos e não se unem; não há movimentação de dados. Apenas flags zero.
+   [Contrato de consulta](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapcompact).
    [Contrato de validação](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapvalidate).
    [Contrato de redimensionamento](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heaprealloc).
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).

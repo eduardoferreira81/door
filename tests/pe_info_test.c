@@ -41,6 +41,7 @@ int main(void) {
     assert(door_pe_win_api_known("kernel32.dll", "HeapReAlloc"));
     assert(door_pe_win_api_known("kernel32.dll", "HeapValidate"));
     assert(door_pe_win_api_known("kernel32.dll", "FindFirstFileExW"));
+    assert(door_pe_win_api_known("kernel32.dll", "HeapCompact"));
     assert(door_pe_win_api_known("kernel32.dll", "GetExitCodeProcess"));
     assert(door_pe_win_api_known("KERNEL32.dll", "AreFileApisANSI"));
     assert(door_pe_win_api_known("kernel32.dll", "IsThreadAFiber"));

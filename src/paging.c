@@ -390,7 +390,7 @@ static bool map_app_data(TaskImage *image, PagePool *pool, const DoorApp *app) {
 
 extern const unsigned char door_win_exit_blob[], door_win_exit_blob_end[];
 extern const unsigned char door_win_stdout_blob[], door_win_write_blob[], door_win_command_blob[];
-extern const unsigned char door_win_heap_validate[];
+extern const unsigned char door_win_heap_validate[], door_win_heap_compact[];
 extern const unsigned char door_win_process_heap[], door_win_alloc[], door_win_free[], door_win_heap_size[];
 extern const unsigned char door_win_realloc[];
 extern const unsigned char door_win_get_error[], door_win_set_error[];
@@ -644,6 +644,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FREE] = door_win_free,
         [DOOR_WIN_HEAP_SIZE] = door_win_heap_size,
         [DOOR_WIN_HEAP_REALLOC] = door_win_realloc,
+        [DOOR_WIN_HEAP_COMPACT] = door_win_heap_compact,
         [DOOR_WIN_HEAP_VALIDATE] = door_win_heap_validate,
         [DOOR_WIN_GET_ERROR] = door_win_get_error,
         [DOOR_WIN_SET_ERROR] = door_win_set_error,

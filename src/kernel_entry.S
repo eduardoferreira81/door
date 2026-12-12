@@ -980,6 +980,27 @@ door_win_heap_validate:
     xorl %eax, %eax
     ret
 
+    /* The allocator never joins fixed slots. Report the largest slot that
+       the current task can actually allocate, without touching payload. */
+    .globl door_win_heap_compact
+door_win_heap_compact:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lwin_query_handle
+    testl %edx, %edx
+    jnz .Lwin_query_param
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    movl (%r10), %eax
+    testl $~DOOR_WIN_HEAP_MASK, %eax
+    jnz .Lwin_query_param
+    cmpl $DOOR_WIN_HEAP_MASK, %eax
+    je .Lwin_heap_no_free_slot
+    movl $DOOR_WIN_HEAP_BLOCK, %eax
+    ret
+.Lwin_heap_no_free_slot:
+    door_last_error 0
+    xorl %eax, %eax
+    ret
+
     /* Slots already reserve 256 bytes, so supported resizes never move.
        No pointer outside the private heap is dereferenced. */
     .globl door_win_realloc
