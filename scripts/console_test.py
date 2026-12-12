@@ -106,16 +106,17 @@ def exercise(client, transcript, fat, user_file):
         readonly = command(b"runpe APPS/ROWTF.EXE\r")
         assert b"DOOR_APP_FAULT programa encerrado." in readonly, readonly
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
-        for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
+        symbols = (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
                        b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"HeapValidate", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
                        b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
-                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW"):
+                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW")
+        for symbol in symbols:
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 36\r\nAusentes: 0\r\n" in check
+        assert f"Nomes reconhecidos no laboratorio: {len(symbols)}\r\nAusentes: 0\r\n".encode() in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
