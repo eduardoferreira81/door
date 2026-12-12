@@ -17,6 +17,7 @@ __declspec(dllimport) int GetFileAttributesExW(const unsigned short *, int, void
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
+__declspec(dllimport) unsigned long long HeapSize(void *, uint32, const void *);
 __declspec(dllimport) uint32 GetLastError(void);
 __declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) uint32 GetFileType(void *);
@@ -75,6 +76,11 @@ static void check_heap(void) {
     if (!block || ((unsigned long long)block & 15) || block[0] || block[255] ||
         ((unsigned long long)block >> 21) <= ((unsigned long long)GetCommandLineW() >> 21))
         ExitProcess(16);
+    if (HeapSize(heap, 0, (const void *)block) != 256 ||
+        HeapSize(heap, 0, (const void *)(block + 1)) != ~0ULL ||
+        HeapSize(0, 0, (const void *)block) != ~0ULL ||
+        HeapSize(heap, 1, (const void *)block) != ~0ULL ||
+        HeapSize(heap, 0, 0) != ~0ULL || GetLastError() != 711) ExitProcess(78);
     block[0] = 119;
     block[255] = 77;
     if (HeapFree(heap, 0, (void *)(block + 1)) || GetLastError() != 87 ||
@@ -82,17 +88,25 @@ static void check_heap(void) {
         !HeapFree(heap, 0, (void *)block) || GetLastError() != 6 ||
         HeapFree(heap, 0, (void *)block) || GetLastError() != 87)
         ExitProcess(17);
+    if (HeapSize(heap, 0, (const void *)block) != ~0ULL || GetLastError() != 87)
+        ExitProcess(79);
+    void *zero = HeapAlloc(heap, 0, 0);
+    if (!zero || HeapSize(heap, 0, zero) != 0 || !HeapFree(heap, 0, zero))
+        ExitProcess(80);
     volatile unsigned char *reused = HeapAlloc(heap, 8, 256);
     if (reused != block || reused[0] || reused[255]) ExitProcess(18);
     void *slots[14];
     for (unsigned i = 0; i < 14; ++i) {
         slots[i] = HeapAlloc(heap, 0, 1);
-        if (!slots[i] || slots[i] == (void *)reused) ExitProcess(19);
+        if (!slots[i] || slots[i] == (void *)reused || HeapSize(heap, 0, slots[i]) != 1)
+            ExitProcess(19);
         for (unsigned j = 0; j < i; ++j)
             if (slots[i] == slots[j]) ExitProcess(20);
     }
     if (HeapAlloc(heap, 0, 0) || !HeapFree(heap, 0, slots[13]) ||
-        !(HeapAlloc(heap, 0, 1) == slots[13])) ExitProcess(21);
+        HeapSize(heap, 0, slots[13]) != ~0ULL ||
+        HeapAlloc(heap, 0, 145) != slots[13] || HeapSize(heap, 0, slots[13]) != 145)
+        ExitProcess(21);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
 }

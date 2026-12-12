@@ -37,6 +37,7 @@ int main(void) {
     assert(door_pe_win_api_known("KERNEL32.DLL", "ExitProcess"));
     assert(door_pe_win_api_known("kernel32.dll", "SetLastError"));
     assert(door_pe_win_api_known("kernel32.dll", "GetModuleHandleW"));
+    assert(door_pe_win_api_known("kernel32.dll", "HeapSize"));
     assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));
     assert(door_pe_win_api_known("KERNEL32.DLL", "IsValidCodePage"));
     assert(!door_pe_win_api_known("kernel32.dll", "SetConsoleOutputCP"));

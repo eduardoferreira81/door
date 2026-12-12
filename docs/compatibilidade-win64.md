@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com as consultas de página de código do console, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **44** delas
-e ainda não reconhece **103** (42 reconhecidas antes dessas duas consultas). São
+Na revisão com a consulta de tamanho do heap, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **45** delas
+e ainda não reconhece **102** (44 antes de adicionar HeapSize). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -30,9 +30,14 @@ Focos seguintes:
    execução e até 160 leituras de setor por busca. O identificador de busca
    não pode ser fechado via `CloseHandle`.
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew).
-2. Medir lacunas de inicialização em relógio, sincronização e resolução de
+2. `HeapSize` devolve o tamanho pedido, não a capacidade de 256 bytes do
+   bloco. Só aceita a base de um bloco vivo do heap privado, com flags zero;
+   em falha devolve `SIZE_T(-1)` sem alterar o último erro. O alocador continua
+   limitado a quinze blocos por tarefa, sem outros heaps ou sincronização.
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).
+3. Medir lacunas de inicialização em relógio, sincronização e resolução de
    módulos, sem declarar suporte para operações que o Door não oferece.
-3. Estender o modelo do carregador separadamente e manter a recusa de
+4. Estender o modelo do carregador separadamente e manter a recusa de
    metadados de segurança não suportados. Só chamar o marco de concluído
    após executar o binário oficial e conferir saída e código de retorno.
 

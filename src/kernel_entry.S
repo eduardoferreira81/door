@@ -895,6 +895,7 @@ door_win_alloc:
     jz .Lbad_heap
     bsfl %eax, %ecx
     btsl %ecx, (%r10)
+    movw %r8w, DOOR_WIN_HEAP_SIZES(%r10,%rcx,2)
     incl %ecx
     shlq $DOOR_WIN_HEAP_BLOCK_SHIFT, %rcx
     leaq (%r10,%rcx), %r11
@@ -909,6 +910,30 @@ door_win_alloc:
     popq %rdi
 .Lreturn_heap:
     movq %r11, %rax
+    ret
+
+    /* Read requested size only for a live, aligned slot in this private heap.
+       Invalid inputs return SIZE_T(-1) without updating last error. */
+    .globl door_win_heap_size
+door_win_heap_size:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap_size
+    testl %edx, %edx
+    jnz .Lbad_heap_size
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
+    subq %r11, %r8
+    cmpq $(DOOR_WIN_HEAP_BLOCK * DOOR_WIN_HEAP_SLOTS), %r8
+    jae .Lbad_heap_size
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %r8
+    jnz .Lbad_heap_size
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %r8
+    btl %r8d, (%r10)
+    jnc .Lbad_heap_size
+    movzwl DOOR_WIN_HEAP_SIZES(%r10,%r8,2), %eax
+    ret
+.Lbad_heap_size:
+    movq $-1, %rax
     ret
 
     .globl door_win_free
