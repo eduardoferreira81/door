@@ -264,6 +264,7 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_WRITE_WIDE] = {"WriteConsoleW", sizeof "WriteConsoleW"},
     [DOOR_WIN_PROCESS] = {"GetCurrentProcess", sizeof "GetCurrentProcess"},
     [DOOR_WIN_PROCESS_ID] = {"GetCurrentProcessId", sizeof "GetCurrentProcessId"},
+    [DOOR_WIN_EXIT_CODE_PROCESS] = {"GetExitCodeProcess", sizeof "GetExitCodeProcess"},
     [DOOR_WIN_THREAD] = {"GetCurrentThread", sizeof "GetCurrentThread"},
     [DOOR_WIN_THREAD_ID] = {"GetCurrentThreadId", sizeof "GetCurrentThreadId"},
     [DOOR_WIN_STARTUP] = {"GetStartupInfoW", sizeof "GetStartupInfoW"},

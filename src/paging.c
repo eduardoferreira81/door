@@ -394,6 +394,7 @@ extern const unsigned char door_win_process_heap[], door_win_alloc[], door_win_f
 extern const unsigned char door_win_get_error[], door_win_set_error[];
 extern const unsigned char door_win_file_type[], door_win_console_mode[], door_win_write_wide[];
 extern const unsigned char door_win_current_process[], door_win_current_process_id[];
+extern const unsigned char door_win_exit_code_process[];
 extern const unsigned char door_win_current_thread[], door_win_current_thread_id[], door_win_startup[];
 extern const unsigned char door_win_system_info[], door_win_codepage[], door_win_cpinfo[], door_win_mb_to_wide[];
 extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
@@ -645,6 +646,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_WRITE_WIDE] = door_win_write_wide,
         [DOOR_WIN_PROCESS] = door_win_current_process,
         [DOOR_WIN_PROCESS_ID] = door_win_current_process_id,
+        [DOOR_WIN_EXIT_CODE_PROCESS] = door_win_exit_code_process,
         [DOOR_WIN_THREAD] = door_win_current_thread,
         [DOOR_WIN_THREAD_ID] = door_win_current_thread_id,
         [DOOR_WIN_STARTUP] = door_win_startup,

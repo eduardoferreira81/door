@@ -24,6 +24,7 @@ __declspec(dllimport) uint32 GetFileType(void *);
 __declspec(dllimport) int GetConsoleMode(void *, uint32 *);
 __declspec(dllimport) int WriteConsoleW(void *, const unsigned short *, uint32, uint32 *, void *);
 __declspec(dllimport) void *GetCurrentProcess(void);
+__declspec(dllimport) int GetExitCodeProcess(void *, uint32 *);
 __declspec(dllimport) void *GetCurrentThread(void);
 __declspec(dllimport) uint32 GetCurrentProcessId(void);
 __declspec(dllimport) uint32 GetCurrentThreadId(void);
@@ -288,6 +289,16 @@ void win_print(void) {
         !GetCurrentProcessId() || !GetCurrentThreadId() ||
         GetCurrentProcessId() != GetCurrentProcessId() ||
         GetCurrentThreadId() != GetCurrentThreadId() || GetLastError() != 715) ExitProcess(28);
+    struct { uint32 before, status, after; } process = {0x10203040, 0, 0xa0b0c0d0};
+    if (!GetExitCodeProcess(GetCurrentProcess(), &process.status) ||
+        process.status != 259 || process.before != 0x10203040 ||
+        process.after != 0xa0b0c0d0 || GetLastError() != 715) ExitProcess(81);
+    if (GetExitCodeProcess(GetCurrentThread(), &process.status) ||
+        GetLastError() != 6 || process.status != 259 ||
+        GetExitCodeProcess((void *)(unsigned long long)GetCurrentProcessId(), &process.status) ||
+        GetLastError() != 6 || process.status != 259 ||
+        GetExitCodeProcess(GetCurrentProcess(), 0) || GetLastError() != 87) ExitProcess(82);
+    SetLastError(715);
     StartupInfo startup;
     volatile unsigned char *bytes = (volatile unsigned char *)&startup;
     for (unsigned i = 0; i < sizeof startup; ++i) bytes[i] = 0xff;

@@ -43,6 +43,9 @@ WriteConsoleW:
     .globl GetCurrentProcess
 GetCurrentProcess:
     ud2
+    .globl GetExitCodeProcess
+GetExitCodeProcess:
+    ud2
     .globl GetCurrentProcessId
 GetCurrentProcessId:
     ud2

@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com a consulta de tamanho do heap, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **45** delas
-e ainda não reconhece **102** (44 antes de adicionar HeapSize). São
+Na revisão com a consulta do estado do processo, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **46** delas
+e ainda não reconhece **101** (45 antes de adicionar GetExitCodeProcess). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -35,9 +35,14 @@ Focos seguintes:
    em falha devolve `SIZE_T(-1)` sem alterar o último erro. O alocador continua
    limitado a quinze blocos por tarefa, sem outros heaps ou sincronização.
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).
-3. Medir lacunas de inicialização em relógio, sincronização e resolução de
+3. `GetExitCodeProcess` escreve `STILL_ACTIVE` para a única tarefa em
+   execução no laboratório, identificada pelo pseudohandle de
+   `GetCurrentProcess`. Não enumera processos, não consulta o hospedeiro e
+   não guarda históricos de tarefas encerradas.
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess).
+4. Medir lacunas de inicialização em relógio, sincronização e resolução de
    módulos, sem declarar suporte para operações que o Door não oferece.
-4. Estender o modelo do carregador separadamente e manter a recusa de
+5. Estender o modelo do carregador separadamente e manter a recusa de
    metadados de segurança não suportados. Só chamar o marco de concluído
    após executar o binário oficial e conferir saída e código de retorno.
 

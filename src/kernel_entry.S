@@ -1127,6 +1127,16 @@ door_win_write_wide:
 door_win_current_process:
     movq $-1, %rax  /* Current-process pseudohandle, never a kernel pointer. */
     ret
+    .globl door_win_exit_code_process
+door_win_exit_code_process:
+    /* Only the currently executing lab task exists here. No host lookup. */
+    cmpq $-1, %rcx
+    jne .Lwin_query_handle
+    testq %rdx, %rdx
+    jz .Lwin_query_param
+    movl $DOOR_WIN_STILL_ACTIVE, (%rdx) /* The output store stays in ring 3. */
+    movl $1, %eax
+    ret
     .globl door_win_current_thread
 door_win_current_thread:
     movq $-2, %rax
