@@ -1034,6 +1034,9 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
     file_text(f, x+55, y+71, v->path, 1, 0xf3efff);
     if (v->path[0]) {
+        round_box(f, x+DOOR_FILES_ROOT_X, y+DOOR_FILES_ROOT_Y,
+                  DOOR_FILES_ROOT_W, DOOR_FILES_ROOT_H, 6, 0x234879);
+        file_text(f, x+DOOR_FILES_ROOT_X+13, y+DOOR_FILES_ROOT_Y+8, "RAIZ /", 1, 0xf3efff);
         round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
         file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     }

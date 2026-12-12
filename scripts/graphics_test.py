@@ -211,6 +211,29 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        via_parent = out / "door-files-via-parent.png"
+        execute(channel, "screendump", {"filename": str(via_parent), "format": "png"})
+        with Image.open(scrolled) as before, Image.open(via_parent) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        # Open the last root folder's nested directory and skip both levels.
+        send_key(channel, "end")
+        await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        send_key(channel, "slash")
+        await_serial(serial, transcript, b"DOOR_FILES_TO_ROOT\r\n", 5)
+        root_jump = out / "door-files-root-jump.png"
+        execute(channel, "screendump", {"filename": str(root_jump), "format": "png"})
+        with Image.open(scrolled) as before, Image.open(root_jump) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        for key, signal in (("ret", b"DIRECTORY"), ("end", b"LAST"), ("ret", b"DIRECTORY")):
+            send_key(channel, key)
+            await_serial(serial, transcript, b"DOOR_FILES_"+signal+b"\r\n", 5)
+        root_button = (left+550, top+76)
+        click_at(channel, last_page, root_button)
+        await_serial(serial, transcript, b"DOOR_FILES_TO_ROOT\r\n", 5)
         back_to_folder = out / "door-files-back-to-folder.png"
         execute(channel, "screendump", {"filename": str(back_to_folder), "format": "png"})
         with Image.open(scrolled) as before, Image.open(back_to_folder) as after:
@@ -256,7 +279,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         expect_first_glyph("end", letter_z, out / "door-files-preview-end.png")
         # The preview controls use the same page operation without acting
         # on the underlying directory. Compare visible text with keyboard pages.
-        cursor = last_page
+        cursor = root_button
         prev_sample, next_sample = (left+482, top+347), (left+585, top+347)
         bright, muted = (0x23, 0x48, 0x79), (0x1b, 0x31, 0x54)
         for idx, (target, enabled, expected, fills) in enumerate((
@@ -1306,6 +1329,7 @@ def main():
                                check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO"], check=True)
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::ARQUIVO/ANTIGO.TXT"], check=True)
+            subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA"], check=True)
             files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]

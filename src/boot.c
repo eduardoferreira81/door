@@ -526,7 +526,10 @@ static void files_focus(unsigned row) {
     else if (row >= files_view.offset + DOOR_FILES_ROWS) files_view.offset = row + 1 - DOOR_FILES_ROWS;
 }
 
-static void files_navigate(bool up) {
+enum DoorFilesDestination { FILES_ENTER, FILES_PARENT, FILES_ROOT };
+
+static void files_navigate(enum DoorFilesDestination destination) {
+    const bool up = destination != FILES_ENTER;
     unsigned end = 0, level = 0;
     char *path = files_view.path;
     while (path[end]) { if (path[end] == '/') ++level; ++end; }
@@ -534,9 +537,16 @@ static void files_navigate(bool up) {
     if (up) {
         if (!end) return;
         unsigned start = end;
-        while (start && path[start-1] != '/') --start;
+        if (destination == FILES_ROOT) {
+            // Retain the original root folder and viewport without listing intermediates.
+            level = start = end = 0;
+            while (path[end] && path[end] != '/') ++end;
+        } else {
+            while (start && path[start-1] != '/') --start;
+        }
         if (end - start >= sizeof child || level >= DOOR_FILES_DEPTH) return;
-        for (unsigned i = 0; i <= end - start; ++i) child[i] = path[start+i];
+        for (unsigned i = 0; i < end - start; ++i) child[i] = path[start+i];
+        child[end-start] = 0;
         path[start ? start-1 : 0] = 0;
     } else {
         if (files_view.selected >= files_view.count) return;
@@ -569,7 +579,8 @@ static void files_navigate(bool up) {
         }
     }
     desktop_refresh();
-    serial_write(up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
+    serial_write(destination == FILES_ROOT ? "DOOR_FILES_TO_ROOT\r\n" :
+                 up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
 }
 
 static void files_select(unsigned row) {
@@ -632,7 +643,7 @@ static void files_scroll_preview(int key) {
 static void files_open_selected(void) {
     if (files_view.selected >= files_view.count) return;
     const DoorFileRow *row = files_view.rows + files_view.selected;
-    if (row->directory) { files_navigate(false); return; }
+    if (row->directory) { files_navigate(FILES_ENTER); return; }
     unsigned len = 0;
     while (row->name[len]) ++len;
     files_view.copied = 0;
@@ -680,9 +691,12 @@ static int desktop_click(unsigned x, unsigned y) {
         const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
         const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_ROOT_X &&
+                 x < left+DOOR_FILES_ROOT_X+DOOR_FILES_ROOT_W && y >= top+DOOR_FILES_ROOT_Y &&
+                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) files_navigate(FILES_ROOT);
         else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
             if (files_view.preview != FILES_LIST) files_back_from_preview();
-            else files_navigate(true);
+            else files_navigate(FILES_PARENT);
         } else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
             const bool prev = x >= left+DOOR_FILES_PREV_X && x < left+DOOR_FILES_PREV_X+DOOR_FILES_PAGE_W;
             const bool next = x >= left+DOOR_FILES_NEXT_X && x < left+DOOR_FILES_NEXT_X+DOOR_FILES_PAGE_W;
@@ -790,7 +804,8 @@ static int console_read(void) {
                 return -1;
             }
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
-            else if (key == 8) files_navigate(true);
+            else if (key == 8) files_navigate(FILES_PARENT);
+            else if (key == '/') files_navigate(FILES_ROOT);
             else if (key == '\r') files_open_selected();
             else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
                 const bool last = key == DOOR_KEY_END;
