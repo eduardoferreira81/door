@@ -95,6 +95,8 @@ static DoorFilesView files_view;
 static DoorFat16 files_volume;
 static PagePool *files_pool;
 static unsigned files_reads;
+enum { DOOR_FILES_DEPTH = 4 };
+static unsigned files_parent_offsets[DOOR_FILES_DEPTH];
 static bool files_open;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
 static enum DoorApp front_app, reveal_previous;
@@ -516,33 +518,60 @@ static void files_toggle(void) {
     serial_write(files_view.ready ? "DOOR_FILES_ROOT\r\n" : "DOOR_FILES_NO_VOLUME\r\n");
 }
 
+static void files_focus(unsigned row) {
+    files_view.selected = row;
+    if (row < files_view.offset) files_view.offset = row;
+    else if (row >= files_view.offset + DOOR_FILES_ROWS) files_view.offset = row + 1 - DOOR_FILES_ROWS;
+}
+
 static void files_navigate(bool up) {
     unsigned end = 0, level = 0;
     char *path = files_view.path;
     while (path[end]) { if (path[end] == '/') ++level; ++end; }
+    char child[sizeof files_view.rows[0].name];
     if (up) {
         if (!end) return;
-        while (end && path[end-1] != '/') --end;
-        path[end ? end-1 : 0] = 0;
+        unsigned start = end;
+        while (start && path[start-1] != '/') --start;
+        if (end - start >= sizeof child || level >= DOOR_FILES_DEPTH) return;
+        for (unsigned i = 0; i <= end - start; ++i) child[i] = path[start+i];
+        path[start ? start-1 : 0] = 0;
     } else {
         if (files_view.selected >= files_view.count) return;
         const DoorFileRow *row = files_view.rows + files_view.selected;
-        if (!row->directory || (end && level >= 3)) return;
+        const unsigned depth = end ? level + 1 : 0;
+        if (!row->directory || depth >= DOOR_FILES_DEPTH) return;
         unsigned len = 0;
         while (row->name[len]) ++len;
         if (end + (end != 0) + len >= sizeof files_view.path) return;
+        files_parent_offsets[depth] = files_view.offset;
         if (end) path[end++] = '/';
         for (unsigned i = 0; i <= len; ++i) path[end+i] = row->name[i];
     }
     files_list();
+    if (up) {
+        // A failed/limited read may not contain the child. Keep the default
+        // first row in that case; never restore a stale row index.
+        for (unsigned i = 0; i < files_view.count; ++i) {
+            const DoorFileRow *row = files_view.rows + i;
+            if (!row->directory) continue;
+            unsigned j = 0;
+            while (child[j] && child[j] == row->name[j]) ++j;
+            if (child[j] || row->name[j]) continue;
+            const unsigned max_offset = files_view.count > DOOR_FILES_ROWS
+                ? files_view.count - DOOR_FILES_ROWS : 0;
+            const unsigned previous = files_parent_offsets[level];
+            files_view.offset = previous < max_offset ? previous : max_offset;
+            files_focus(i);
+            break;
+        }
+    }
     desktop_refresh();
     serial_write(up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
 }
 
 static void files_select(unsigned row) {
-    files_view.selected = row;
-    if (row < files_view.offset) files_view.offset = row;
-    else if (row >= files_view.offset + DOOR_FILES_ROWS) files_view.offset = row + 1 - DOOR_FILES_ROWS;
+    files_focus(row);
     desktop_refresh();
 }
 

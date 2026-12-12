@@ -39,3 +39,5 @@ A `main` contém a prévia testada abaixo. É código para experimentar em VM, n
 - **Transparência e controle:** mostrar quais processos usam recursos e fazem conexões. A meta é deixar bloqueios e quarentenas sob controle manual.
 
 A prévia foi validada em **máquina virtual (QEMU)**, não em um PC físico. Para ver o que mudou, consulte o [histórico da main](https://github.com/eduardoferreira81/door/commits/main/); para saber o que já passou nos testes, veja [Actions](https://github.com/eduardoferreira81/door/actions).
+
+No painel **Arquivos** da prévia em desenvolvimento, voltar de uma pasta com Backspace ou com o botão de subir mantém a pasta de origem selecionada e preserva a posição da lista. O volume de teste FAT16 permanece somente leitura.
