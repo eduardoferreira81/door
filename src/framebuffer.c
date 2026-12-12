@@ -909,6 +909,14 @@ static void file_text(const DoorFrame *f, unsigned x, unsigned y, const char *s,
             }
         }
 }
+/* FAT stores a bounded 32-bit byte count in the directory entry. */
+static const char *files_size(uint32_t n, char out[11]) {
+    unsigned i = 10;
+    out[i] = 0;
+    do { out[--i] = (char)('0' + n % 10); n /= 10; } while (n);
+    return out+i;
+}
+
 /* FAT records a local calendar date, not an instant with a time zone. */
 static bool files_date(uint16_t packed, char out[11]) {
     static const unsigned char days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
@@ -1075,6 +1083,14 @@ static void files_page_controls(const DoorFrame *f, unsigned x, unsigned y,
 static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x, unsigned y) {
     const DoorFileRow *entry = v->rows + v->selected;
     file_text(f, x+37, y+71, entry->name, 1, 0xf3efff);
+    /* Metadata is from the same row as the preview. Size is the whole
+       file, not the number of bytes loaded into the bounded text buffer. */
+    char size[11], date[11];
+    file_text(f, x+217, y+71, files_size(entry->bytes, size), 1, 0xf3efff);
+    file_text(f, x+285, y+71, "BYTES", 1, 0xa9badb);
+    file_text(f, x+357, y+71, "MODIFICADO", 1, 0xa9badb);
+    const bool has_date = files_date(entry->modified_date, date);
+    file_text(f, x+425, y+71, has_date ? date : "-", 1, has_date ? 0xf3efff : 0xa9badb);
     round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
     file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     round_box(f, x+24, y+111, 648, 218, 8, 0x20365a);
@@ -1166,11 +1182,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             file_text(f, x+511, top+11, "PASTA", 1, 0xa9badb);
         } else {
             char size[11];
-            unsigned i = sizeof size - 1;
-            size[i] = 0;
-            uint32_t n = row->bytes;
-            do { size[--i] = (char)('0' + n % 10); n /= 10; } while (n);
-            file_text(f, x+511, top+11, size+i, 1, 0xf3efff);
+            file_text(f, x+511, top+11, files_size(row->bytes, size), 1, 0xf3efff);
             file_text(f, x+582, top+11, "BYTES", 1, 0xa9badb);
         }
     }

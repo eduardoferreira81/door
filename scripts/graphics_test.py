@@ -126,6 +126,8 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                 '0': [14,17,19,21,25,17,14],
                 '2': [14,17,1,2,4,8,31],
                 '4': [2,6,10,18,31,2,2],
+                '1': [4,12,4,4,4,4,14],
+                '6': [14,16,16,30,17,17,14],
                 '9': [14,17,17,15,1,1,14],
                 '/': [1,2,4,8,16,16,16],
             }
@@ -252,7 +254,15 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         execute(channel, "screendump", {"filename": str(text_preview), "format": "png"})
         with Image.open(text_preview) as frame:
             frame = frame.convert("RGB")
-            # First glyph D of the actual file, expressed in the 5x7 glyph with 2x scale.
+            # Header must preserve metadata from the selected FAT16 row.
+            for start, text in ((217, '261'), (425, "29/02/2024")):
+                for col, char in enumerate(text):
+                    for row, bits in enumerate(marks[char]):
+                        for pixel in range(5):
+                            expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                            assert frame.getpixel((left+start+col*6+pixel, top+71+row)) == expected
+
+            # First glyph D of the actual file, with 2x scale.
             for row, bits in enumerate([30,17,17,17,17,17,30]):
                 for pixel in range(5):
                     expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
@@ -1343,7 +1353,9 @@ def main():
             notes = directory / "notes.txt"
             notes.write_bytes(b"Door preview\r\nBounded scroll\ttext\n" +
                               b"Context\n"*9 + b"Zoom to the last screen\r\n" + b"More context\n"*10)
-            subprocess.run(["mcopy", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.TXT"], check=True)
+            os.utime(notes, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.TXT"],
+                           check=True, env={**os.environ, "TZ": "UTC"})
             binary = directory / "binary.dat"
             binary.write_bytes(b"Not plain text\x00!")
             subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)
