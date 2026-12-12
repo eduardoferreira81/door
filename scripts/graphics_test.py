@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import select
 import shutil
@@ -120,6 +121,19 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
                         assert frame.getpixel((left+511+col*6+pixel, top+161+row)) == expected
+            # Fixed leap-day mtime from the image, not a clock in the guest.
+            marks = {
+                '0': [14,17,19,21,25,17,14],
+                '2': [14,17,1,2,4,8,31],
+                '4': [2,6,10,18,31,2,2],
+                '9': [14,17,17,15,1,1,14],
+                '/': [1,2,4,8,16,16,16],
+            }
+            for col, char in enumerate("29/02/2024"):
+                for row, bits in enumerate(marks[char]):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
+                        assert frame.getpixel((left+376+col*6+pixel, top+161+row)) == expected
         send_key(channel, "pgdn")
         await_serial(serial, transcript, b"DOOR_FILES_PAGE_DOWN\r\n", 5)
         paged = out / "door-files-page-down.png"
@@ -166,7 +180,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
-        print("Door Files: read-only FAT16 root, file sizes, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
+        print("Door Files: read-only FAT16 root, file sizes and dates, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
     send_key(channel, "esc")
@@ -1168,7 +1182,9 @@ def main():
             sample = directory / "sample.txt"
             sample.write_text("Door Files test\n", encoding="ascii")
             subprocess.run(["mmd", "-i", str(files_disk), "::PROJETOS"], check=True)
-            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::LEIA.TXT"], check=True)
+            os.utime(sample, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(sample), "::LEIA.TXT"],
+                           check=True, env={**os.environ, "TZ": "UTC"})
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::PROJETOS/NOTAS.TXT"], check=True)
             for index in range(9):
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],

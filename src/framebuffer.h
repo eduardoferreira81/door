@@ -24,6 +24,7 @@ enum { DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48 };
 typedef struct {
     char name[13];
     uint32_t bytes;
+    uint16_t modified_date;
     bool directory;
 } DoorFileRow;
 typedef struct {

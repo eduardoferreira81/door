@@ -495,6 +495,7 @@ static void files_list(void) {
         for (unsigned i = 0; i < sizeof row->name; ++i) row->name[i] = entry.name[i];
         row->directory = (entry.meta.attributes & DOOR_FAT_ATTR_DIRECTORY) != 0;
         row->bytes = entry.meta.size;
+        row->modified_date = entry.meta.modified_date;
     }
     files_view.readable = files_view.limited || status == DOOR_FAT_MISSING;
     if (!files_view.readable) files_view.count = 0;

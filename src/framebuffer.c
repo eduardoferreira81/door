@@ -909,6 +909,28 @@ static void file_text(const DoorFrame *f, unsigned x, unsigned y, const char *s,
             }
         }
 }
+/* FAT records a local calendar date, not an instant with a time zone. */
+static bool files_date(uint16_t packed, char out[11]) {
+    static const unsigned char days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    const unsigned day = packed & 31u, month = (packed >> 5) & 15u;
+    const unsigned year = 1980 + (packed >> 9);
+    if (!month || month > 12 || !day) return false;
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    if (day > days[month-1] + (unsigned)(month == 2 && leap)) return false;
+    out[0] = (char)('0' + day/10);
+    out[1] = (char)('0' + day%10);
+    out[2] = '/';
+    out[3] = (char)('0' + month/10);
+    out[4] = (char)('0' + month%10);
+    out[5] = '/';
+    out[6] = (char)('0' + year/1000);
+    out[7] = (char)('0' + year/100%10);
+    out[8] = (char)('0' + year/10%10);
+    out[9] = (char)('0' + year%10);
+    out[10] = 0;
+    return true;
+}
+
 void door_frame_files_entry(const DoorFrame *f) {
     const unsigned x = (f->width-768)/2, y = (f->height-472)/2;
     round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
@@ -931,6 +953,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     }
     file_text(f, x+38, y+104, "NOME", 1, 0xa9badb);
+    file_text(f, x+376, y+104, "MODIFICADO", 1, 0xa9badb);
     file_text(f, x+511, y+104, "TAMANHO", 1, 0xa9badb);
     if (!v->ready || !v->readable || !v->count) {
         const char *notice = !v->ready ? "SEM VOLUME FAT16 VIRTUAL" :
@@ -947,6 +970,9 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         if (row->directory) fill(f,(Rect){x+39,top+6,x+46,top+9},accent);
         round_box(f, x+38, top+8, 16, 12, 3, accent);
         file_text(f, x+68, top+7, row->name, 2, 0xf3efff);
+        char date[11];
+        const bool has_date = files_date(row->modified_date, date);
+        file_text(f, x+376, top+11, has_date ? date : "-", 1, has_date ? 0xf3efff : 0xa9badb);
         if (row->directory) {
             file_text(f, x+511, top+11, "PASTA", 1, 0xa9badb);
         } else {
