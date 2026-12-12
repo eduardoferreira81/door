@@ -936,6 +936,50 @@ door_win_heap_size:
     movq $-1, %rax
     ret
 
+    /* Validate only the fixed metadata of this task's default heap.
+       A non-null pointer selects one live slot. Never read payload bytes. */
+    .globl door_win_heap_validate
+door_win_heap_validate:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap_validate
+    testl %edx, %edx
+    jnz .Lbad_heap_validate
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    movl (%r10), %r11d
+    testq %r8, %r8
+    jz .Lvalidate_all_heap
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r9
+    subq %r9, %r8
+    cmpq $(DOOR_WIN_HEAP_BLOCK * DOOR_WIN_HEAP_SLOTS), %r8
+    jae .Lbad_heap_validate
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %r8
+    jnz .Lbad_heap_validate
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %r8
+    btl %r8d, %r11d
+    jnc .Lbad_heap_validate
+    cmpw $DOOR_WIN_HEAP_BLOCK, DOOR_WIN_HEAP_SIZES(%r10,%r8,2)
+    ja .Lbad_heap_validate
+    jmp .Lvalid_heap
+.Lvalidate_all_heap:
+    testl $~DOOR_WIN_HEAP_MASK, %r11d
+    jnz .Lbad_heap_validate
+    xorl %ecx, %ecx
+.Lvalidate_next_heap:
+    btl %ecx, %r11d
+    jnc .Lskip_heap_slot
+    cmpw $DOOR_WIN_HEAP_BLOCK, DOOR_WIN_HEAP_SIZES(%r10,%rcx,2)
+    ja .Lbad_heap_validate
+.Lskip_heap_slot:
+    incl %ecx
+    cmpl $DOOR_WIN_HEAP_SLOTS, %ecx
+    jb .Lvalidate_next_heap
+.Lvalid_heap:
+    movl $1, %eax
+    ret
+.Lbad_heap_validate:
+    xorl %eax, %eax
+    ret
+
     /* Slots already reserve 256 bytes, so supported resizes never move.
        No pointer outside the private heap is dereferenced. */
     .globl door_win_realloc

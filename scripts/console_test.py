@@ -107,7 +107,7 @@ def exercise(client, transcript, fat, user_file):
         assert b"DOOR_APP_FAULT programa encerrado." in readonly, readonly
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
-                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"GetLastError", b"SetLastError",
+                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"HeapValidate", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
                        b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
@@ -536,7 +536,7 @@ def main():
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
-                            "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:HeapReAlloc", "/export:GetLastError",
+                            "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:HeapReAlloc", "/export:HeapValidate", "/export:GetLastError",
                             "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode", "/export:WriteConsoleW",
                             "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetExitCodeProcess", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",

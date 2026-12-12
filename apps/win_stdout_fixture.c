@@ -18,6 +18,7 @@ __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
 __declspec(dllimport) unsigned long long HeapSize(void *, uint32, const void *);
+__declspec(dllimport) int HeapValidate(void *, uint32, const void *);
 __declspec(dllimport) void *HeapReAlloc(void *, uint32, void *, unsigned long long);
 __declspec(dllimport) uint32 GetLastError(void);
 __declspec(dllimport) void SetLastError(uint32);
@@ -130,6 +131,11 @@ static void check_heap(void) {
         reused[255] || *neighbor != 80) ExitProcess(86);
     if (!HeapFree(heap, 0, slots[12]) || HeapReAlloc(heap, 0, slots[12], 2))
         ExitProcess(87);
+    if (!HeapValidate(heap, 0, 0) || !HeapValidate(heap, 0, same) ||
+        HeapValidate(heap, 0, slots[12]) || HeapValidate(heap, 0, (const void *)(reused+1)) ||
+        HeapValidate(heap, 1, same) || HeapValidate(0, 0, 0) ||
+        HeapValidate(heap, 0, (const void *)1) || GetLastError() != 712 || *neighbor != 80)
+        ExitProcess(91);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
 }

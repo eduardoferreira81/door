@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com o redimensionamento do heap, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **47** delas
-e ainda não reconhece **100** (46 antes de adicionar HeapReAlloc). São
+Na revisão com a validação do heap, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **48** delas
+e ainda não reconhece **99** (47 antes de adicionar HeapValidate). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -38,6 +38,10 @@ Focos seguintes:
    os dados retidos, pode zerar a extensão e não altera o bloco em falha.
    Aceita flags zero, `HEAP_ZERO_MEMORY` e `HEAP_REALLOC_IN_PLACE_ONLY`;
    não move blocos, não gera exceções Win32 e não altera o último erro.
+   `HeapValidate` verifica os metadados do heap padrão privado, com flags
+   zero: ponteiro nulo verifica o conjunto de blocos; um endereço verifica um
+   bloco vivo. Não lê o conteúdo dos blocos nem altera o último erro.
+   [Contrato de validação](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapvalidate).
    [Contrato de redimensionamento](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heaprealloc).
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).
 3. `GetExitCodeProcess` escreve `STILL_ACTIVE` para a única tarefa em
