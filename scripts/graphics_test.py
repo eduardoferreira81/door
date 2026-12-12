@@ -254,6 +254,27 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         expect_first_glyph("pgdn", letter_z, out / "door-files-preview-clamped.png")
         expect_first_glyph("home", letter_d, out / "door-files-preview-top.png")
         expect_first_glyph("end", letter_z, out / "door-files-preview-end.png")
+        # The preview controls use the same page operation without acting
+        # on the underlying directory. Compare visible text with keyboard pages.
+        cursor = last_page
+        prev_sample, next_sample = (left+482, top+347), (left+585, top+347)
+        bright, muted = (0x23, 0x48, 0x79), (0x1b, 0x31, 0x54)
+        for idx, (target, enabled, expected, fills) in enumerate((
+            (last_page, True, text_preview, (muted, bright)),
+            (last_page, False, text_preview, (muted, bright)),
+            (next_page, True, capture_scroll, (bright, muted)),
+            (next_page, False, capture_scroll, (bright, muted)),
+        )):
+            click_at(channel, cursor, target)
+            if enabled:
+                await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+            after_click = out / f"door-files-preview-mouse-{idx}.png"
+            execute(channel, "screendump", {"filename": str(after_click), "format": "png"})
+            with Image.open(after_click) as after, Image.open(expected) as before:
+                rgb = after.convert("RGB")
+                assert rgb.crop(area).tobytes() == before.convert("RGB").crop(area).tobytes()
+                assert tuple(rgb.getpixel(pt) for pt in (prev_sample, next_sample)) == fills
+            cursor = target
         send_key(channel, "esc")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"

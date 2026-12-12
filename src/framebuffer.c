@@ -966,6 +966,23 @@ static void file_text_number4(char out[4], unsigned n) {
     for (unsigned i = 4; i > 0; n /= 10) out[--i] = (char)('0' + n % 10);
 }
 
+bool door_files_preview_can_page(const DoorFilesView *v, bool down) {
+    return v->preview == FILES_TEXT &&
+        (down ? v->preview_lines > v->preview_top + DOOR_FILES_TEXT_ROWS
+              : v->preview_top != 0);
+}
+
+static void files_page_controls(const DoorFrame *f, unsigned x, unsigned y,
+                                bool prev, bool next) {
+    const unsigned py = y + DOOR_FILES_PAGE_Y;
+    round_box(f, x+DOOR_FILES_PREV_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
+              prev ? 0x234879 : 0x1b3154);
+    round_box(f, x+DOOR_FILES_NEXT_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
+              next ? 0x234879 : 0x1b3154);
+    file_text(f, x+DOOR_FILES_PREV_X+26, py+9, "ANTERIOR", 1, prev ? 0xf3efff : 0x879abb);
+    file_text(f, x+DOOR_FILES_NEXT_X+26, py+9, "SEGUINTE", 1, next ? 0xf3efff : 0x879abb);
+}
+
 static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x, unsigned y) {
     const DoorFileRow *entry = v->rows + v->selected;
     file_text(f, x+37, y+71, entry->name, 1, 0xf3efff);
@@ -992,13 +1009,15 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
             file_text_number4(range+7, v->preview_top+1);
             file_text_number4(range+12, page_end);
             file_text_number4(range+17, v->preview_lines);
-            file_text(f, x+521, y+337, range, 1, 0x79dcff);
-            file_text(f, x+25, y+337, "SETAS E PGUP/PGDN: ROLAR   HOME/END: EXTREMOS", 1, 0xa9badb);
+            file_text(f, x+343, y+337, range, 1, 0x79dcff);
+            file_text(f, x+25, y+337, "SETAS, PGUP/PGDN, HOME/END", 1, 0xa9badb);
+            files_page_controls(f, x, y, door_files_preview_can_page(v, false),
+                                door_files_preview_can_page(v, true));
         }
     }
     file_text(f, x+25, y+352, "ESC OU BACKSPACE: VOLTAR A LISTA", 1, 0xa9badb);
     if (v->preview == FILES_TEXT && v->more_text)
-        file_text(f, x+543, y+352, "LIMITE: 1024 BYTES", 1, 0x79dcff);
+        file_text(f, x+349, y+352, "LIMITE: 1024 BYTES", 1, 0x79dcff);
 }
 
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
@@ -1067,13 +1086,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         file_text(f, x+25, y+355, "A-Z: IR AO NOME  HOME/END: EXTREMOS", 1, 0xa9badb);
         const bool prev = v->selected != 0;
         const bool next = v->selected + 1 < v->count;
-        const unsigned py = y + DOOR_FILES_PAGE_Y;
-        round_box(f, x+DOOR_FILES_PREV_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
-                  prev ? 0x234879 : 0x1b3154);
-        round_box(f, x+DOOR_FILES_NEXT_X, py, DOOR_FILES_PAGE_W, DOOR_FILES_PAGE_H, 6,
-                  next ? 0x234879 : 0x1b3154);
-        file_text(f, x+DOOR_FILES_PREV_X+26, py+9, "ANTERIOR", 1, prev ? 0xf3efff : 0x879abb);
-        file_text(f, x+DOOR_FILES_NEXT_X+26, py+9, "SEGUINTE", 1, next ? 0xf3efff : 0x879abb);
+        files_page_controls(f, x, y, prev, next);
     }
     if (v->limited) file_text(f, x+363, y+355, "LISTAGEM LIMITADA", 1, 0x79dcff);
 }

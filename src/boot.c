@@ -683,13 +683,16 @@ static int desktop_click(unsigned x, unsigned y) {
         else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
             if (files_view.preview != FILES_LIST) files_back_from_preview();
             else files_navigate(true);
+        } else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
+            const bool prev = x >= left+DOOR_FILES_PREV_X && x < left+DOOR_FILES_PREV_X+DOOR_FILES_PAGE_W;
+            const bool next = x >= left+DOOR_FILES_NEXT_X && x < left+DOOR_FILES_NEXT_X+DOOR_FILES_PAGE_W;
+            if (prev || next) {
+                if (files_view.preview == FILES_LIST) files_page(next);
+                else if (door_files_preview_can_page(&files_view, next))
+                    files_scroll_preview(next ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP);
+            }
         } else if (files_view.preview != FILES_LIST) return -1;
-        else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
-            if (x >= left+DOOR_FILES_PREV_X && x < left+DOOR_FILES_PREV_X+DOOR_FILES_PAGE_W)
-                files_page(false);
-            else if (x >= left+DOOR_FILES_NEXT_X && x < left+DOOR_FILES_NEXT_X+DOOR_FILES_PAGE_W)
-                files_page(true);
-        } else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
+        else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
             if (row < files_view.count) {
                 files_select(row);
