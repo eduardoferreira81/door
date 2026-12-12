@@ -1080,6 +1080,20 @@ static void files_page_controls(const DoorFrame *f, unsigned x, unsigned y,
     file_text(f, x+DOOR_FILES_NEXT_X+26, py+9, "SEGUINTE", 1, next ? 0xf3efff : 0x879abb);
 }
 
+/* The track describes only the portion read into the preview buffer. */
+static void files_preview_track(const DoorFrame *f, const DoorFilesView *v,
+                                unsigned x, unsigned y) {
+    const unsigned last = v->preview_lines - DOOR_FILES_TEXT_ROWS;
+    const unsigned track = DOOR_FILES_TRACK_H;
+    unsigned height = track * DOOR_FILES_TEXT_ROWS / v->preview_lines;
+    if (height < 18) height = 18;
+    const unsigned top = v->preview_top * (track-height) / last;
+    const unsigned left = x + DOOR_FILES_TRACK_X;
+    const unsigned baseline = y + DOOR_FILES_TRACK_Y;
+    round_box(f, left, baseline, DOOR_FILES_TRACK_W, track, 6, 0x142545);
+    round_box(f, left+3, baseline+top, DOOR_FILES_TRACK_W-6, height, 5, 0x79dcff);
+}
+
 static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x, unsigned y) {
     const DoorFileRow *entry = v->rows + v->selected;
     file_text(f, x+37, y+71, entry->name, 1, 0xf3efff);
@@ -1115,7 +1129,8 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
             file_text_number4(range+12, page_end);
             file_text_number4(range+17, v->preview_lines);
             file_text(f, x+343, y+337, range, 1, 0x79dcff);
-            file_text(f, x+25, y+337, "SETAS, PGUP/PGDN, HOME/END", 1, 0xa9badb);
+            file_text(f, x+25, y+337, "SETAS, PGUP/PGDN, HOME/END OU BARRA", 1, 0xa9badb);
+            files_preview_track(f, v, x, y);
             files_page_controls(f, x, y, door_files_preview_can_page(v, false),
                                 door_files_preview_can_page(v, true));
         }

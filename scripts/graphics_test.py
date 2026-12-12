@@ -285,12 +285,21 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
                         assert rgb.getpixel((left+38+pixel*2, top+127+row*2)) == expected
 
+        def check_track(capture, end):
+            with Image.open(capture) as screenshot:
+                p = screenshot.convert("RGB")
+                cyan, track = (0x79, 0xdc, 0xff), (0x14, 0x25, 0x45)
+                assert p.getpixel((left+653, top+131)) == (track if end else cyan)
+                assert p.getpixel((left+653, top+308)) == (cyan if end else track)
+
+        check_track(text_preview, False)
         letter_d = [30,17,17,17,17,17,30]
         letter_b = [30,17,17,30,17,17,30]
         letter_z = [31,1,2,4,8,16,31]
         capture_scroll = out / "door-files-preview-scroll.png"
         expect_first_glyph("down", letter_b, out / "door-files-preview-line.png")
         expect_first_glyph("pgdn", letter_z, capture_scroll)
+        check_track(capture_scroll, True)
         expect_first_glyph("pgdn", letter_z, out / "door-files-preview-clamped.png")
         expect_first_glyph("home", letter_d, out / "door-files-preview-top.png")
         expect_first_glyph("end", letter_z, out / "door-files-preview-end.png")
@@ -315,6 +324,20 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                 assert rgb.crop(area).tobytes() == before.convert("RGB").crop(area).tobytes()
                 assert tuple(rgb.getpixel(pt) for pt in (prev_sample, next_sample)) == fills
             cursor = target
+        # The end points of the scrollbar jump to the same pages as Home/End.
+        for idx, (target, expected) in enumerate((
+            ((left+654, top+120), text_preview),
+            ((left+654, top+319), capture_scroll),
+        )):
+            click_at(channel, cursor, target)
+            await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+            capture = out / f"door-files-preview-track-{idx}.png"
+            execute(channel, "screendump", {"filename": str(capture), "format": "png"})
+            clean = (left+24, top+111, left+646, top+329)
+            with Image.open(capture) as seen, Image.open(expected) as wanted:
+                assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
+            cursor = target
+        move_at(channel, cursor, next_page)
         send_key(channel, "esc")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"

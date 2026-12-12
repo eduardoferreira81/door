@@ -629,6 +629,14 @@ static void files_back_from_preview(void) {
     serial_write("DOOR_FILES_PREVIEW_CLOSED\r\n");
 }
 
+static void files_set_preview_top(unsigned next) {
+    if (next != files_view.preview_top) {
+        files_view.preview_top = next;
+        files_refresh_body();
+    }
+    serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
+}
+
 static void files_scroll_preview(int key) {
     if (files_view.preview != FILES_TEXT || files_view.preview_lines <= DOOR_FILES_TEXT_ROWS) return;
     const unsigned last = files_view.preview_lines - DOOR_FILES_TEXT_ROWS, old = files_view.preview_top;
@@ -642,11 +650,7 @@ static void files_scroll_preview(int key) {
         const unsigned step = key == DOOR_KEY_DOWN ? 1 : DOOR_FILES_TEXT_ROWS;
         next = last - old < step ? last : old + step;
     } else return;
-    if (next != old) {
-        files_view.preview_top = next;
-        files_refresh_body();
-    }
-    serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
+    files_set_preview_top(next);
 }
 
 static void files_open_selected(void) {
@@ -705,7 +709,17 @@ static int desktop_click(unsigned x, unsigned y) {
                 else if (door_files_preview_can_page(&files_view, next))
                     files_scroll_preview(next ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP);
             }
-        } else if (files_view.preview != FILES_LIST) return -1;
+        } else if (files_view.preview != FILES_LIST) {
+            if (files_view.preview == FILES_TEXT && files_view.preview_lines > DOOR_FILES_TEXT_ROWS &&
+                x >= left+DOOR_FILES_TRACK_X && x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W &&
+                y >= top+DOOR_FILES_TRACK_Y && y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H) {
+                const unsigned last = files_view.preview_lines - DOOR_FILES_TEXT_ROWS;
+                const unsigned span = DOOR_FILES_TRACK_H-1;
+                const unsigned pixel = y-top-DOOR_FILES_TRACK_Y;
+                files_set_preview_top((pixel * last + span / 2) / span);
+            }
+            return -1;
+        }
         else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
             if (row < files_view.count) {
