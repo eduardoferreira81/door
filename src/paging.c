@@ -399,7 +399,7 @@ extern const unsigned char door_win_system_info[], door_win_codepage[], door_win
 extern const unsigned char door_win_wide_to_mb[], door_win_command_a[];
 extern const unsigned char door_win_env_get[], door_win_env_free[];
 extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_file_attr_w[];
-extern const unsigned char door_win_module_handle_w[];
+extern const unsigned char door_win_module_handle_w[], door_win_is_valid_codepage[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
@@ -645,6 +645,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_SYSTEM_INFO] = door_win_system_info,
         [DOOR_WIN_ACP] = door_win_codepage,
         [DOOR_WIN_OEMCP] = door_win_codepage,
+        [DOOR_WIN_CONSOLE_OUTPUT_CP] = door_win_codepage,
+        [DOOR_WIN_IS_VALID_CODEPAGE] = door_win_is_valid_codepage,
         [DOOR_WIN_CPINFO] = door_win_cpinfo,
         [DOOR_WIN_MB_TO_WIDE] = door_win_mb_to_wide,
         [DOOR_WIN_WIDE_TO_MB] = door_win_wide_to_mb,

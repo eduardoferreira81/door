@@ -43,6 +43,8 @@ typedef struct { uint32 max; unsigned char fallback[2], lead[12]; } CPInfo;
 _Static_assert(sizeof(CPInfo) == 20, "Win64 CPINFO size");
 __declspec(dllimport) uint32 GetACP(void);
 __declspec(dllimport) uint32 GetOEMCP(void);
+__declspec(dllimport) uint32 GetConsoleOutputCP(void);
+__declspec(dllimport) int IsValidCodePage(uint32);
 __declspec(dllimport) int GetCPInfo(uint32, CPInfo *);
 __declspec(dllimport) int MultiByteToWideChar(uint32, uint32, const char *, int,
                                               unsigned short *, int);
@@ -299,6 +301,10 @@ void win_print(void) {
     codepage.tail = 0x55aa55aa;
     SetLastError(719);
     if (GetACP() != 65001 || GetOEMCP() != 65001 || GetLastError() != 719) ExitProcess(32);
+    if (GetConsoleOutputCP() != 65001 || IsValidCodePage(65001) != 1 ||
+        IsValidCodePage(1252) || IsValidCodePage(0) || IsValidCodePage(1) ||
+        IsValidCodePage(2) || IsValidCodePage(3) || IsValidCodePage(65000) ||
+        IsValidCodePage(0xffffffffU) || GetLastError() != 719) ExitProcess(77);
     for (unsigned i = 0; i < 4; ++i) {
         static const uint32 supported[] = {0, 1, 3, 65001};
         volatile unsigned char *raw = (volatile unsigned char *)&codepage.cp;

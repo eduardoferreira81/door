@@ -1183,6 +1183,15 @@ door_win_codepage:
     movl $DOOR_WIN_CP_UTF8, %eax
     ret
 
+    /* One installed code page. Unlike conversions and GetCPInfo, this
+       predicate tests explicit identifiers, not ACP/OEM/thread aliases. */
+    .globl door_win_is_valid_codepage
+door_win_is_valid_codepage:
+    xorl %eax, %eax
+    cmpl $DOOR_WIN_CP_UTF8, %ecx
+    sete %al
+    ret
+
     .globl door_win_cpinfo
 door_win_cpinfo:
     /* The lab has one UTF-8 code page; ACP, OEMCP and thread ACP alias it. */

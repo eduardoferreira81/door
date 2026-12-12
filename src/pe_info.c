@@ -269,6 +269,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_SYSTEM_INFO] = {"GetSystemInfo", sizeof "GetSystemInfo"},
     [DOOR_WIN_ACP] = {"GetACP", sizeof "GetACP"},
     [DOOR_WIN_OEMCP] = {"GetOEMCP", sizeof "GetOEMCP"},
+    [DOOR_WIN_CONSOLE_OUTPUT_CP] = {"GetConsoleOutputCP", sizeof "GetConsoleOutputCP"},
+    [DOOR_WIN_IS_VALID_CODEPAGE] = {"IsValidCodePage", sizeof "IsValidCodePage"},
     [DOOR_WIN_CPINFO] = {"GetCPInfo", sizeof "GetCPInfo"},
     [DOOR_WIN_MB_TO_WIDE] = {"MultiByteToWideChar", sizeof "MultiByteToWideChar"},
     [DOOR_WIN_WIDE_TO_MB] = {"WideCharToMultiByte", sizeof "WideCharToMultiByte"},

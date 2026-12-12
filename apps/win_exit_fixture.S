@@ -55,6 +55,12 @@ GetStartupInfoW:
     .globl GetSystemInfo
 GetSystemInfo:
     ud2
+    .globl GetConsoleOutputCP
+GetConsoleOutputCP:
+    ret
+    .globl IsValidCodePage
+IsValidCodePage:
+    ret
     .globl GetACP
 GetACP:
     ud2

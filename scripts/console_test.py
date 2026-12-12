@@ -110,12 +110,12 @@ def exercise(client, transcript, fat, user_file):
                        b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId",
-                       b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
+                       b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
                        b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 31\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 33\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -132,6 +132,7 @@ def exercise(client, transcript, fat, user_file):
                 assert "OLÁ € 😀\r\n".encode() in printed, printed
                 assert printed.count("€".encode()) == 1 and b"ZOL" not in printed
                 assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
+        print("Door Win64 console code page: explicit UTF-8, unsupported IDs and unchanged last error verified.")
         print("Door Win64 launch: narrow and wide arguments, empty environment ownership and process reset verified.")
         print("Door Win64 paths: virtual volume root, image path, truncation and argument separation verified.")
         print("Door Win64 file metadata: 4097 bytes, leap-day FILETIMEs, root defaults and per-run budget verified.")
@@ -537,7 +538,7 @@ def main():
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
                             "/export:HeapAlloc", "/export:HeapFree", "/export:GetLastError",
                             "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode", "/export:WriteConsoleW",
-                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
+                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",

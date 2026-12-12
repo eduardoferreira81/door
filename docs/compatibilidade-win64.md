@@ -6,8 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão `08ea3a7`, o binário importa **147 entradas de KERNEL32.dll**: o
-registro do Door reconhece **38** delas e ainda não reconhece **109**. São
+Na revisão com as consultas de página de código do console, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **44** delas
+e ainda não reconhece **103** (42 reconhecidas antes dessas duas consultas). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -27,8 +28,7 @@ Focos seguintes:
    Só o último componente aceita `*` e `?`, sem nomes longos nem todas as
    regras DOS. Há uma busca ativa por tarefa, até 128 chamadas de busca por
    execução e até 160 leituras de setor por busca. O identificador de busca
-   não pode ser fechado via `CloseHandle`. O número de importações acima
-   refere-se à medição na revisão indicada, não à contagem desta revisão.
+   não pode ser fechado via `CloseHandle`.
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew).
 2. Medir lacunas de inicialização em relógio, sincronização e resolução de
    módulos, sem declarar suporte para operações que o Door não oferece.
