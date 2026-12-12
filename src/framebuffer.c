@@ -936,6 +936,43 @@ void door_frame_files_entry(const DoorFrame *f) {
     round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
     file_text(f, x+24, y+328, "ARQUIVOS   F9", 1, 0xf3efff);
 }
+static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x, unsigned y) {
+    const DoorFileRow *entry = v->rows + v->selected;
+    file_text(f, x+37, y+71, entry->name, 1, 0xf3efff);
+    round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
+    file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
+    round_box(f, x+24, y+111, 648, 218, 8, 0x20365a);
+    size_t pos = 0;
+    if (v->preview != FILES_TEXT || !v->copied) {
+        const char *note = v->preview == FILES_READ_ERROR ? "NAO FOI POSSIVEL LER O ARQUIVO" :
+                           v->preview == FILES_UNSUPPORTED ? "PREVIA DISPONIVEL PARA TXT ASCII" :
+                           "ARQUIVO VAZIO";
+        file_text(f, x+38, y+127, note, 2, 0xf3efff);
+    } else {
+        enum { COLUMNS = 50, LINES = 11 };
+        for (unsigned row = 0; row < LINES && pos < v->copied; ++row) {
+            char line[COLUMNS+1];
+            unsigned col = 0;
+            while (pos < v->copied) {
+                const unsigned char c = v->prefix[pos];
+                if (c == '\n' || c == '\r') {
+                    ++pos;
+                    if (c == '\r' && pos < v->copied && v->prefix[pos] == '\n') ++pos;
+                    break;
+                }
+                if (col == COLUMNS) break;
+                ++pos;
+                line[col++] = c == '\t' ? ' ' : (char)c;
+            }
+            line[col] = 0;
+            file_text(f, x+38, y+127+row*17, line, 2, 0xf3efff);
+        }
+    }
+    file_text(f, x+25, y+352, "ESC OU BACKSPACE: VOLTAR A LISTA", 1, 0xa9badb);
+    if (v->preview == FILES_TEXT && (v->more_text || pos < v->copied))
+        file_text(f, x+543, y+352, "PREVIA PARCIAL", 1, 0x79dcff);
+}
+
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     const unsigned x = (f->width-696)/2, y = (f->height-376)/2;
     window_shadow(f, x, y, 696, 376);
@@ -946,6 +983,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     round_box(f, x+616, y+17, 56, 27, 8, 0x234879);
     file_text(f, x+629, y+27, "FECHAR", 1, 0xf3efff);
     round_box(f, x+24, y+59, 648, 34, 8, 0x20365a);
+    if (v->preview != FILES_LIST) { files_preview(f, v, x, y); return; }
     file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
     file_text(f, x+55, y+71, v->path, 1, 0xf3efff);
     if (v->path[0]) {
@@ -985,7 +1023,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             file_text(f, x+582, top+11, "BYTES", 1, 0xa9badb);
         }
     }
-    file_text(f, x+25, y+352, "SETAS: SELECIONAR  ENTER: ABRIR PASTA  ESC: FECHAR", 1, 0xa9badb);
+    file_text(f, x+25, y+352, "SETAS: SELECIONAR  ENTER: ABRIR  ESC: FECHAR", 1, 0xa9badb);
     if (v->count) {
         /* At most two digits apiece: DOOR_FILES_CAP is 48. */
         const unsigned first = v->offset + 1;

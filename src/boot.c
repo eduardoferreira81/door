@@ -512,6 +512,7 @@ static void files_toggle(void) {
     start_open = false;
     files_open = true;
     files_view.path[0] = 0;
+    files_view.preview = FILES_LIST;
     files_reads = 160;
     files_view.ready = door_fat_mount(&files_volume, files_read_sector, files_pool) == DOOR_FAT_OK;
     files_list();
@@ -576,6 +577,51 @@ static void files_select(unsigned row) {
     desktop_refresh();
 }
 
+static void files_back_from_preview(void) {
+    files_view.preview = FILES_LIST;
+    desktop_refresh();
+    serial_write("DOOR_FILES_PREVIEW_CLOSED\r\n");
+}
+
+static void files_open_selected(void) {
+    if (files_view.selected >= files_view.count) return;
+    const DoorFileRow *row = files_view.rows + files_view.selected;
+    if (row->directory) { files_navigate(false); return; }
+    unsigned len = 0;
+    while (row->name[len]) ++len;
+    files_view.copied = 0;
+    files_view.more_text = false;
+    files_view.preview = FILES_UNSUPPORTED;
+    if (len > 4 && row->name[len-4] == '.' && row->name[len-3] == 'T' &&
+        row->name[len-2] == 'X' && row->name[len-1] == 'T') {
+        char path[sizeof files_view.path + sizeof row->name + 1];
+        unsigned n = 0;
+        while (files_view.path[n]) { path[n] = files_view.path[n]; ++n; }
+        if (n) path[n++] = '/';
+        for (unsigned i = 0; i <= len; ++i) path[n+i] = row->name[i];
+        files_reads = 160;
+        uint32_t bytes = 0;
+        size_t copied = 0;
+        if (door_fat_prefix(&files_volume, path, files_view.prefix, sizeof files_view.prefix,
+                            &copied, &bytes) == DOOR_FAT_OK) {
+            bool ascii = true;
+            for (size_t i = 0; i < copied; ++i) {
+                const unsigned char c = files_view.prefix[i];
+                if ((c < 32 || c > 126) && c != '\r' && c != '\n' && c != '\t') ascii = false;
+            }
+            if (ascii) {
+                files_view.preview = FILES_TEXT;
+                files_view.copied = copied;
+                files_view.more_text = bytes > copied;
+            }
+        } else files_view.preview = FILES_READ_ERROR;
+    }
+    desktop_refresh();
+    serial_write(files_view.preview == FILES_TEXT ? "DOOR_FILES_PREVIEW_TEXT\r\n" :
+                 files_view.preview == FILES_READ_ERROR ? "DOOR_FILES_PREVIEW_ERROR\r\n" :
+                                                          "DOOR_FILES_PREVIEW_UNSUPPORTED\r\n");
+}
+
 static void desktop_start_activate(unsigned item) {
     if (item == DOOR_START_FILES) files_toggle();
     else if (item < DOOR_START_ITEMS) desktop_action(1 + (int)item);
@@ -585,12 +631,15 @@ static int desktop_click(unsigned x, unsigned y) {
     if (files_open) {
         const unsigned left = (boot_frame.width-696)/2, top = (boot_frame.height-376)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
-        else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) files_navigate(true);
+        else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
+            if (files_view.preview != FILES_LIST) files_back_from_preview();
+            else files_navigate(true);
+        } else if (files_view.preview != FILES_LIST) return -1;
         else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
             if (row < files_view.count) {
                 files_select(row);
-                if (files_view.rows[row].directory) files_navigate(false);
+                files_open_selected();
             }
         }
         return -1;
@@ -677,9 +726,14 @@ static int console_read(void) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
         if (key == DOOR_KEY_F9) { files_toggle(); return -1; }
         if (files_open) {
+            if (files_view.preview != FILES_LIST) {
+                if (key == DOOR_KEY_ALT_F4) files_toggle();
+                else if (key == 27 || key == 8) files_back_from_preview();
+                return -1;
+            }
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
             else if (key == 8) files_navigate(true);
-            else if (key == '\r') files_navigate(false);
+            else if (key == '\r') files_open_selected();
             else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
                 const bool last = key == DOOR_KEY_END;
                 files_select(last ? files_view.count-1 : 0);

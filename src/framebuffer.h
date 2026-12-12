@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 enum { DOOR_PIXEL_RGB = 0, DOOR_PIXEL_BGR = 1 };
 typedef struct {
@@ -20,7 +21,8 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
 typedef struct { unsigned x, y, w, h; } DoorWindow;
-enum { DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48 };
+enum { DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024 };
+enum DoorFilesPreview { FILES_LIST, FILES_TEXT, FILES_UNSUPPORTED, FILES_READ_ERROR };
 typedef struct {
     char name[13];
     uint32_t bytes;
@@ -31,6 +33,10 @@ typedef struct {
     char path[52];
     DoorFileRow rows[DOOR_FILES_CAP];
     unsigned count, selected, offset;
+    enum DoorFilesPreview preview;
+    unsigned char prefix[DOOR_FILES_PREFIX];
+    size_t copied;
+    bool more_text;
     bool ready, readable, limited;
 } DoorFilesView;
 void door_frame_files_entry(const DoorFrame *);

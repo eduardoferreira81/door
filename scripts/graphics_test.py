@@ -178,6 +178,28 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
         execute(channel, "screendump", {"filename": str(nested), "format": "png"})
         with Image.open(nested) as frame:
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        text_preview = out / "door-files-text-preview.png"
+        execute(channel, "screendump", {"filename": str(text_preview), "format": "png"})
+        with Image.open(text_preview) as frame:
+            frame = frame.convert("RGB")
+            # First glyph D of the actual file, expressed in the 5x7 glyph with 2x scale.
+            for row, bits in enumerate([30,17,17,17,17,17,30]):
+                for pixel in range(5):
+                    expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                    assert frame.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+        send_key(channel, "esc")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        preview_closed = out / "door-files-preview-closed.png"
+        execute(channel, "screendump", {"filename": str(preview_closed), "format": "png"})
+        with Image.open(nested) as before, Image.open(preview_closed) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "down")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_UNSUPPORTED\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
         print("Door Files: read-only FAT16 root, file sizes and dates, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
@@ -1186,6 +1208,9 @@ def main():
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(sample), "::LEIA.TXT"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::PROJETOS/NOTAS.TXT"], check=True)
+            binary = directory / "binary.dat"
+            binary.write_bytes(b"Not plain text\x00!")
+            subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)
             for index in range(9):
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
                                check=True)
