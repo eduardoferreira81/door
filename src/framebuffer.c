@@ -1020,6 +1020,18 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
         file_text(f, x+349, y+352, "LIMITE: 1024 BYTES", 1, 0x79dcff);
 }
 
+/* Selection and preview scrolling touch only the opaque body. Keep the
+   wallpaper, shadow, title and path untouched even during key repeat. */
+void door_frame_files_body_damage(const DoorFrame *f, DoorFrame *draw) {
+    const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
+    *draw = *f;
+    draw->clipped = true;
+    draw->clip_x0 = x+24;
+    draw->clip_x1 = x+672;
+    draw->clip_y0 = y+100;
+    draw->clip_y1 = y+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H;
+}
+
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
     window_shadow(f, x, y, DOOR_FILES_WIDTH, DOOR_FILES_HEIGHT);

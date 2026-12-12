@@ -583,9 +583,18 @@ static void files_navigate(enum DoorFilesDestination destination) {
                  up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
 }
 
+static void files_refresh_body(void) {
+    DoorFrame region;
+    door_frame_files_body_damage(&boot_frame, &region);
+    door_frame_pointer_hide(&boot_frame);
+    door_frame_files(&region, &files_view);
+    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+}
+
 static void files_select(unsigned row) {
+    if (row == files_view.selected) return;
     files_focus(row);
-    desktop_refresh();
+    files_refresh_body();
 }
 
 static void files_page(bool down) {
@@ -635,7 +644,7 @@ static void files_scroll_preview(int key) {
     } else return;
     if (next != old) {
         files_view.preview_top = next;
-        desktop_refresh();
+        files_refresh_body();
     }
     serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
 }

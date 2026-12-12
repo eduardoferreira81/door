@@ -50,6 +50,7 @@ typedef struct {
 } DoorFilesView;
 void door_frame_files_entry(const DoorFrame *);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
+void door_frame_files_body_damage(const DoorFrame *, DoorFrame *);
 bool door_files_preview_can_page(const DoorFilesView *, bool down);
 unsigned door_files_count_preview_lines(const DoorFilesView *);
 void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,

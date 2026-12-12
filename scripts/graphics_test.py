@@ -261,8 +261,15 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             send_key(channel, key)
             await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
             execute(channel, "screendump", {"filename": str(destination), "format": "png"})
-            with Image.open(destination) as screenshot:
+            with Image.open(destination) as screenshot, Image.open(text_preview) as first:
                 rgb = screenshot.convert("RGB")
+                original = first.convert("RGB")
+                # Keyboard scroll must retain the header, shadow and desktop
+                # pixel for pixel, including the stationary PS/2 pointer.
+                for rect in ((0, 0, w, top+100), (0, top+367, w, h),
+                             (0, top+100, left+24, top+367),
+                             (left+672, top+100, w, top+367)):
+                    assert rgb.crop(rect).tobytes() == original.crop(rect).tobytes()
                 for row, bits in enumerate(glyph):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
