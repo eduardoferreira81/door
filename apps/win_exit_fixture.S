@@ -133,6 +133,9 @@ GetFileTime:
     .globl FileTimeToSystemTime
 FileTimeToSystemTime:
     ud2
+    .globl SystemTimeToFileTime
+SystemTimeToFileTime:
+    ud2
     .globl GetFullPathNameW
 GetFullPathNameW:
     ud2

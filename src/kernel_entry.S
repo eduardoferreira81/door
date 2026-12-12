@@ -2241,6 +2241,106 @@ door_win_filetime_to_system:
 .Lwincal_month_lengths:
     .byte 31,28,31,30,31,30,31,31,30,31,30,31
 
+    /* Calendar input is UTC, with millisecond precision. The weekday
+       field is deliberately ignored. Publish only a validated result. */
+    .globl door_win_system_to_filetime
+door_win_system_to_filetime:
+    testq %rcx, %rcx
+    jz .Lwin_read_param
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    pushq %rbx
+    pushq %rsi
+    movq %rcx, %r8
+    movq %rdx, %r9
+    movzwl (%r8), %ebx
+    cmpl $1601, %ebx
+    jb .Lwinfromcal_invalid
+    cmpl $30827, %ebx
+    ja .Lwinfromcal_invalid
+    /* Days in complete years since 1601; remove the 388 leap days
+       before the epoch from the proleptic Gregorian count. */
+    leal -1601(%rbx), %eax
+    imull $365, %eax, %r10d
+    leal -1(%rbx), %esi
+    movl %esi, %eax
+    shrl $2, %eax
+    leal -388(%r10,%rax), %r10d
+    movl %esi, %eax
+    xorl %edx, %edx
+    movl $100, %ecx
+    divl %ecx
+    subl %eax, %r10d
+    shrl $2, %eax
+    addl %eax, %r10d
+    xorl %r11d, %r11d
+    testl $3, %ebx
+    jnz .Lwinfromcal_month
+    movl %ebx, %eax
+    xorl %edx, %edx
+    divl %ecx
+    testl %edx, %edx
+    jnz .Lwinfromcal_leap
+    testl $3, %eax
+    jnz .Lwinfromcal_month
+.Lwinfromcal_leap:
+    movl $1, %r11d
+.Lwinfromcal_month:
+    movzwl 2(%r8), %ebx
+    decl %ebx
+    cmpl $11, %ebx
+    ja .Lwinfromcal_invalid
+    leaq .Lwincal_month_lengths(%rip), %rsi
+    xorl %ecx, %ecx
+.Lwinfromcal_count_month:
+    movzbl (%rsi,%rcx), %eax
+    cmpl $1, %ecx
+    jne .Lwinfromcal_check_month
+    addl %r11d, %eax
+.Lwinfromcal_check_month:
+    cmpl %ebx, %ecx
+    je .Lwinfromcal_day
+    addl %eax, %r10d
+    incl %ecx
+    jmp .Lwinfromcal_count_month
+.Lwinfromcal_day:
+    movzwl 6(%r8), %ecx
+    decl %ecx
+    cmpl %eax, %ecx
+    jae .Lwinfromcal_invalid
+    addl %ecx, %r10d
+    movzwl 8(%r8), %eax
+    cmpl $23, %eax
+    ja .Lwinfromcal_invalid
+    movzwl 10(%r8), %ecx
+    cmpl $59, %ecx
+    ja .Lwinfromcal_invalid
+    imull $60, %eax, %eax
+    addl %ecx, %eax
+    movzwl 12(%r8), %ecx
+    cmpl $59, %ecx
+    ja .Lwinfromcal_invalid
+    imull $60, %eax, %eax
+    addl %ecx, %eax
+    movzwl 14(%r8), %ecx
+    cmpl $999, %ecx
+    ja .Lwinfromcal_invalid
+    imull $1000, %eax, %eax
+    addl %ecx, %eax
+    imulq $10000, %rax, %rax
+    movabsq $864000000000, %rcx
+    imulq %rcx, %r10
+    addq %r10, %rax
+    movq %rax, (%r9)
+    popq %rsi
+    popq %rbx
+    movl $1, %eax
+    ret
+.Lwinfromcal_invalid:
+    popq %rsi
+    popq %rbx
+    jmp .Lwin_read_param
+
     /* Lexical normalization in ring 3. The current directory is always D:\.
        Stage before writing so that input and output may be the same buffer. */
     .globl door_win_full_path_w

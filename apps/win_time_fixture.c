@@ -5,6 +5,7 @@ typedef struct {
     unsigned short year, month, week, day, hour, minute, second, millisecond;
 } SystemTime;
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
+__declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
 __declspec(dllimport) void *CreateFileW(const unsigned short *, U32, U32, void *, U32, U32, void *);
 __declspec(dllimport) int CloseHandle(void *);
 __declspec(dllimport) int GetFileTime(void *, FileTime *, FileTime *, FileTime *);
@@ -59,5 +60,18 @@ void win_time(void) {
         !same(sys,2000,2,2,29,23,59,58,123) ||
         FileTimeToSystemTime(0, &sys) || FileTimeToSystemTime(&epoch, 0) ||
         GetLastError() != 87 || !same(sys,2000,2,2,29,23,59,58,123)) ExitProcess(107);
+    FileTime back = filetime(17);
+    sys.week = 0xffff; /* ignored even when outside the valid day-of-week range */
+    SetLastError(721);
+    if (!SystemTimeToFileTime(&sys, &back) || ticks(back) != 125963423981230000ULL ||
+        GetLastError() != 721) ExitProcess(108);
+    sys.year = 2100; /* not a leap year */
+    if (SystemTimeToFileTime(&sys, &back) || GetLastError() != 87 ||
+        ticks(back) != 125963423981230000ULL) ExitProcess(109);
+    sys = (SystemTime){1601,1,6,1,0,0,0,0};
+    if (!SystemTimeToFileTime(&sys, &back) || ticks(back)) ExitProcess(110);
+    sys.second = 60;
+    if (SystemTimeToFileTime(&sys, &back) || SystemTimeToFileTime(0, &back) ||
+        SystemTimeToFileTime(&sys, 0) || ticks(back) || GetLastError() != 87) ExitProcess(111);
     ExitProcess(104);
 }

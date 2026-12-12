@@ -7,8 +7,8 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 Com a conversão de datas de arquivo, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **50** delas
-e ainda não reconhece **97**. São
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **51** delas
+e ainda não reconhece **96**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -22,7 +22,12 @@ cópias dele no repositório nem nos artefatos de CI.
 inteiramente em modo usuário. Não lê o relógio, o fuso do hospedeiro ou o
 disco. O teste usa uma data do FAT16 e instantes sintéticos, inclusive
 2000 bissexto e 2100 não bissexto, truncando frações de milissegundo.
-[Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-filetimetosystemtime).
+[Contrato de FILETIME para calendário](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-filetimetosystemtime).
+`SystemTimeToFileTime` faz o caminho inverso, limitado a anos de 1601 a
+30827, com a validação gregoriana dos campos. Ignora o dia da semana e
+preserva a saída ao rejeitar uma data. Não consulta o relógio e não
+interpreta fuso ou horário de verão.
+[Contrato de calendário para FILETIME](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetofiletime).
 
 Focos seguintes:
 
