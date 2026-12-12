@@ -577,6 +577,22 @@ static void files_select(unsigned row) {
     desktop_refresh();
 }
 
+// Cycle through the visible directory model, not the underlying disk.
+static void files_jump_to_letter(int key) {
+    unsigned row = files_view.selected;
+    const unsigned count = files_view.count;
+    if (!count || row >= count) return;
+    const int letter = key >= 'a' && key <= 'z' ? key - 'a' + 'A' : key;
+    for (unsigned seen = 0; seen < count; ++seen) {
+        if (++row == count) row = 0;
+        if (files_view.rows[row].name[0] != letter) continue;
+        if (row != files_view.selected) files_select(row);
+        serial_write("DOOR_FILES_LETTER_MATCH\r\n");
+        return;
+    }
+    serial_write("DOOR_FILES_LETTER_MISS\r\n");
+}
+
 static void files_back_from_preview(void) {
     files_view.preview = FILES_LIST;
     desktop_refresh();
@@ -750,6 +766,8 @@ static int console_read(void) {
                 files_select(files_view.selected-1);
             else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
                 files_select(files_view.selected+1);
+            else if ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'))
+                files_jump_to_letter(key);
             return -1;
         }
         if (key == DOOR_KEY_ALT_TAB || key == DOOR_KEY_ALT_F4) {

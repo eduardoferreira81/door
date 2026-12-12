@@ -151,6 +151,31 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
         area = (left+20, top+110, left+670, top+328)
         with Image.open(root) as initial, Image.open(returned) as frame:
             assert frame.convert("RGB").crop(area).tobytes() == initial.convert("RGB").crop(area).tobytes()
+        # E starts at EX00.TXT, then cycles to EX01.TXT. Z has no match
+        # and must leave the selected row and viewport exactly as they were.
+        area = (left+20, top+110, left+670, top+328)
+        for selected in (2, 3):
+            send_key(channel, "e")
+            await_serial(serial, transcript, b"DOOR_FILES_LETTER_MATCH\r\n", 5)
+            jumped = out / "door-files-letter-jump.png"
+            execute(channel, "screendump", {"filename": str(jumped), "format": "png"})
+            with Image.open(jumped) as frame:
+                assert frame.convert("RGB").getpixel((left+28, top+120+selected*30+10)) == (0, 0xc8, 0xff)
+        send_key(channel, "z")
+        await_serial(serial, transcript, b"DOOR_FILES_LETTER_MISS\r\n", 5)
+        missed = out / "door-files-letter-miss.png"
+        execute(channel, "screendump", {"filename": str(missed), "format": "png"})
+        with Image.open(jumped) as before, Image.open(missed) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "end")
+        await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
+        send_key(channel, "e")
+        await_serial(serial, transcript, b"DOOR_FILES_LETTER_MATCH\r\n", 5)
+        wrapped = out / "door-files-letter-wrap.png"
+        execute(channel, "screendump", {"filename": str(wrapped), "format": "png"})
+        with Image.open(wrapped) as frame:
+            # The previous viewport ends at ARQUIVO. From there E wraps to EX00.TXT.
+            assert frame.convert("RGB").getpixel((left+28, top+120+10)) == (0, 0xc8, 0xff)
         send_key(channel, "end")
         await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
         scrolled = out / "door-files-scrolled.png"
@@ -202,7 +227,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk):
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
-        print("Door Files: read-only FAT16 root, file sizes and dates, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
+        print("Door Files: read-only FAT16 root, file sizes and dates, letter jump, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
     send_key(channel, "esc")

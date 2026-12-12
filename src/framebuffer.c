@@ -1036,7 +1036,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             v->limited ? '+' : ' ', 0,
         };
         file_text(f, x+610, y+104, range, 1, 0x79dcff);
-        file_text(f, x+491, y+352, "HOME/END: EXTREMOS", 1, 0xa9badb);
+        file_text(f, x+350, y+352, "A-Z: IR AO NOME  HOME/END: EXTREMOS", 1, 0xa9badb);
     }
     if (v->limited) file_text(f, x+543, y+336, "LISTAGEM LIMITADA", 1, 0x79dcff);
 }
