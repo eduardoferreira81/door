@@ -609,6 +609,26 @@ static void files_back_from_preview(void) {
     serial_write("DOOR_FILES_PREVIEW_CLOSED\r\n");
 }
 
+static void files_scroll_preview(int key) {
+    if (files_view.preview != FILES_TEXT || files_view.preview_lines <= DOOR_FILES_TEXT_ROWS) return;
+    const unsigned last = files_view.preview_lines - DOOR_FILES_TEXT_ROWS, old = files_view.preview_top;
+    unsigned next = old;
+    if (key == DOOR_KEY_HOME) next = 0;
+    else if (key == DOOR_KEY_END) next = last;
+    else if (key == DOOR_KEY_UP || key == DOOR_KEY_PAGE_UP) {
+        const unsigned step = key == DOOR_KEY_UP ? 1 : DOOR_FILES_TEXT_ROWS;
+        next = old < step ? 0 : old - step;
+    } else if (key == DOOR_KEY_DOWN || key == DOOR_KEY_PAGE_DOWN) {
+        const unsigned step = key == DOOR_KEY_DOWN ? 1 : DOOR_FILES_TEXT_ROWS;
+        next = last - old < step ? last : old + step;
+    } else return;
+    if (next != old) {
+        files_view.preview_top = next;
+        desktop_refresh();
+    }
+    serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
+}
+
 static void files_open_selected(void) {
     if (files_view.selected >= files_view.count) return;
     const DoorFileRow *row = files_view.rows + files_view.selected;
@@ -616,6 +636,7 @@ static void files_open_selected(void) {
     unsigned len = 0;
     while (row->name[len]) ++len;
     files_view.copied = 0;
+    files_view.preview_top = files_view.preview_lines = 0;
     files_view.more_text = false;
     files_view.preview = FILES_UNSUPPORTED;
     if (len > 4 && row->name[len-4] == '.' && row->name[len-3] == 'T' &&
@@ -638,6 +659,7 @@ static void files_open_selected(void) {
             if (ascii) {
                 files_view.preview = FILES_TEXT;
                 files_view.copied = copied;
+                files_view.preview_lines = door_files_count_preview_lines(&files_view);
                 files_view.more_text = bytes > copied;
             }
         } else files_view.preview = FILES_READ_ERROR;
@@ -761,6 +783,7 @@ static int console_read(void) {
             if (files_view.preview != FILES_LIST) {
                 if (key == DOOR_KEY_ALT_F4) files_toggle();
                 else if (key == 27 || key == 8) files_back_from_preview();
+                else files_scroll_preview(key);
                 return -1;
             }
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();

@@ -936,41 +936,69 @@ void door_frame_files_entry(const DoorFrame *f) {
     round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
     file_text(f, x+24, y+328, "ARQUIVOS   F9", 1, 0xf3efff);
 }
+/* Measure and draw using the same line iterator. It always advances on
+   nonempty input, including blank lines and exact-width CRLF endings. */
+static size_t files_preview_line(const DoorFilesView *v, size_t pos, char *line) {
+    unsigned col = 0;
+    while (pos < v->copied) {
+        const unsigned char c = v->prefix[pos];
+        if (c == '\n' || c == '\r') {
+            ++pos;
+            if (c == '\r' && pos < v->copied && v->prefix[pos] == '\n') ++pos;
+            break;
+        }
+        if (col == DOOR_FILES_TEXT_COLS) break;
+        if (line) line[col] = c == '\t' ? ' ' : (char)c;
+        ++col;
+        ++pos;
+    }
+    if (line) line[col] = 0;
+    return pos;
+}
+
+unsigned door_files_count_preview_lines(const DoorFilesView *v) {
+    unsigned lines = 0;
+    for (size_t pos = 0; pos < v->copied; ++lines) pos = files_preview_line(v, pos, NULL);
+    return lines;
+}
+
+static void file_text_number4(char out[4], unsigned n) {
+    for (unsigned i = 4; i > 0; n /= 10) out[--i] = (char)('0' + n % 10);
+}
+
 static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x, unsigned y) {
     const DoorFileRow *entry = v->rows + v->selected;
     file_text(f, x+37, y+71, entry->name, 1, 0xf3efff);
     round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
     file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     round_box(f, x+24, y+111, 648, 218, 8, 0x20365a);
-    size_t pos = 0;
     if (v->preview != FILES_TEXT || !v->copied) {
         const char *note = v->preview == FILES_READ_ERROR ? "NAO FOI POSSIVEL LER O ARQUIVO" :
                            v->preview == FILES_UNSUPPORTED ? "PREVIA DISPONIVEL PARA TXT ASCII" :
                            "ARQUIVO VAZIO";
         file_text(f, x+38, y+127, note, 2, 0xf3efff);
     } else {
-        enum { COLUMNS = 50, LINES = 11 };
-        for (unsigned row = 0; row < LINES && pos < v->copied; ++row) {
-            char line[COLUMNS+1];
-            unsigned col = 0;
-            while (pos < v->copied) {
-                const unsigned char c = v->prefix[pos];
-                if (c == '\n' || c == '\r') {
-                    ++pos;
-                    if (c == '\r' && pos < v->copied && v->prefix[pos] == '\n') ++pos;
-                    break;
-                }
-                if (col == COLUMNS) break;
-                ++pos;
-                line[col++] = c == '\t' ? ' ' : (char)c;
-            }
-            line[col] = 0;
+        size_t pos = 0;
+        for (unsigned row = 0; row < v->preview_top && pos < v->copied; ++row)
+            pos = files_preview_line(v, pos, NULL);
+        for (unsigned row = 0; row < DOOR_FILES_TEXT_ROWS && pos < v->copied; ++row) {
+            char line[DOOR_FILES_TEXT_COLS+1];
+            pos = files_preview_line(v, pos, line);
             file_text(f, x+38, y+127+row*17, line, 2, 0xf3efff);
+        }
+        if (v->preview_lines > DOOR_FILES_TEXT_ROWS) {
+            const unsigned page_end = v->preview_top + DOOR_FILES_TEXT_ROWS;
+            char range[] = "LINHAS 0000-0000/0000";
+            file_text_number4(range+7, v->preview_top+1);
+            file_text_number4(range+12, page_end);
+            file_text_number4(range+17, v->preview_lines);
+            file_text(f, x+521, y+337, range, 1, 0x79dcff);
+            file_text(f, x+25, y+337, "SETAS E PGUP/PGDN: ROLAR   HOME/END: EXTREMOS", 1, 0xa9badb);
         }
     }
     file_text(f, x+25, y+352, "ESC OU BACKSPACE: VOLTAR A LISTA", 1, 0xa9badb);
-    if (v->preview == FILES_TEXT && (v->more_text || pos < v->copied))
-        file_text(f, x+543, y+352, "PREVIA PARCIAL", 1, 0x79dcff);
+    if (v->preview == FILES_TEXT && v->more_text)
+        file_text(f, x+543, y+352, "LIMITE: 1024 BYTES", 1, 0x79dcff);
 }
 
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {

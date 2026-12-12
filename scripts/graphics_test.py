@@ -234,6 +234,26 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                 for pixel in range(5):
                     expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
                     assert frame.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+        def expect_first_glyph(key, glyph, destination):
+            send_key(channel, key)
+            await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+            execute(channel, "screendump", {"filename": str(destination), "format": "png"})
+            with Image.open(destination) as screenshot:
+                rgb = screenshot.convert("RGB")
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                        assert rgb.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+
+        letter_d = [30,17,17,17,17,17,30]
+        letter_b = [30,17,17,30,17,17,30]
+        letter_z = [31,1,2,4,8,16,31]
+        capture_scroll = out / "door-files-preview-scroll.png"
+        expect_first_glyph("down", letter_b, out / "door-files-preview-line.png")
+        expect_first_glyph("pgdn", letter_z, capture_scroll)
+        expect_first_glyph("pgdn", letter_z, out / "door-files-preview-clamped.png")
+        expect_first_glyph("home", letter_d, out / "door-files-preview-top.png")
+        expect_first_glyph("end", letter_z, out / "door-files-preview-end.png")
         send_key(channel, "esc")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"
@@ -1253,7 +1273,10 @@ def main():
             os.utime(sample, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(sample), "::LEIA.TXT"],
                            check=True, env={**os.environ, "TZ": "UTC"})
-            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::PROJETOS/NOTAS.TXT"], check=True)
+            notes = directory / "notes.txt"
+            notes.write_bytes(b"Door preview\r\nBounded scroll\ttext\n" +
+                              b"Context\n"*9 + b"Zoom to the last screen\r\n" + b"More context\n"*10)
+            subprocess.run(["mcopy", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.TXT"], check=True)
             binary = directory / "binary.dat"
             binary.write_bytes(b"Not plain text\x00!")
             subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)

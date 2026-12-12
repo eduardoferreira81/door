@@ -23,6 +23,7 @@ void door_frame_draw(const DoorFrame *);
 typedef struct { unsigned x, y, w, h; } DoorWindow;
 enum {
     DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
+    DOOR_FILES_TEXT_ROWS = 11, DOOR_FILES_TEXT_COLS = 50,
     DOOR_FILES_WIDTH = 696, DOOR_FILES_HEIGHT = 376,
     DOOR_FILES_PREV_X = 470, DOOR_FILES_NEXT_X = 573,
     DOOR_FILES_PAGE_Y = 342, DOOR_FILES_PAGE_W = 99, DOOR_FILES_PAGE_H = 25,
@@ -41,11 +42,13 @@ typedef struct {
     enum DoorFilesPreview preview;
     unsigned char prefix[DOOR_FILES_PREFIX];
     size_t copied;
+    unsigned preview_top, preview_lines;
     bool more_text;
     bool ready, readable, limited;
 } DoorFilesView;
 void door_frame_files_entry(const DoorFrame *);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
+unsigned door_files_count_preview_lines(const DoorFilesView *);
 void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
                               const DoorWindow *before, const DoorWindow *after);
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
