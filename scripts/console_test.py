@@ -765,7 +765,9 @@ def main():
             ro_rva = int.from_bytes(writable[table+52:table+56], "little")
             iat_rva = int.from_bytes(writable[h+24+112+12*8:h+24+116+12*8], "little")
             assert iat_rva - ro_rva >= 8192
-            assert 4096 < len(writable) <= 32768
+            # A small linked fixture can cross a 512-byte boundary as imports grow.
+            # Keep it below 64 KiB and separate from the relocated code at 512 KiB.
+            assert 4096 < len(writable) <= 64 * 1024, len(writable)
             far = bytearray(writable)
             address = int.from_bytes(far[table+20:table+24], "little")
             length = int.from_bytes(far[table+16:table+20], "little")
