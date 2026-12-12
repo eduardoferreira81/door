@@ -130,6 +130,9 @@ SetFilePointerEx:
     .globl GetFileTime
 GetFileTime:
     ud2
+    .globl FileTimeToSystemTime
+FileTimeToSystemTime:
+    ud2
     .globl GetFullPathNameW
 GetFullPathNameW:
     ud2

@@ -152,7 +152,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             times = command(b"runpe APPS/TIME.EXE\r")
             assert b"Codigo de saida: 104\r\n" in times, times
-        print("Door Win64 GetFileTime: precise FAT dates, optional outputs, closed handles and unchanged file cursor verified.")
+        print("Door Win64 GetFileTime: FAT dates, optional outputs, unchanged cursor; UTC SYSTEMTIME epoch, leap rules, millisecond truncation and invalid inputs verified.")
         for _ in range(2):
             path = command(b"runpe APPS/PATH.EXE\r")
             assert b"Codigo de saida: 112\r\n" in path, path
@@ -543,6 +543,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
+                            "/export:FileTimeToSystemTime",
                             "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",

@@ -2144,6 +2144,103 @@ door_win_file_time:
     movq 16(%r10), %r11
     movq %r11, (%r9)
     jmp .Lwin_file_u64_done
+    /* FILETIME is 100 ns since 1601-01-01 (Monday). The conversion
+       touches guest pointers in ring 3 only and does not access a clock. */
+    .globl door_win_filetime_to_system
+door_win_filetime_to_system:
+    testq %rcx, %rcx
+    jz .Lwin_read_param
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    movq (%rcx), %rax
+    testq %rax, %rax
+    js .Lwin_read_param
+    pushq %rbx
+    pushq %rsi
+    movq %rdx, %r9                  /* SYSTEMTIME */
+    xorl %edx, %edx
+    movl $10000, %ecx
+    divq %rcx                       /* Truncate sub-millisecond ticks. */
+    xorl %edx, %edx
+    movl $86400000, %ecx
+    divq %rcx                       /* Whole days fit in 32 bits. */
+    movl %edx, %r11d               /* Milliseconds within day. */
+    movl %eax, %r10d
+    incl %eax
+    xorl %edx, %edx
+    movl $7, %ecx
+    divl %ecx
+    movw %dx, 4(%r9)                /* Sunday = 0, Monday = 1. */
+    movl %r10d, %eax
+    xorl %edx, %edx
+    movl $146097, %ecx              /* Eliminate full Gregorian cycles. */
+    divl %ecx
+    imull $400, %eax, %ebx
+    addl $1601, %ebx
+    movl %edx, %r10d
+.Lwincal_year:
+    xorl %r8d, %r8d
+    testl $3, %ebx
+    jnz .Lwincal_year_days
+    movl %ebx, %eax
+    xorl %edx, %edx
+    movl $100, %ecx
+    divl %ecx
+    testl %edx, %edx
+    jnz .Lwincal_leap
+    testl $3, %eax                  /* If divisible by 100, also by 400. */
+    jnz .Lwincal_year_days
+.Lwincal_leap:
+    movl $1, %r8d
+.Lwincal_year_days:
+    leal 365(%r8), %eax
+    cmpl %eax, %r10d
+    jb .Lwincal_month_start
+    subl %eax, %r10d
+    incl %ebx
+    jmp .Lwincal_year
+.Lwincal_month_start:
+    movw %bx, (%r9)
+    xorl %esi, %esi
+    leaq .Lwincal_month_lengths(%rip), %rbx
+.Lwincal_month:
+    movzbl (%rbx,%rsi), %eax
+    cmpl $1, %esi
+    jne .Lwincal_month_days
+    addl %r8d, %eax
+.Lwincal_month_days:
+    incl %esi
+    cmpl %eax, %r10d
+    jb .Lwincal_day
+    subl %eax, %r10d
+    jmp .Lwincal_month
+.Lwincal_day:
+    movw %si, 2(%r9)
+    incl %r10d
+    movw %r10w, 6(%r9)
+    movl %r11d, %eax
+    xorl %edx, %edx
+    movl $3600000, %ecx
+    divl %ecx
+    movw %ax, 8(%r9)
+    movl %edx, %eax
+    xorl %edx, %edx
+    movl $60000, %ecx
+    divl %ecx
+    movw %ax, 10(%r9)
+    movl %edx, %eax
+    xorl %edx, %edx
+    movl $1000, %ecx
+    divl %ecx
+    movw %ax, 12(%r9)
+    movw %dx, 14(%r9)
+    popq %rsi
+    popq %rbx
+    movl $1, %eax
+    ret
+.Lwincal_month_lengths:
+    .byte 31,28,31,30,31,30,31,31,30,31,30,31
+
     /* Lexical normalization in ring 3. The current directory is always D:\.
        Stage before writing so that input and output may be the same buffer. */
     .globl door_win_full_path_w

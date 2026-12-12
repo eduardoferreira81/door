@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com a busca de arquivos estendida, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **49** delas
-e ainda não reconhece **98** (48 antes de adicionar FindFirstFileExW). São
+Com a conversão de datas de arquivo, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **50** delas
+e ainda não reconhece **97**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -17,6 +17,12 @@ Além das lacunas na API, a imagem inclui seções `.00cfg` e `.fptable`
 fora do subconjunto aceito pelo carregador. Contar todos os nomes não basta
 para iniciar o binário. O teste de referência não o executa e não publica
 cópias dele no repositório nem nos artefatos de CI.
+
+`FileTimeToSystemTime` converte um FILETIME para campos UTC de SYSTEMTIME
+inteiramente em modo usuário. Não lê o relógio, o fuso do hospedeiro ou o
+disco. O teste usa uma data do FAT16 e instantes sintéticos, inclusive
+2000 bissexto e 2100 não bissexto, truncando frações de milissegundo.
+[Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-filetimetosystemtime).
 
 Focos seguintes:
 

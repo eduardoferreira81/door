@@ -405,6 +405,7 @@ extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_
 extern const unsigned char door_win_module_handle_w[], door_win_is_valid_codepage[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
+extern const unsigned char door_win_filetime_to_system[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
 extern const unsigned char door_win_find_first[], door_win_find_first_ex[], door_win_find_next[], door_win_find_close[];
 extern const unsigned char door_win_drive_type[], door_win_drives[], door_win_drive_strings[];
@@ -686,7 +687,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FIND_FIRST] = door_win_find_first,
         [DOOR_WIN_FIND_FIRST_EX] = door_win_find_first_ex,
         [DOOR_WIN_FIND_NEXT] = door_win_find_next,
-        [DOOR_WIN_FIND_CLOSE] = door_win_find_close
+        [DOOR_WIN_FIND_CLOSE] = door_win_find_close,
+        [DOOR_WIN_FILETIME_TO_SYSTEM] = door_win_filetime_to_system
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||

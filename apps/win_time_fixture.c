@@ -1,6 +1,10 @@
 /* Synthetic Win64 guest: deterministic FAT dates for an open virtual file. */
 typedef unsigned long U32;
 typedef struct { U32 low, high; } FileTime;
+typedef struct {
+    unsigned short year, month, week, day, hour, minute, second, millisecond;
+} SystemTime;
+__declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) void *CreateFileW(const unsigned short *, U32, U32, void *, U32, U32, void *);
 __declspec(dllimport) int CloseHandle(void *);
 __declspec(dllimport) int GetFileTime(void *, FileTime *, FileTime *, FileTime *);
@@ -11,6 +15,16 @@ __declspec(dllimport) __declspec(noreturn) void ExitProcess(U32);
 
 static unsigned long long ticks(FileTime time) {
     return (unsigned long long)time.high << 32 | time.low;
+}
+
+static FileTime filetime(unsigned long long v) {
+    return (FileTime){(U32)v, (U32)(v >> 32)};
+}
+
+static int same(SystemTime s, unsigned y, unsigned m, unsigned w, unsigned d,
+                unsigned hh, unsigned mm, unsigned sec, unsigned ms) {
+    return s.year == y && s.month == m && s.week == w && s.day == d &&
+           s.hour == hh && s.minute == mm && s.second == sec && s.millisecond == ms;
 }
 
 void win_time(void) {
@@ -31,5 +45,19 @@ void win_time(void) {
     creation.low = creation.high = 0;
     if (GetFileTime(file, &creation, 0, 0) || ticks(creation) || GetLastError() != 6)
         ExitProcess(103);
+    SystemTime sys;
+    const FileTime epoch = filetime(0), century = filetime(157521023981234560ULL);
+    const FileTime invalid = filetime(0x8000000000000000ULL);
+    SetLastError(729);
+    if (!FileTimeToSystemTime(&epoch, &sys) || !same(sys,1601,1,1,1,0,0,0,0) ||
+        !FileTimeToSystemTime(&access, &sys) || !same(sys,2024,3,5,1,0,0,0,0) ||
+        !FileTimeToSystemTime(&century, &sys) || !same(sys,2100,3,1,1,23,59,58,123) ||
+        GetLastError() != 729) ExitProcess(105);
+    const FileTime leap = filetime(125963423981234560ULL);
+    if (!FileTimeToSystemTime(&leap, &sys) || !same(sys,2000,2,2,29,23,59,58,123)) ExitProcess(106);
+    if (FileTimeToSystemTime(&invalid, &sys) || GetLastError() != 87 ||
+        !same(sys,2000,2,2,29,23,59,58,123) ||
+        FileTimeToSystemTime(0, &sys) || FileTimeToSystemTime(&epoch, 0) ||
+        GetLastError() != 87 || !same(sys,2000,2,2,29,23,59,58,123)) ExitProcess(107);
     ExitProcess(104);
 }
