@@ -32,6 +32,8 @@ __declspec(dllimport) uint32 GetCurrentProcessId(void);
 __declspec(dllimport) uint32 GetCurrentThreadId(void);
 typedef struct { uint32 cb; unsigned char tail[100]; } StartupInfo;
 _Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
+__declspec(dllimport) int AreFileApisANSI(void);
+__declspec(dllimport) int IsThreadAFiber(void);
 __declspec(dllimport) void GetStartupInfoW(StartupInfo *);
 typedef struct {
     unsigned short architecture, reserved;
@@ -327,6 +329,7 @@ void win_print(void) {
         GetLastError() != 6 || process.status != 259 ||
         GetExitCodeProcess(GetCurrentProcess(), 0) || GetLastError() != 87) ExitProcess(82);
     SetLastError(715);
+    if (AreFileApisANSI() != 1 || IsThreadAFiber() || GetLastError() != 715) ExitProcess(85);
     StartupInfo startup;
     volatile unsigned char *bytes = (volatile unsigned char *)&startup;
     for (unsigned i = 0; i < sizeof startup; ++i) bytes[i] = 0xff;

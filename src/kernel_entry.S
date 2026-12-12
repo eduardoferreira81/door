@@ -1230,6 +1230,16 @@ door_win_current_process_id:
 door_win_current_thread_id:
     movl $DOOR_WIN_LAB_THREAD, %eax
     ret
+    .globl door_win_file_apis_ansi
+door_win_file_apis_ansi:
+    /* The lab keeps the default file API code-page selection (ACP). */
+    movl $1, %eax
+    ret
+    .globl door_win_is_thread_fiber
+door_win_is_thread_fiber:
+    /* The single Win64 thread is never converted to a fiber. */
+    xorl %eax, %eax
+    ret
     .globl door_win_startup
 door_win_startup:
     /* The one laboratory process has no inherited startup options. */

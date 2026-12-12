@@ -6,9 +6,8 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Com a conversão de datas de arquivo, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **51** delas
-e ainda não reconhece **96**. São
+O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
+reconhece **53** delas e ainda não reconhece **94**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -28,6 +27,13 @@ disco. O teste usa uma data do FAT16 e instantes sintéticos, inclusive
 preserva a saída ao rejeitar uma data. Não consulta o relógio e não
 interpreta fuso ou horário de verão.
 [Contrato de calendário para FILETIME](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetofiletime).
+
+[AreFileApisANSI](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-arefileapisansi)
+informa a seleção fixa da página de código da aplicação (ACP). O laboratório
+não permite alternar para a página OEM e não adiciona APIs de caminhos `A`.
+[IsThreadAFiber](https://learn.microsoft.com/en-us/windows/win32/api/fibersapi/nf-fibersapi-isthreadafiber)
+retorna falso para a única thread Win64, que não é convertida em fibra.
+As duas consultas preservam o último erro e não consultam o hospedeiro.
 
 Focos seguintes:
 

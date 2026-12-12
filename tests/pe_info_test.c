@@ -42,6 +42,8 @@ int main(void) {
     assert(door_pe_win_api_known("kernel32.dll", "HeapValidate"));
     assert(door_pe_win_api_known("kernel32.dll", "FindFirstFileExW"));
     assert(door_pe_win_api_known("kernel32.dll", "GetExitCodeProcess"));
+    assert(door_pe_win_api_known("KERNEL32.dll", "AreFileApisANSI"));
+    assert(door_pe_win_api_known("kernel32.dll", "IsThreadAFiber"));
     assert(!door_pe_win_api_known("kernel32.dll", "GetExitCodeThread"));
     assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));
     assert(door_pe_win_api_known("KERNEL32.DLL", "IsValidCodePage"));

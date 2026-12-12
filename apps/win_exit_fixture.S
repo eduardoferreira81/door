@@ -61,6 +61,12 @@ GetCurrentThread:
     .globl GetCurrentThreadId
 GetCurrentThreadId:
     ud2
+    .globl AreFileApisANSI
+AreFileApisANSI:
+    ud2
+    .globl IsThreadAFiber
+IsThreadAFiber:
+    ud2
     .globl GetStartupInfoW
 GetStartupInfoW:
     ud2
