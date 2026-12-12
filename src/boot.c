@@ -671,17 +671,8 @@ static void files_open_selected(void) {
         size_t copied = 0;
         if (door_fat_prefix(&files_volume, path, files_view.prefix, sizeof files_view.prefix,
                             &copied, &bytes) == DOOR_FAT_OK) {
-            bool ascii = true;
-            for (size_t i = 0; i < copied; ++i) {
-                const unsigned char c = files_view.prefix[i];
-                if ((c < 32 || c > 126) && c != '\r' && c != '\n' && c != '\t') ascii = false;
-            }
-            if (ascii) {
+            if (door_files_prepare_text(&files_view, copied, bytes))
                 files_view.preview = FILES_TEXT;
-                files_view.copied = copied;
-                files_view.preview_lines = door_files_count_preview_lines(&files_view);
-                files_view.more_text = bytes > copied;
-            }
         } else files_view.preview = FILES_READ_ERROR;
     }
     desktop_refresh();

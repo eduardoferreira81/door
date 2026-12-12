@@ -936,30 +936,119 @@ void door_frame_files_entry(const DoorFrame *f) {
     round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
     file_text(f, x+24, y+328, "ARQUIVOS   F9", 1, 0xf3efff);
 }
-/* Measure and draw using the same line iterator. It always advances on
-   nonempty input, including blank lines and exact-width CRLF endings. */
-static size_t files_preview_line(const DoorFilesView *v, size_t pos, char *line) {
+enum Utf8Step { UTF8_OK, UTF8_INCOMPLETE, UTF8_INVALID };
+
+/* Strict scalar-value UTF-8; do not reinterpret another encoding as text. */
+static enum Utf8Step files_scalar(const unsigned char *s, size_t n,
+                                  uint32_t *out, unsigned *width) {
+    if (!n) return UTF8_INCOMPLETE;
+    const unsigned char first = s[0];
+    if (first < 128) { *out=first; *width=1; return UTF8_OK; }
+    if (first < 0xc2 || first > 0xf4) return UTF8_INVALID;
+    const unsigned bytes = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+    uint32_t cp = first & (0x7fu >> bytes);
+    for (unsigned i = 1; i < bytes; ++i) {
+        if (i >= n) return UTF8_INCOMPLETE;
+        const unsigned c = s[i];
+        if (c < 0x80 || c > 0xbf || (i == 1 &&
+            ((first == 0xe0 && c < 0xa0) || (first == 0xed && c > 0x9f) ||
+             (first == 0xf0 && c < 0x90) || (first == 0xf4 && c > 0x8f))))
+            return UTF8_INVALID;
+        cp = (cp << 6) | (c & 0x3f);
+    }
+    *out=cp; *width=bytes;
+    return UTF8_OK;
+}
+
+/* Measure and draw using one iterator. Newlines never eat a display
+   column, and UTF-8 scalars are never split across two display lines. */
+static size_t files_preview_line(const DoorFilesView *v, size_t pos, uint32_t *line) {
     unsigned col = 0;
     while (pos < v->copied) {
-        const unsigned char c = v->prefix[pos];
+        uint32_t c;
+        unsigned width;
+        if (files_scalar(v->prefix+pos, v->copied-pos, &c, &width) != UTF8_OK) {
+            if (line) line[col] = 0;
+            return v->copied;
+        }
         if (c == '\n' || c == '\r') {
-            ++pos;
+            pos += width;
             if (c == '\r' && pos < v->copied && v->prefix[pos] == '\n') ++pos;
             break;
         }
         if (col == DOOR_FILES_TEXT_COLS) break;
-        if (line) line[col] = c == '\t' ? ' ' : (char)c;
+        if (line) line[col] = c == '\t' ? ' ' : c;
         ++col;
-        ++pos;
+        pos += width;
     }
     if (line) line[col] = 0;
     return pos;
 }
 
-unsigned door_files_count_preview_lines(const DoorFilesView *v) {
-    unsigned lines = 0;
-    for (size_t pos = 0; pos < v->copied; ++lines) pos = files_preview_line(v, pos, NULL);
-    return lines;
+bool door_files_prepare_text(DoorFilesView *v, size_t copied, uint32_t file_bytes) {
+    if (copied > sizeof v->prefix || copied > file_bytes) return false;
+    const size_t start = copied >= 3 && v->prefix[0] == 0xef &&
+        v->prefix[1] == 0xbb && v->prefix[2] == 0xbf ? 3 : 0;
+    size_t pos = start;
+    for (; pos < copied;) {
+        uint32_t c;
+        unsigned width;
+        const enum Utf8Step state = files_scalar(v->prefix+pos, copied-pos, &c, &width);
+        if (state == UTF8_INCOMPLETE && copied == sizeof v->prefix && file_bytes > copied) break;
+        if (state != UTF8_OK || ((c < 32 || (c >= 127 && c <= 159)) &&
+                                c != '\r' && c != '\n' && c != '\t')) return false;
+        pos += width;
+    }
+    v->preview_start = start;
+    v->copied = pos;
+    v->more_text = file_bytes > pos;
+    v->preview_lines = 0;
+    for (pos = start; pos < v->copied; ++v->preview_lines)
+        pos = files_preview_line(v, pos, NULL);
+    return true;
+}
+
+/* Use the established compact uppercase typeface and preserve accents
+   for precomposed Latin letters used in Portuguese. Other glyphs show ?. */
+static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
+                              const uint32_t *line, uint32_t color) {
+    static const struct { uint16_t scalar; char base, mark; } accented[] = {
+        {0xc0,'A','?'},{0xc1,'A','/'},{0xc2,'A','^'},{0xc3,'A','~'},{0xc4,'A',':'},
+        {0xc7,'C',','},{0xc9,'E','/'},{0xca,'E','^'},{0xcd,'I','/'},
+        {0xd3,'O','/'},{0xd4,'O','^'},{0xd5,'O','~'},{0xda,'U','/'},{0xdc,'U',':'},
+    };
+    for (; *line; ++line, x += 12) {
+        uint32_t c = *line;
+        char letter = c < 128 ? (char)c : '?', mark = 0;
+        if (c >= 0xe0 && c <= 0xfc) c -= 32;
+        for (unsigned i = 0; i < sizeof accented / sizeof accented[0]; ++i) {
+            if (c != accented[i].scalar) continue;
+            letter = accented[i].base;
+            mark = accented[i].mark;
+            break;
+        }
+        const char text[] = {letter,0};
+        file_text(f,x,y,text,2,color);
+        if (mark == ',') fill(f,(Rect){x+4,y+14,x+7,y+15},color);
+        if (mark == '?') {
+            fill(f,(Rect){x+3,y-2,x+5,y-1},color);
+            fill(f,(Rect){x+5,y-2,x+7,y},color);
+        }
+        if (mark == '/') {
+            fill(f,(Rect){x+5,y-2,x+8,y-1},color);
+            fill(f,(Rect){x+3,y-2,x+6,y},color);
+        }
+        if (mark == '^') {
+            fill(f,(Rect){x+4,y-2,x+6,y-1},color);
+            fill(f,(Rect){x+2,y-2,x+4,y},color);
+            fill(f,(Rect){x+6,y-2,x+8,y},color);
+        }
+        if (mark == '~' || mark == ':') {
+            fill(f,(Rect){x+2,y-2,x+4,y-1},color);
+            fill(f,(Rect){x+6,y-2,x+8,y},color);
+            if (mark == '~') fill(f,(Rect){x+4,y-1,x+6,y},color);
+        }
+    }
 }
 
 static void file_text_number4(char out[4], unsigned n) {
@@ -989,19 +1078,19 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
     round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
     file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     round_box(f, x+24, y+111, 648, 218, 8, 0x20365a);
-    if (v->preview != FILES_TEXT || !v->copied) {
+    if (v->preview != FILES_TEXT || !v->preview_lines) {
         const char *note = v->preview == FILES_READ_ERROR ? "NAO FOI POSSIVEL LER O ARQUIVO" :
-                           v->preview == FILES_UNSUPPORTED ? "PREVIA DISPONIVEL PARA TXT ASCII" :
+                           v->preview == FILES_UNSUPPORTED ? "PREVIA DISPONIVEL PARA TXT UTF-8" :
                            "ARQUIVO VAZIO";
         file_text(f, x+38, y+127, note, 2, 0xf3efff);
     } else {
-        size_t pos = 0;
+        size_t pos = v->preview_start;
         for (unsigned row = 0; row < v->preview_top && pos < v->copied; ++row)
             pos = files_preview_line(v, pos, NULL);
         for (unsigned row = 0; row < DOOR_FILES_TEXT_ROWS && pos < v->copied; ++row) {
-            char line[DOOR_FILES_TEXT_COLS+1];
+            uint32_t line[DOOR_FILES_TEXT_COLS+1];
             pos = files_preview_line(v, pos, line);
-            file_text(f, x+38, y+127+row*17, line, 2, 0xf3efff);
+            file_preview_text(f, x+38, y+127+row*17, line, 0xf3efff);
         }
         if (v->preview_lines > DOOR_FILES_TEXT_ROWS) {
             const unsigned page_end = v->preview_top + DOOR_FILES_TEXT_ROWS;

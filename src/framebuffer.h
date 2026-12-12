@@ -43,7 +43,7 @@ typedef struct {
     unsigned count, selected, offset;
     enum DoorFilesPreview preview;
     unsigned char prefix[DOOR_FILES_PREFIX];
-    size_t copied;
+    size_t copied, preview_start;
     unsigned preview_top, preview_lines;
     bool more_text;
     bool ready, readable, limited;
@@ -52,7 +52,7 @@ void door_frame_files_entry(const DoorFrame *);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
 void door_frame_files_body_damage(const DoorFrame *, DoorFrame *);
 bool door_files_preview_can_page(const DoorFilesView *, bool down);
-unsigned door_files_count_preview_lines(const DoorFilesView *);
+bool door_files_prepare_text(DoorFilesView *, size_t copied, uint32_t file_bytes);
 void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
                               const DoorWindow *before, const DoorWindow *after);
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);

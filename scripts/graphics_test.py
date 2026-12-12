@@ -316,8 +316,24 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_UNSUPPORTED\r\n", 5)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "down")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        utf8 = out / "door-files-preview-utf8.png"
+        execute(channel, "screendump", {"filename": str(utf8), "format": "png"})
+        with Image.open(utf8) as picture:
+            p = picture.convert("RGB")
+            x, y = left+38, top+127
+            # A at column 0 (not a BOM), cedilla under C, tilde above A.
+            assert p.getpixel((x+2,y)) == (0xf3,0xef,0xff)
+            assert p.getpixel((x+12+4,y+14)) == (0xf3,0xef,0xff)
+            assert p.getpixel((x+24+2,y-2)) == (0xf3,0xef,0xff)
+            assert p.getpixel((x+24+4,y-2)) == (0x20,0x36,0x5a)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        print("Door Files: UTF-8 BOM and Portuguese accents rendered; controls still rejected.")
         print("Door Files: read-only FAT16 root, file sizes and dates, letter jump, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
@@ -1331,6 +1347,9 @@ def main():
             binary = directory / "binary.dat"
             binary.write_bytes(b"Not plain text\x00!")
             subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)
+            accents = directory / "accents.txt"
+            accents.write_bytes("\ufeffAÇÃO\r\n".encode("utf-8"))
+            subprocess.run(["mcopy", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.TXT"], check=True)
             for index in range(9):
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
                                check=True)
