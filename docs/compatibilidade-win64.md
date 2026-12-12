@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com a validação do heap, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **48** delas
-e ainda não reconhece **99** (47 antes de adicionar HeapValidate). São
+Na revisão com a busca de arquivos estendida, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **49** delas
+e ainda não reconhece **98** (48 antes de adicionar FindFirstFileExW). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -28,7 +28,10 @@ Focos seguintes:
    Só o último componente aceita `*` e `?`, sem nomes longos nem todas as
    regras DOS. Há uma busca ativa por tarefa, até 128 chamadas de busca por
    execução e até 160 leituras de setor por busca. O identificador de busca
-   não pode ser fechado via `CloseHandle`.
+   não pode ser fechado via `CloseHandle`. A variante `FindFirstFileExW`
+   aceita informações Standard ou Basic com busca por nome, filtro nulo e
+   flags zero. Não altera uma busca em curso ao rejeitar parâmetros.
+   [Contrato da variante Ex](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfileexw).
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew).
 2. `HeapSize` devolve o tamanho pedido, não a capacidade de 256 bytes do
    bloco. Só aceita a base de um bloco vivo do heap privado, com flags zero;

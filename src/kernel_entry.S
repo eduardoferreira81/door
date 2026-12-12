@@ -1926,6 +1926,24 @@ door_win_file_close:
 door_win_find_close:
     movl $DOOR_SYSCALL_PE_FIND_CLOSE, %r9d
     jmp .Lwin_attr_query
+    /* Standard and Basic share the short-name-only FAT16 result structure.
+       Only name matching, no filter pointer and no additional flags. */
+    .globl door_win_find_first_ex
+door_win_find_first_ex:
+    cmpl $1, %edx
+    ja .Lwin_find_first_ex_param
+    testl %r9d, %r9d
+    jnz .Lwin_find_first_ex_param
+    cmpq $0, 40(%rsp)
+    jne .Lwin_find_first_ex_param
+    cmpl $0, 48(%rsp)
+    jne .Lwin_find_first_ex_param
+    movq %r8, %rdx
+    jmp door_win_find_first
+.Lwin_find_first_ex_param:
+    movl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    jmp .Lwin_attr_param
+
     .globl door_win_find_first
 door_win_find_first:
     movl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d

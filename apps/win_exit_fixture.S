@@ -154,6 +154,9 @@ GetLogicalDriveStringsW:
     .globl FindFirstFileW
 FindFirstFileW:
     ud2
+    .globl FindFirstFileExW
+FindFirstFileExW:
+    ud2
     .globl FindNextFileW
 FindNextFileW:
     ud2

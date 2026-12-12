@@ -176,7 +176,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             found = command(b"runpe APPS/FIND.EXE\r")
             assert b"Codigo de saida: 152\r\n" in found, found
-        print("Door Win64 file search: FAT16 wildcards, metadata, EOF, handle types and cleanup verified.")
+        print("Door Win64 file search: FAT16 wildcards, both Ex info levels, unsupported options, metadata, EOF and cleanup verified.")
         for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
@@ -546,7 +546,7 @@ def main():
                             "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",
-                            "/export:FindFirstFileW", "/export:FindNextFileW", "/export:FindClose",
+                            "/export:FindFirstFileW", "/export:FindFirstFileExW", "/export:FindNextFileW", "/export:FindClose",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",

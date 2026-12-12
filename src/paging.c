@@ -406,7 +406,7 @@ extern const unsigned char door_win_module_handle_w[], door_win_is_valid_codepag
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
-extern const unsigned char door_win_find_first[], door_win_find_next[], door_win_find_close[];
+extern const unsigned char door_win_find_first[], door_win_find_first_ex[], door_win_find_next[], door_win_find_close[];
 extern const unsigned char door_win_drive_type[], door_win_drives[], door_win_drive_strings[];
 enum {
     PE_GLUE_SLOT = (DOOR_USER_PE_GLUE - DOOR_USER_TEXT) / DOOR_PAGE_SIZE,
@@ -684,6 +684,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_DRIVES] = door_win_drives,
         [DOOR_WIN_DRIVE_STRINGS] = door_win_drive_strings,
         [DOOR_WIN_FIND_FIRST] = door_win_find_first,
+        [DOOR_WIN_FIND_FIRST_EX] = door_win_find_first_ex,
         [DOOR_WIN_FIND_NEXT] = door_win_find_next,
         [DOOR_WIN_FIND_CLOSE] = door_win_find_close
     };
@@ -788,7 +789,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_TIME) *modes |= 256u;
         if (pe->imports[j] == DOOR_WIN_FILE_INFO) *modes |= 512u;
         if (pe->imports[j] == DOOR_WIN_FILE_IDENTITY) *modes |= 1024u;
-        if (pe->imports[j] == DOOR_WIN_FIND_FIRST) *modes |= 1u << 11;
+        if (pe->imports[j] == DOOR_WIN_FIND_FIRST ||
+            pe->imports[j] == DOOR_WIN_FIND_FIRST_EX) *modes |= 1u << 11;
         if (pe->imports[j] == DOOR_WIN_FIND_NEXT) *modes |= 1u << 12;
         if (pe->imports[j] == DOOR_WIN_FIND_CLOSE) *modes |= 1u << 13;
     }

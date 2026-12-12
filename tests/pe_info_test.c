@@ -40,6 +40,7 @@ int main(void) {
     assert(door_pe_win_api_known("kernel32.dll", "HeapSize"));
     assert(door_pe_win_api_known("kernel32.dll", "HeapReAlloc"));
     assert(door_pe_win_api_known("kernel32.dll", "HeapValidate"));
+    assert(door_pe_win_api_known("kernel32.dll", "FindFirstFileExW"));
     assert(door_pe_win_api_known("kernel32.dll", "GetExitCodeProcess"));
     assert(!door_pe_win_api_known("kernel32.dll", "GetExitCodeThread"));
     assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));

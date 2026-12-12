@@ -8,6 +8,7 @@ typedef struct {
 _Static_assert(sizeof(FindData) == 592 && offsetof(FindData, name) == 44, "Win64 search ABI");
 #define WIN __declspec(dllimport)
 WIN uintptr_t FindFirstFileW(const wchar_t *, FindData *);
+WIN uintptr_t FindFirstFileExW(const wchar_t *, uint32_t, FindData *, uint32_t, void *, uint32_t);
 WIN int FindNextFileW(uintptr_t, FindData *);
 WIN int FindClose(uintptr_t);
 WIN uint32_t GetLastError(void);
@@ -50,8 +51,16 @@ void win_find(void) {
         !is_name(data.name, L"GRANDE.TXT") || FindNextFileW(exact, &data) ||
         GetLastError() != 18 || !FindClose(exact) ||
         FindClose(exact) || GetLastError() != 6) ExitProcess(161);
-    const uintptr_t glob = FindFirstFileW(L"*.txt", &data);
+    const uintptr_t glob = FindFirstFileExW(L"*.txt", 1, &data, 0, NULL, 0);
     if (glob == UINTPTR_MAX || glob == exact) ExitProcess(162);
+    for (unsigned i = 0; i < 14; ++i) if (data.short_name[i]) ExitProcess(169);
+    const uint16_t initial = data.name[0];
+    if (FindFirstFileExW(L"*.txt", 2, &data, 0, NULL, 0) != UINTPTR_MAX || GetLastError() != 87 ||
+        FindFirstFileExW(L"*.txt", 1, &data, 1, NULL, 0) != UINTPTR_MAX || GetLastError() != 87 ||
+        FindFirstFileExW(L"*.txt", 1, &data, 0, &data, 0) != UINTPTR_MAX || GetLastError() != 87 ||
+        FindFirstFileExW(L"*.txt", 1, &data, 0, NULL, 2) != UINTPTR_MAX || GetLastError() != 87 ||
+        FindFirstFileExW(L"*.txt", 0, NULL, 0, NULL, 0) != UINTPTR_MAX || GetLastError() != 87 ||
+        data.name[0] != initial) ExitProcess(170);
     unsigned seen = 0, count = 0;
     do {
         if (++count > 2) ExitProcess(163);
@@ -60,7 +69,7 @@ void win_find(void) {
         else ExitProcess(164);
     } while (FindNextFileW(glob, &data));
     if (seen != 3 || GetLastError() != 18 || !FindClose(glob)) ExitProcess(165);
-    const uintptr_t nested = FindFirstFileW(L"D:\\PASTA\\INTERNA\\N?ST*.T?T", &data);
+    const uintptr_t nested = FindFirstFileExW(L"D:\\PASTA\\INTERNA\\N?ST*.T?T", 0, &data, 0, NULL, 0);
     if (nested == UINTPTR_MAX || !is_name(data.name, L"NESTED.TXT") || data.low != 15 ||
         FindNextFileW(exact, &data) || GetLastError() != 6) ExitProcess(166);
     /* Deliberately leave a search active. QEMU runs this program twice. */
