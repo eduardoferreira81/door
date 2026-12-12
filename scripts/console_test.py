@@ -107,7 +107,7 @@ def exercise(client, transcript, fat, user_file):
         assert b"DOOR_APP_FAULT programa encerrado." in readonly, readonly
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
-                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"GetLastError", b"SetLastError",
+                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
                        b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
@@ -115,7 +115,7 @@ def exercise(client, transcript, fat, user_file):
                        b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 35\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 36\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -536,7 +536,7 @@ def main():
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
-                            "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:GetLastError",
+                            "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:HeapReAlloc", "/export:GetLastError",
                             "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode", "/export:WriteConsoleW",
                             "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetExitCodeProcess", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",

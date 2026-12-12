@@ -257,6 +257,7 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_ALLOC] = {"HeapAlloc", sizeof "HeapAlloc"},
     [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"},
     [DOOR_WIN_HEAP_SIZE] = {"HeapSize", sizeof "HeapSize"},
+    [DOOR_WIN_HEAP_REALLOC] = {"HeapReAlloc", sizeof "HeapReAlloc"},
     [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
     [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"},
     [DOOR_WIN_FILE_TYPE] = {"GetFileType", sizeof "GetFileType"},

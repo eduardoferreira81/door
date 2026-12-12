@@ -40,7 +40,7 @@ DoorPeStatus door_pe_imports_at(const unsigned char *header, size_t header_size,
                                 DoorPeReadAt, void *, DoorPeImportList *, DoorPeImportVisit,
                                 void *, unsigned *count);
 typedef enum { DOOR_WIN_EXIT, DOOR_WIN_STDOUT, DOOR_WIN_WRITE, DOOR_WIN_COMMAND,
-               DOOR_WIN_PROCESS_HEAP, DOOR_WIN_ALLOC, DOOR_WIN_FREE, DOOR_WIN_HEAP_SIZE,
+               DOOR_WIN_PROCESS_HEAP, DOOR_WIN_ALLOC, DOOR_WIN_FREE, DOOR_WIN_HEAP_SIZE, DOOR_WIN_HEAP_REALLOC,
                DOOR_WIN_GET_ERROR, DOOR_WIN_SET_ERROR, DOOR_WIN_FILE_TYPE,
                DOOR_WIN_CONSOLE_MODE, DOOR_WIN_WRITE_WIDE, DOOR_WIN_PROCESS, DOOR_WIN_PROCESS_ID, DOOR_WIN_EXIT_CODE_PROCESS,
                DOOR_WIN_THREAD, DOOR_WIN_THREAD_ID, DOOR_WIN_STARTUP, DOOR_WIN_SYSTEM_INFO,

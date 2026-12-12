@@ -936,6 +936,43 @@ door_win_heap_size:
     movq $-1, %rax
     ret
 
+    /* Slots already reserve 256 bytes, so supported resizes never move.
+       No pointer outside the private heap is dereferenced. */
+    .globl door_win_realloc
+door_win_realloc:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap
+    testl $~(DOOR_WIN_HEAP_ZERO | DOOR_WIN_HEAP_IN_PLACE), %edx
+    jnz .Lbad_heap
+    cmpq $DOOR_WIN_HEAP_BLOCK, %r9
+    ja .Lbad_heap
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
+    movq %r8, %rcx
+    subq %r11, %rcx
+    cmpq $(DOOR_WIN_HEAP_BLOCK * DOOR_WIN_HEAP_SLOTS), %rcx
+    jae .Lbad_heap
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %rcx
+    jnz .Lbad_heap
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %rcx
+    btl %ecx, (%r10)
+    jnc .Lbad_heap
+    movzwl DOOR_WIN_HEAP_SIZES(%r10,%rcx,2), %eax
+    cmpl $DOOR_WIN_HEAP_BLOCK, %eax
+    ja .Lbad_heap
+    movw %r9w, DOOR_WIN_HEAP_SIZES(%r10,%rcx,2)
+    testl $DOOR_WIN_HEAP_ZERO, %edx
+    jz .Lwin_realloc_done
+.Lwin_realloc_zero:
+    cmpq %r9, %rax
+    jae .Lwin_realloc_done
+    movb $0, (%r8,%rax)
+    incq %rax
+    jmp .Lwin_realloc_zero
+.Lwin_realloc_done:
+    movq %r8, %rax
+    ret
+
     .globl door_win_free
 door_win_free:
     cmpq $DOOR_WIN_HEAP_HANDLE, %rcx

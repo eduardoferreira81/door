@@ -19,6 +19,9 @@ GetProcessHeap:
     .globl HeapAlloc
 HeapAlloc:
     ud2
+    .globl HeapReAlloc
+HeapReAlloc:
+    ud2
     .globl HeapSize
 HeapSize:
     ud2

@@ -18,6 +18,7 @@ __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, uint32, unsigned long long);
 __declspec(dllimport) int HeapFree(void *, uint32, void *);
 __declspec(dllimport) unsigned long long HeapSize(void *, uint32, const void *);
+__declspec(dllimport) void *HeapReAlloc(void *, uint32, void *, unsigned long long);
 __declspec(dllimport) uint32 GetLastError(void);
 __declspec(dllimport) void SetLastError(uint32);
 __declspec(dllimport) uint32 GetFileType(void *);
@@ -108,6 +109,27 @@ static void check_heap(void) {
         HeapSize(heap, 0, slots[13]) != ~0ULL ||
         HeapAlloc(heap, 0, 145) != slots[13] || HeapSize(heap, 0, slots[13]) != 145)
         ExitProcess(21);
+    /* Resizing a live slot must work even though there are no free slots. */
+    reused[0] = 61;
+    reused[1] = 62;
+    reused[255] = 63;
+    volatile unsigned char *neighbor = slots[0];
+    *neighbor = 80;
+    SetLastError(712);
+    void *same = (void *)reused;
+    if (HeapReAlloc(heap, 16, same, 1) != same || HeapSize(heap, 0, same) != 1 ||
+        reused[0] != 61 || HeapReAlloc(heap, 24, same, 47) != same ||
+        HeapSize(heap, 0, same) != 47 || reused[0] != 61 || GetLastError() != 712)
+        ExitProcess(83);
+    for (unsigned i = 1; i < 47; ++i) if (reused[i]) ExitProcess(84);
+    if (HeapReAlloc(heap, 0, same, 257) || HeapReAlloc(heap, 4, same, 1) ||
+        HeapReAlloc(heap, 0, (void *)(reused+1), 1) || HeapReAlloc(heap, 0, 0, 1) ||
+        HeapReAlloc(0, 0, same, 1) || HeapSize(heap, 0, same) != 47 ||
+        reused[0] != 61 || GetLastError() != 712) ExitProcess(85);
+    if (HeapReAlloc(heap, 8, same, 256) != same || HeapSize(heap, 0, same) != 256 ||
+        reused[255] || *neighbor != 80) ExitProcess(86);
+    if (!HeapFree(heap, 0, slots[12]) || HeapReAlloc(heap, 0, slots[12], 2))
+        ExitProcess(87);
     /* Leave objects alive; the next invocation must get a fresh heap. */
     reused[255] = 99;
 }

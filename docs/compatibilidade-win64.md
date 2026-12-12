@@ -6,9 +6,9 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 
 ## Medição do laboratório
 
-Na revisão com a consulta do estado do processo, o binário importa
-**147 entradas de KERNEL32.dll**: o registro do Door reconhece **46** delas
-e ainda não reconhece **101** (45 antes de adicionar GetExitCodeProcess). São
+Na revisão com o redimensionamento do heap, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **47** delas
+e ainda não reconhece **100** (46 antes de adicionar HeapReAlloc). São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -34,6 +34,11 @@ Focos seguintes:
    bloco. Só aceita a base de um bloco vivo do heap privado, com flags zero;
    em falha devolve `SIZE_T(-1)` sem alterar o último erro. O alocador continua
    limitado a quinze blocos por tarefa, sem outros heaps ou sincronização.
+   `HeapReAlloc` redimensiona o bloco vivo no lugar até 256 bytes; preserva
+   os dados retidos, pode zerar a extensão e não altera o bloco em falha.
+   Aceita flags zero, `HEAP_ZERO_MEMORY` e `HEAP_REALLOC_IN_PLACE_ONLY`;
+   não move blocos, não gera exceções Win32 e não altera o último erro.
+   [Contrato de redimensionamento](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heaprealloc).
    [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).
 3. `GetExitCodeProcess` escreve `STILL_ACTIVE` para a única tarefa em
    execução no laboratório, identificada pelo pseudohandle de
