@@ -19,6 +19,12 @@ GetProcessHeap:
     .globl HeapAlloc
 HeapAlloc:
     ud2
+    .globl HeapReAlloc
+HeapReAlloc:
+    ud2
+    .globl HeapSize
+HeapSize:
+    ud2
     .globl HeapFree
 HeapFree:
     ud2
@@ -40,6 +46,9 @@ WriteConsoleW:
     .globl GetCurrentProcess
 GetCurrentProcess:
     ud2
+    .globl GetExitCodeProcess
+GetExitCodeProcess:
+    ud2
     .globl GetCurrentProcessId
 GetCurrentProcessId:
     ud2
@@ -55,6 +64,12 @@ GetStartupInfoW:
     .globl GetSystemInfo
 GetSystemInfo:
     ud2
+    .globl GetConsoleOutputCP
+GetConsoleOutputCP:
+    ret
+    .globl IsValidCodePage
+IsValidCodePage:
+    ret
     .globl GetACP
 GetACP:
     ud2
@@ -82,11 +97,65 @@ FreeEnvironmentStringsW:
     .globl GetCurrentDirectoryW
 GetCurrentDirectoryW:
     ud2
+    .globl GetModuleHandleW
+GetModuleHandleW:
+    ud2
     .globl GetModuleFileNameW
 GetModuleFileNameW:
     ud2
     .globl GetFileAttributesW
 GetFileAttributesW:
+    ud2
+    .globl GetFileAttributesExW
+GetFileAttributesExW:
+    ud2
+    .globl CreateFileW
+CreateFileW:
+    ud2
+    .globl CloseHandle
+CloseHandle:
+    ud2
+    .globl ReadFile
+ReadFile:
+    ud2
+    .globl GetFileSizeEx
+GetFileSizeEx:
+    ud2
+    .globl SetFilePointerEx
+SetFilePointerEx:
+    ud2
+    .globl GetFileTime
+GetFileTime:
+    ud2
+    .globl GetFullPathNameW
+GetFullPathNameW:
+    ud2
+    .globl GetFileSize
+GetFileSize:
+    ud2
+    .globl GetFileInformationByHandleEx
+GetFileInformationByHandleEx:
+    ud2
+    .globl GetFileInformationByHandle
+GetFileInformationByHandle:
+    ud2
+    .globl GetDriveTypeW
+GetDriveTypeW:
+    ud2
+    .globl GetLogicalDrives
+GetLogicalDrives:
+    ud2
+    .globl GetLogicalDriveStringsW
+GetLogicalDriveStringsW:
+    ud2
+    .globl FindFirstFileW
+FindFirstFileW:
+    ud2
+    .globl FindNextFileW
+FindNextFileW:
+    ud2
+    .globl FindClose
+FindClose:
     ud2
 #else
     .globl win_probe

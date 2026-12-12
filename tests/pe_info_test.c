@@ -36,6 +36,15 @@ static DoorPeStatus fetch(void *ctx, uint32_t offset, unsigned char *out, size_t
 int main(void) {
     assert(door_pe_win_api_known("KERNEL32.DLL", "ExitProcess"));
     assert(door_pe_win_api_known("kernel32.dll", "SetLastError"));
+    assert(door_pe_win_api_known("kernel32.dll", "GetModuleHandleW"));
+    assert(door_pe_win_api_known("kernel32.dll", "HeapSize"));
+    assert(door_pe_win_api_known("kernel32.dll", "HeapReAlloc"));
+    assert(door_pe_win_api_known("kernel32.dll", "GetExitCodeProcess"));
+    assert(!door_pe_win_api_known("kernel32.dll", "GetExitCodeThread"));
+    assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));
+    assert(door_pe_win_api_known("KERNEL32.DLL", "IsValidCodePage"));
+    assert(!door_pe_win_api_known("kernel32.dll", "SetConsoleOutputCP"));
+    assert(!door_pe_win_api_known("other.dll", "GetModuleHandleW"));
     assert(!door_pe_win_api_known("kernel32.dll", "exitprocess"));
     assert(!door_pe_win_api_known("kernel32.dll", "ExitProcessExtra"));
     assert(!door_pe_win_api_known("OTHER.DLL", "ExitProcess"));

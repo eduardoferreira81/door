@@ -246,7 +246,7 @@ static bool overlaps(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) {
     return a <= b ? b - a < an : a - b < bn;
 }
 
-_Static_assert(DOOR_WIN_API_COUNT <= 32, "Win64 lab import bookkeeping");
+_Static_assert(DOOR_WIN_API_COUNT <= 64, "Win64 lab import bookkeeping");
 static const char win_dll[] = "kernel32.dll";
 static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_COUNT] = {
     [DOOR_WIN_EXIT] = {"ExitProcess", sizeof "ExitProcess"},
@@ -256,6 +256,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_PROCESS_HEAP] = {"GetProcessHeap", sizeof "GetProcessHeap"},
     [DOOR_WIN_ALLOC] = {"HeapAlloc", sizeof "HeapAlloc"},
     [DOOR_WIN_FREE] = {"HeapFree", sizeof "HeapFree"},
+    [DOOR_WIN_HEAP_SIZE] = {"HeapSize", sizeof "HeapSize"},
+    [DOOR_WIN_HEAP_REALLOC] = {"HeapReAlloc", sizeof "HeapReAlloc"},
     [DOOR_WIN_GET_ERROR] = {"GetLastError", sizeof "GetLastError"},
     [DOOR_WIN_SET_ERROR] = {"SetLastError", sizeof "SetLastError"},
     [DOOR_WIN_FILE_TYPE] = {"GetFileType", sizeof "GetFileType"},
@@ -263,12 +265,15 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_WRITE_WIDE] = {"WriteConsoleW", sizeof "WriteConsoleW"},
     [DOOR_WIN_PROCESS] = {"GetCurrentProcess", sizeof "GetCurrentProcess"},
     [DOOR_WIN_PROCESS_ID] = {"GetCurrentProcessId", sizeof "GetCurrentProcessId"},
+    [DOOR_WIN_EXIT_CODE_PROCESS] = {"GetExitCodeProcess", sizeof "GetExitCodeProcess"},
     [DOOR_WIN_THREAD] = {"GetCurrentThread", sizeof "GetCurrentThread"},
     [DOOR_WIN_THREAD_ID] = {"GetCurrentThreadId", sizeof "GetCurrentThreadId"},
     [DOOR_WIN_STARTUP] = {"GetStartupInfoW", sizeof "GetStartupInfoW"},
     [DOOR_WIN_SYSTEM_INFO] = {"GetSystemInfo", sizeof "GetSystemInfo"},
     [DOOR_WIN_ACP] = {"GetACP", sizeof "GetACP"},
     [DOOR_WIN_OEMCP] = {"GetOEMCP", sizeof "GetOEMCP"},
+    [DOOR_WIN_CONSOLE_OUTPUT_CP] = {"GetConsoleOutputCP", sizeof "GetConsoleOutputCP"},
+    [DOOR_WIN_IS_VALID_CODEPAGE] = {"IsValidCodePage", sizeof "IsValidCodePage"},
     [DOOR_WIN_CPINFO] = {"GetCPInfo", sizeof "GetCPInfo"},
     [DOOR_WIN_MB_TO_WIDE] = {"MultiByteToWideChar", sizeof "MultiByteToWideChar"},
     [DOOR_WIN_WIDE_TO_MB] = {"WideCharToMultiByte", sizeof "WideCharToMultiByte"},
@@ -277,7 +282,25 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_ENV_FREE] = {"FreeEnvironmentStringsW", sizeof "FreeEnvironmentStringsW"},
     [DOOR_WIN_CWD_W] = {"GetCurrentDirectoryW", sizeof "GetCurrentDirectoryW"},
     [DOOR_WIN_MODULE_PATH_W] = {"GetModuleFileNameW", sizeof "GetModuleFileNameW"},
-    [DOOR_WIN_FILE_ATTR_W] = {"GetFileAttributesW", sizeof "GetFileAttributesW"}
+    [DOOR_WIN_MODULE_HANDLE_W] = {"GetModuleHandleW", sizeof "GetModuleHandleW"},
+    [DOOR_WIN_FILE_ATTR_W] = {"GetFileAttributesW", sizeof "GetFileAttributesW"},
+    [DOOR_WIN_FILE_ATTR_EX_W] = {"GetFileAttributesExW", sizeof "GetFileAttributesExW"},
+    [DOOR_WIN_FILE_OPEN] = {"CreateFileW", sizeof "CreateFileW"},
+    [DOOR_WIN_FILE_CLOSE] = {"CloseHandle", sizeof "CloseHandle"},
+    [DOOR_WIN_FILE_READ] = {"ReadFile", sizeof "ReadFile"},
+    [DOOR_WIN_FILE_SIZE] = {"GetFileSizeEx", sizeof "GetFileSizeEx"},
+    [DOOR_WIN_FILE_SEEK] = {"SetFilePointerEx", sizeof "SetFilePointerEx"},
+    [DOOR_WIN_FILE_TIME] = {"GetFileTime", sizeof "GetFileTime"},
+    [DOOR_WIN_FULL_PATH_W] = {"GetFullPathNameW", sizeof "GetFullPathNameW"},
+    [DOOR_WIN_FILE_SIZE_LEGACY] = {"GetFileSize", sizeof "GetFileSize"},
+    [DOOR_WIN_FILE_INFO] = {"GetFileInformationByHandleEx", sizeof "GetFileInformationByHandleEx"},
+    [DOOR_WIN_FILE_IDENTITY] = {"GetFileInformationByHandle", sizeof "GetFileInformationByHandle"},
+    [DOOR_WIN_DRIVE_TYPE] = {"GetDriveTypeW", sizeof "GetDriveTypeW"},
+    [DOOR_WIN_DRIVES] = {"GetLogicalDrives", sizeof "GetLogicalDrives"},
+    [DOOR_WIN_DRIVE_STRINGS] = {"GetLogicalDriveStringsW", sizeof "GetLogicalDriveStringsW"},
+    [DOOR_WIN_FIND_FIRST] = {"FindFirstFileW", sizeof "FindFirstFileW"},
+    [DOOR_WIN_FIND_NEXT] = {"FindNextFileW", sizeof "FindNextFileW"},
+    [DOOR_WIN_FIND_CLOSE] = {"FindClose", sizeof "FindClose"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {
@@ -311,7 +334,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         !exact_bytes(dll_name, win_dll, sizeof win_dll, true)) return false;
 
     uint32_t hints[DOOR_WIN_API_COUNT];
-    unsigned seen = 0;
+    uint64_t seen = 0;
     for (unsigned i = 0; i <= DOOR_WIN_API_COUNT; ++i) {
         const uint32_t bytes = (i + 1u) * 8;
         unsigned char ilt[8], slots[8];
@@ -325,7 +348,7 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         const uint32_t symbol = le32(ilt);
         if (le32(ilt + 4)) return false;
         if (!symbol) {
-            if (!(seen & (1u << DOOR_WIN_EXIT)) ||
+            if (!(seen & (UINT64_C(1) << DOOR_WIN_EXIT)) ||
                 (iat_size && (iat_dir != iat || iat_size != bytes)) ||
                 overlaps(iat, bytes, image->import_rva, sizeof desc) ||
                 overlaps(iat, bytes, lookup, bytes) ||
@@ -349,10 +372,10 @@ static bool lab_imports(LabRo *ro, const DoorPeInfo *image, uint32_t iat_dir,
         for (; id < DOOR_WIN_API_COUNT; ++id)
             if (2 + win_names[id].bytes <= available &&
                 exact_bytes(hint + 2, win_names[id].name, win_names[id].bytes, false)) break;
-        if (id == DOOR_WIN_API_COUNT || (seen & (1u << id))) return false;
+        if (id == DOOR_WIN_API_COUNT || (seen & (UINT64_C(1) << id))) return false;
         hints[i] = symbol;
         out->imports[i] = (DoorWinApi)id;
-        seen |= 1u << id;
+        seen |= UINT64_C(1) << id;
     }
     return false;
 }

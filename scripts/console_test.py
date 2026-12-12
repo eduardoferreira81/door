@@ -107,15 +107,15 @@ def exercise(client, transcript, fat, user_file):
         assert b"DOOR_APP_FAULT programa encerrado." in readonly, readonly
         listing = command(b"peimports APPS/WINPRINT.EXE\r")
         for symbol in (b"ExitProcess", b"GetStdHandle", b"WriteFile", b"GetCommandLineW",
-                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"GetLastError", b"SetLastError",
+                       b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
-                       b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId",
-                       b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
+                       b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
+                       b"GetCurrentThreadId", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
-                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetFileAttributesW"):
+                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW"):
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
-        assert b"Nomes reconhecidos no laboratorio: 29\r\nAusentes: 0\r\n" in check
+        assert b"Nomes reconhecidos no laboratorio: 36\r\nAusentes: 0\r\n" in check
         assert b"nao confirma que o PE pode executar" in check and b"DOOR_APP_EXIT" not in check
         bad_api = command(b"pecheck APPS/BADAPI.EXE\r")
         assert b"Ausente: KERNEL32.dll!StopProcess\r\n" in bad_api
@@ -132,9 +132,50 @@ def exercise(client, transcript, fat, user_file):
                 assert "OLÁ € 😀\r\n".encode() in printed, printed
                 assert printed.count("€".encode()) == 1 and b"ZOL" not in printed
                 assert b"NAO IMPRIMIR" not in printed and b"Codigo de saida: 74\r\n" in printed, printed
+        print("Door Win64 console code page: explicit UTF-8, unsupported IDs and unchanged last error verified.")
         print("Door Win64 launch: narrow and wide arguments, empty environment ownership and process reset verified.")
         print("Door Win64 paths: virtual volume root, image path, truncation and argument separation verified.")
-        print("Door Win64 file attributes: guest FAT16 results, scope checks and per-run request budget verified.")
+        print("Door Win64 file metadata: 4097 bytes, leap-day FILETIMEs, root defaults and per-run budget verified.")
+        for _ in range(3):
+            handles = command(b"runpe APPS/HANDLES.EXE\r")
+            assert b"Codigo de saida: 82\r\n" in handles, handles
+        print("Door Win64 file handles: disk vs console, stale handles, read-only open and cleanup verified.")
+        for _ in range(2):
+            data = command(b"runpe APPS/READ.EXE\r")
+            assert b"Codigo de saida: 90\r\n" in data, data
+        print("Door Win64 ReadFile: checked binary sequence across sectors, short EOF, bounds and cursor reset.")
+        for _ in range(2):
+            seek = command(b"runpe APPS/SEEK.EXE\r")
+            assert b"Codigo de saida: 98\r\n" in seek, seek
+        print("Door Win64 file seek: size, three origins, cross-sector reads, EOF and checked 64-bit arithmetic verified.")
+        for _ in range(2):
+            times = command(b"runpe APPS/TIME.EXE\r")
+            assert b"Codigo de saida: 104\r\n" in times, times
+        print("Door Win64 GetFileTime: precise FAT dates, optional outputs, closed handles and unchanged file cursor verified.")
+        for _ in range(2):
+            path = command(b"runpe APPS/PATH.EXE\r")
+            assert b"Codigo de saida: 112\r\n" in path, path
+        print("Door Win64 paths and modules: root, exact sizes, main image base/name/path, missing DLLs and virtual-drive boundaries verified.")
+        for _ in range(2):
+            size = command(b"runpe APPS/SIZE.EXE\r")
+            assert b"Codigo de saida: 120\r\n" in size, size
+        print("Door Win64 GetFileSize: optional high word, empty files, invalid handles and cursor preservation verified.")
+        for _ in range(2):
+            info = command(b"runpe APPS/FILEINFO.EXE\r")
+            assert b"Codigo de saida: 128\r\n" in info, info
+        print("Door Win64 FileStandardInfo: FAT allocation, EOF, empty files and error bounds verified.")
+        for _ in range(2):
+            identity = command(b"runpe APPS/IDENTITY.EXE\r")
+            assert b"Codigo de saida: 136\r\n" in identity, identity
+        print("Door Win64 file identity: real volume serial, stable directory slots and distinct empty files verified.")
+        for _ in range(2):
+            drives = command(b"runpe APPS/DRIVES.EXE\r")
+            assert b"Codigo de saida: 144\r\n" in drives, drives
+        print("Door Win64 virtual drives: only D: is exposed, with exact UTF-16 sizing and root-only drive type.")
+        for _ in range(2):
+            found = command(b"runpe APPS/FIND.EXE\r")
+            assert b"Codigo de saida: 152\r\n" in found, found
+        print("Door Win64 file search: FAT16 wildcards, metadata, EOF, handle types and cleanup verified.")
         for _ in range(2):
             big = command(b"runpe APPS/WINBIG.EXE\r", timeout=20)
             assert big.count(b"OLA PELA INTERFACE WIN32\r\n") == 1, big
@@ -154,6 +195,17 @@ def exercise(client, transcript, fat, user_file):
         assert b"NESTED.TXT\r\n" in command(b"diskls pasta/interna\r")
         assert b"FIM DO ARQUIVO\r\n" in command(b"diskcat pasta/interna/nested.txt\r")
         assert b"Caminho FAT16 nao e uma pasta." in command(b"diskls LEIA.TXT\r")
+        matching = command(b"diskfind *.txt\r")
+        assert b"LEIA.TXT\r\n" in matching and b"GRANDE.TXT\r\n" in matching
+        assert b"PASTA/\r\n" not in matching
+        assert b"PASTA/\r\n" in command(b"diskfind *.*\r")
+        exact = command(b"diskfind pAsTa\r")
+        assert b"PASTA/\r\n" in exact and b"LEIA.TXT\r\n" not in exact, exact
+        nested = command(b"diskfind pasta/interna/n?st*.t?t\r")
+        assert b"NESTED.TXT\r\n" in nested, nested
+        assert b"Arquivo FAT16 nao encontrado." in command(b"diskfind *.ZZZ\r")
+        assert b"Use um caminho curto" in command(b"diskfind pasta/../*.txt\r")
+        print("Door FAT16 search: exact short paths, wildcard matches and traversal rejection passed in QEMU.")
         content = command(b"diskcat leia.txt\r")
         assert content.count(b"DOOR FAT16 read-only probe\r\n") == 40
         assert b"FIM DO ARQUIVO\r\n" in content
@@ -246,6 +298,30 @@ def run_guest(out, directory, disk, fat, user_file=False):
         Path(endpoint).unlink(missing_ok=True)
 
 
+def pin_metadata_dates(disk):
+    # Deterministic FAT timestamps on the test image only; no host timezone.
+    with disk.open("r+b") as image:
+        bpb = image.read(512)
+        u16 = lambda off: int.from_bytes(bpb[off:off + 2], "little")
+        assert u16(11) == 512
+        root = u16(14) + bpb[16] * u16(22)
+        image.seek(root * 512)
+        for i in range(u16(17)):
+            row = bytearray(image.read(32))
+            if row[:11] != b"GRANDE  TXT":
+                continue
+            row[13] = 123  # 1.23 s past the even second.
+            for off, val in ((14, (12 << 11) | (34 << 5) | 28),
+                             (16, (44 << 9) | (2 << 5) | 29),
+                             (18, (44 << 9) | (3 << 5) | 1),
+                             (22, 1), (24, (40 << 9) | (1 << 5) | 2)):
+                row[off:off + 2] = val.to_bytes(2, "little")
+            image.seek(root * 512 + i * 32)
+            image.write(row)
+            return
+    raise AssertionError("GRANDE.TXT missing from the FAT16 fixture")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--user-file", action="store_true")
@@ -265,13 +341,21 @@ def main():
 
         with disk.open("wb") as image:
             image.truncate(16 * 1024 * 1024)
-        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-n", "DOOR_TEST", disk], check=True)
+        subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-i", "2468ACE0",
+                        "-n", "DOOR_TEST", disk], check=True)
         text = Path(directory) / "fixture.txt"
         text.write_bytes(b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
+        if user_file:
+            text.write_bytes(bytes((i * 29 + 7) & 255 for i in range(530)))
+            subprocess.run(["mcopy", "-i", disk, text, "::READTEST.BIN"], check=True)
+            text.write_bytes(b"")
+            subprocess.run(["mcopy", "-i", disk, text, "::EMPTY.BIN"], check=True)
+            subprocess.run(["mcopy", "-i", disk, text, "::EMPTY2.BIN"], check=True)
         text.write_bytes(b"x" * 4097)
         subprocess.run(["mcopy", "-i", disk, text, "::GRANDE.TXT"], check=True)
         subprocess.run(["mattrib", "-i", disk, "+a", "+r", "::GRANDE.TXT"], check=True)
+        pin_metadata_dates(disk)
         subprocess.run(["mmd", "-i", disk, "::PASTA", "::PASTA/INTERNA"], check=True)
         text.write_bytes(b"FIM DO ARQUIVO\n")
         subprocess.run(["mcopy", "-i", disk, text, "::PASTA/INTERNA/NESTED.TXT"], check=True)
@@ -299,6 +383,9 @@ def main():
                 report = subprocess.check_output([host_reader, import_exe], text=True).lower()
                 assert report.splitlines() == ["doortest.dll!doornotice", "doortest.dll!#7",
                                                 "imports: 2"], report
+                coverage = subprocess.check_output([host_reader, "--coverage", import_exe], text=True).lower()
+                assert coverage.splitlines() == ["missing\tdoortest.dll!doornotice", "missing\tdoortest.dll!#7",
+                                                  "imports: 2", "coverage: 0 recognized, 2 missing (inspection only; no execution)."], coverage
                 print("Offline Door PE reader matched the named and ordinal fixture.")
             subprocess.run(["mcopy", "-i", disk, import_exe, "::PASTA/IMPORT.EXE"], check=True)
             # Keep linker-generated RVAs, but move the entire import section on disk.
@@ -378,6 +465,12 @@ def main():
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f7fffff0000",
                             "/align:65536", "/filealign:512", f"/out:{win}", imported, library],
                            check=True)
+            host_reader = ROOT / "out" / "pe_reference"
+            if host_reader.is_file():
+                coverage = subprocess.check_output([host_reader, "--coverage", win], text=True).lower()
+                assert coverage.splitlines() == ["recognized\tkernel32.dll!exitprocess", "imports: 1",
+                                                  "coverage: 1 recognized, 0 missing (inspection only; no execution)."], coverage
+                print("Offline PE coverage agreed with the Win64 lab registry.")
             subprocess.run(["mcopy", "-i", disk, win, "::APPS/WINEXIT.EXE"], check=True)
             for id_name, id_flags in (("WINIDATA", []), ("WINROFIX", ["-DDOOR_PE_RO_FIXUP"]),
                                       ("ROWTF", ["-DDOOR_PE_RO_FIXUP", "-DDOOR_PE_RO_WRITE"]),
@@ -443,11 +536,16 @@ def main():
             subprocess.run(["lld-link", "/machine:x64", "/dll", "/noentry", "/nodefaultlib",
                             "/export:ExitProcess", "/export:GetStdHandle", "/export:WriteFile",
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
-                            "/export:HeapAlloc", "/export:HeapFree", "/export:GetLastError",
+                            "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:HeapReAlloc", "/export:GetLastError",
                             "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode", "/export:WriteConsoleW",
-                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
+                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetExitCodeProcess", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
-                            "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW",
+                            "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
+                            "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
+                            "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetFileSize",
+                            "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
+                            "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",
+                            "/export:FindFirstFileW", "/export:FindNextFileW", "/export:FindClose",
                             f"/out:{work / 'KERNEL32.dll'}", f"/implib:{stdlib}", provider], check=True)
             subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
                             "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -458,6 +556,96 @@ def main():
                             "/align:65536", "/filealign:512", f"/out:{stdexe}", stdobj, ro_obj, stdlib],
                            check=True)
             subprocess.run(["mcopy", "-i", disk, stdexe, "::APPS/WINPRINT.EXE"], check=True)
+            handles_obj, handles_exe = work / "win-handles.obj", work / "win-handles.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_handles_fixture.c",
+                            "-o", handles_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_handles",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{handles_exe}", handles_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, handles_exe, "::APPS/HANDLES.EXE"], check=True)
+            read_obj, read_exe = work / "win-read.obj", work / "win-read.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_read_fixture.c",
+                            "-o", read_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_read",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{read_exe}", read_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, read_exe, "::APPS/READ.EXE"], check=True)
+            seek_obj, seek_exe = work / "win-seek.obj", work / "win-seek.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_seek_fixture.c",
+                            "-o", seek_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_seek",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{seek_exe}", seek_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, seek_exe, "::APPS/SEEK.EXE"], check=True)
+            time_obj, time_exe = work / "win-time.obj", work / "win-time.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_time_fixture.c",
+                            "-o", time_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_time",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{time_exe}", time_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, time_exe, "::APPS/TIME.EXE"], check=True)
+            path_obj, path_exe = work / "win-path.obj", work / "win-path.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_path_fixture.c",
+                            "-o", path_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_path",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{path_exe}", path_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, path_exe, "::APPS/PATH.EXE"], check=True)
+            size_obj, size_exe = work / "win-size.obj", work / "win-size.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_size_fixture.c",
+                            "-o", size_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_size",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{size_exe}", size_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, size_exe, "::APPS/SIZE.EXE"], check=True)
+            file_info_obj, file_info_exe = work / "win-file_info.obj", work / "win-file_info.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_file_info_fixture.c",
+                            "-o", file_info_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_file_info",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{file_info_exe}", file_info_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, file_info_exe, "::APPS/FILEINFO.EXE"], check=True)
+            identity_obj, identity_exe = work / "win-identity.obj", work / "win-identity.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_identity_fixture.c",
+                            "-o", identity_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_identity",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{identity_exe}", identity_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, identity_exe, "::APPS/IDENTITY.EXE"], check=True)
+            drives_obj, drives_exe = work / "win-drives.obj", work / "win-drives.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_drives_fixture.c",
+                            "-o", drives_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_drives",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{drives_exe}", drives_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, drives_exe, "::APPS/DRIVES.EXE"], check=True)
+            find_obj, find_exe = work / "find.obj", work / "find.exe"
+            subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-ffreestanding",
+                            "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+                            "-fno-unwind-tables", "-c", ROOT / "apps/win_find_fixture.c",
+                            "-o", find_obj], check=True)
+            subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_find",
+                            "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",
+                            f"/out:{find_exe}", find_obj, stdlib], check=True)
+            subprocess.run(["mcopy", "-i", disk, find_exe, "::APPS/FIND.EXE"], check=True)
             compact = work / "win4k.exe"
             subprocess.run(["lld-link", "/machine:x64", "/subsystem:console", "/entry:win_print",
                             "/nodefaultlib", "/fixed", "/dynamicbase:no", "/base:0x7f8000000000",

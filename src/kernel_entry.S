@@ -358,6 +358,32 @@ door_user_syscall_entry:
     jne .Ldoor_no_syscall
     cmpq $DOOR_SYSCALL_PE_FILE_ATTR, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_META, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_OPEN, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_CLOSE, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_READ, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_SIZE, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_SEEK, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_TYPE, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_TIME, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_STANDARD, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_IDENTITY, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_FIRST, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_NEXT, %rax
+    je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FIND_CLOSE, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -391,6 +417,8 @@ door_user_syscall_entry:
     fxsave64 door_stat_user_fx(%rip)
     fxrstor64 door_kernel_fx(%rip)
     cld
+    movq %rcx, %rdx /* Scalar handle for file operations; never a user pointer. */
+    leal -DOOR_SYSCALL_PE_FILE_ATTR(%rax), %ecx
     callq door_win_stat_dispatch
     fxrstor64 door_stat_user_fx(%rip)
     addq $40, %rsp
@@ -867,6 +895,7 @@ door_win_alloc:
     jz .Lbad_heap
     bsfl %eax, %ecx
     btsl %ecx, (%r10)
+    movw %r8w, DOOR_WIN_HEAP_SIZES(%r10,%rcx,2)
     incl %ecx
     shlq $DOOR_WIN_HEAP_BLOCK_SHIFT, %rcx
     leaq (%r10,%rcx), %r11
@@ -881,6 +910,67 @@ door_win_alloc:
     popq %rdi
 .Lreturn_heap:
     movq %r11, %rax
+    ret
+
+    /* Read requested size only for a live, aligned slot in this private heap.
+       Invalid inputs return SIZE_T(-1) without updating last error. */
+    .globl door_win_heap_size
+door_win_heap_size:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap_size
+    testl %edx, %edx
+    jnz .Lbad_heap_size
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
+    subq %r11, %r8
+    cmpq $(DOOR_WIN_HEAP_BLOCK * DOOR_WIN_HEAP_SLOTS), %r8
+    jae .Lbad_heap_size
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %r8
+    jnz .Lbad_heap_size
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %r8
+    btl %r8d, (%r10)
+    jnc .Lbad_heap_size
+    movzwl DOOR_WIN_HEAP_SIZES(%r10,%r8,2), %eax
+    ret
+.Lbad_heap_size:
+    movq $-1, %rax
+    ret
+
+    /* Slots already reserve 256 bytes, so supported resizes never move.
+       No pointer outside the private heap is dereferenced. */
+    .globl door_win_realloc
+door_win_realloc:
+    cmpq $DOOR_WIN_HEAP_HANDLE, %rcx
+    jne .Lbad_heap
+    testl $~(DOOR_WIN_HEAP_ZERO | DOOR_WIN_HEAP_IN_PLACE), %edx
+    jnz .Lbad_heap
+    cmpq $DOOR_WIN_HEAP_BLOCK, %r9
+    ja .Lbad_heap
+    movabsq $DOOR_USER_PE_HEAP, %r10
+    leaq DOOR_WIN_HEAP_BLOCK(%r10), %r11
+    movq %r8, %rcx
+    subq %r11, %rcx
+    cmpq $(DOOR_WIN_HEAP_BLOCK * DOOR_WIN_HEAP_SLOTS), %rcx
+    jae .Lbad_heap
+    testq $(DOOR_WIN_HEAP_BLOCK - 1), %rcx
+    jnz .Lbad_heap
+    shrq $DOOR_WIN_HEAP_BLOCK_SHIFT, %rcx
+    btl %ecx, (%r10)
+    jnc .Lbad_heap
+    movzwl DOOR_WIN_HEAP_SIZES(%r10,%rcx,2), %eax
+    cmpl $DOOR_WIN_HEAP_BLOCK, %eax
+    ja .Lbad_heap
+    movw %r9w, DOOR_WIN_HEAP_SIZES(%r10,%rcx,2)
+    testl $DOOR_WIN_HEAP_ZERO, %edx
+    jz .Lwin_realloc_done
+.Lwin_realloc_zero:
+    cmpq %r9, %rax
+    jae .Lwin_realloc_done
+    movb $0, (%r8,%rax)
+    incq %rax
+    jmp .Lwin_realloc_zero
+.Lwin_realloc_done:
+    movq %r8, %rax
     ret
 
     .globl door_win_free
@@ -925,8 +1015,19 @@ door_win_set_error:
     .globl door_win_file_type
 door_win_file_type:
     cmpq $DOOR_WIN_LAB_STDOUT, %rcx
-    jne .Lwin_query_handle
+    jne .Lwin_file_type_disk
     movl $DOOR_WIN_FILE_TYPE_CHAR, %eax
+    ret
+.Lwin_file_type_disk:
+    /* Only kernel-issued disk tokens need a syscall. Others fail locally. */
+    movq %rcx, %rax
+    shrq $DOOR_WIN_LAB_FILE_SHIFT, %rax
+    cmpq $DOOR_WIN_LAB_FILE_PREFIX, %rax
+    jne .Lwin_query_handle
+    movl $DOOR_SYSCALL_PE_FILE_TYPE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_query_handle
     ret
 
     .globl door_win_console_mode
@@ -1063,6 +1164,16 @@ door_win_write_wide:
 door_win_current_process:
     movq $-1, %rax  /* Current-process pseudohandle, never a kernel pointer. */
     ret
+    .globl door_win_exit_code_process
+door_win_exit_code_process:
+    /* Only the currently executing lab task exists here. No host lookup. */
+    cmpq $-1, %rcx
+    jne .Lwin_query_handle
+    testq %rdx, %rdx
+    jz .Lwin_query_param
+    movl $DOOR_WIN_STILL_ACTIVE, (%rdx) /* The output store stays in ring 3. */
+    movl $1, %eax
+    ret
     .globl door_win_current_thread
 door_win_current_thread:
     movq $-2, %rax
@@ -1142,6 +1253,15 @@ door_win_system_info:
     .globl door_win_codepage
 door_win_codepage:
     movl $DOOR_WIN_CP_UTF8, %eax
+    ret
+
+    /* One installed code page. Unlike conversions and GetCPInfo, this
+       predicate tests explicit identifiers, not ACP/OEM/thread aliases. */
+    .globl door_win_is_valid_codepage
+door_win_is_valid_codepage:
+    xorl %eax, %eax
+    cmpl $DOOR_WIN_CP_UTF8, %ecx
+    sete %al
     ret
 
     .globl door_win_cpinfo
@@ -1596,10 +1716,85 @@ door_win_cwd_w:
     movl $(DOOR_WIN_ROOT_UNITS + 1), %eax
     ret
 
+    .globl door_win_module_handle_w
+door_win_module_handle_w:
+    testq %rcx, %rcx
+    jz .Lwin_module_base
+    movabsq $DOOR_USER_PE_MODULE, %r10
+    movzwl (%r10), %r9d
+    addq $2, %r10
+    /* Compare the complete guest path first, then its last component.
+     * The stored path bounds all comparison reads; no host or kernel lookup. */
+    callq .Lwin_module_compare
+    testl %eax, %eax
+    jnz .Lwin_module_base
+.Lwin_module_basename:
+    testl %r9d, %r9d
+    jz .Lwin_module_missing
+    decl %r9d
+    cmpw $DOOR_WIN_BACKSLASH, (%r10,%r9,2)
+    je .Lwin_module_name
+    cmpw $47, (%r10,%r9,2)
+    jne .Lwin_module_basename
+.Lwin_module_name:
+    leaq 2(%r10,%r9,2), %r10
+    callq .Lwin_module_compare
+    testl %eax, %eax
+    jnz .Lwin_module_base
+.Lwin_module_missing:
+    door_last_error DOOR_WIN_ERROR_MOD_NOT_FOUND
+    xorl %eax, %eax
+    ret
+.Lwin_module_base:
+    movabsq $DOOR_USER_PE_IMAGE_BASE, %rax
+    movq (%rax), %rax
+    ret
+.Lwin_module_compare:
+    xorl %r8d, %r8d
+.Lwin_module_unit:
+    movzwl (%r10,%r8,2), %eax
+    movzwl (%rcx,%r8,2), %edx
+    cmpw $47, %ax
+    jne .Lwin_module_expected_case
+    movw $DOOR_WIN_BACKSLASH, %ax
+.Lwin_module_expected_case:
+    cmpw $65, %ax
+    jb .Lwin_module_input_separator
+    cmpw $90, %ax
+    ja .Lwin_module_input_separator
+    addw $32, %ax
+.Lwin_module_input_separator:
+    cmpw $47, %dx
+    jne .Lwin_module_input_case
+    movw $DOOR_WIN_BACKSLASH, %dx
+.Lwin_module_input_case:
+    cmpw $65, %dx
+    jb .Lwin_module_units_equal
+    cmpw $90, %dx
+    ja .Lwin_module_units_equal
+    addw $32, %dx
+.Lwin_module_units_equal:
+    cmpw %ax, %dx
+    jne .Lwin_module_unequal
+    testw %ax, %ax
+    jz .Lwin_module_equal
+    incl %r8d
+    jmp .Lwin_module_unit
+.Lwin_module_equal:
+    movl $1, %eax
+    ret
+.Lwin_module_unequal:
+    xorl %eax, %eax
+    ret
+
     .globl door_win_module_path_w
 door_win_module_path_w:
     testq %rcx, %rcx
-    jnz .Lwin_path_handle
+    jz .Lwin_module_path_handle_ok
+    movabsq $DOOR_USER_PE_IMAGE_BASE, %rax
+    cmpq (%rax), %rcx
+    jne .Lwin_path_handle
+.Lwin_module_path_handle_ok:
     testl %r8d, %r8d
     jz .Lwin_path_size_zero
     testq %rdx, %rdx
@@ -1640,6 +1835,70 @@ door_win_module_path_w:
     ret
     .globl door_win_file_attr_w
 door_win_file_attr_w:
+    movl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
+    jmp .Lwin_attr_begin
+    .globl door_win_file_attr_ex_w
+door_win_file_attr_ex_w:
+    movl $DOOR_SYSCALL_PE_FILE_META, %r9d
+    testl %edx, %edx
+    jnz .Lwin_attr_param
+    testq %r8, %r8
+    jz .Lwin_attr_param
+    jmp .Lwin_attr_begin
+
+    .globl door_win_file_open
+door_win_file_open:
+    cmpl $DOOR_WIN_GENERIC_READ, %edx
+    jne .Lwin_open_access
+    /* No write/delete sharing, security, creation, special flags or template. */
+    cmpl $1, %r8d
+    ja .Lwin_open_param
+    testq %r9, %r9
+    jnz .Lwin_open_param
+    cmpl $DOOR_WIN_OPEN_EXISTING, 40(%rsp)
+    jne .Lwin_open_access
+    movl 48(%rsp), %eax
+    testl $~DOOR_WIN_NORMAL_ATTRIBUTE, %eax
+    jnz .Lwin_open_param
+    cmpq $0, 56(%rsp)
+    jne .Lwin_open_param
+    movl $DOOR_SYSCALL_PE_FILE_OPEN, %r9d
+    jmp .Lwin_attr_begin
+.Lwin_open_access:
+    door_last_error 5
+    movq $-1, %rax
+    ret
+.Lwin_open_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    movq $-1, %rax
+    ret
+
+    .globl door_win_file_close
+door_win_file_close:
+    movl $DOOR_SYSCALL_PE_FILE_CLOSE, %r9d
+    jmp .Lwin_attr_query
+
+    .globl door_win_find_close
+door_win_find_close:
+    movl $DOOR_SYSCALL_PE_FIND_CLOSE, %r9d
+    jmp .Lwin_attr_query
+    .globl door_win_find_first
+door_win_find_first:
+    movl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    movq %rdx, %r8
+    testq %r8, %r8
+    jz .Lwin_attr_param
+    jmp .Lwin_attr_begin
+    .globl door_win_find_next
+door_win_find_next:
+    movl $DOOR_SYSCALL_PE_FIND_NEXT, %r9d
+    movq %rdx, %r8
+    testq %r8, %r8
+    jz .Lwin_attr_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    jmp .Lwin_attr_query
+
+.Lwin_attr_begin:
     testq %rcx, %rcx
     jz .Lwin_attr_param
     movabsq $DOOR_USER_PE_FILE_PATH, %r10
@@ -1653,22 +1912,416 @@ door_win_file_attr_w:
     cmpl $DOOR_WIN_FILE_PATH_UNITS, %edx
     jb .Lwin_attr_copy
     door_last_error DOOR_WIN_ERROR_FILENAME_RANGE
-    movl $-1, %eax
-    ret
+    jmp .Lwin_attr_failure
 .Lwin_attr_query:
-    movl $DOOR_SYSCALL_PE_FILE_ATTR, %eax
+    movl %r9d, %eax
     int $DOOR_USER_SYSCALL_VECTOR
     testl %eax, %eax
-    jns .Lwin_attr_result
+    js .Lwin_attr_error
+    cmpl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    je .Lwin_find_output
+    cmpl $DOOR_SYSCALL_PE_FIND_NEXT, %r9d
+    je .Lwin_find_output
+    cmpl $DOOR_SYSCALL_PE_FILE_META, %r9d
+    jne .Lwin_attr_result
+    /* Stage all 36 bytes before the first store, including overlapping outputs. */
+    movdqu (%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movl 32(%r10), %eax
+    movdqu %xmm0, (%r8)
+    movdqu %xmm1, 16(%r8)
+    movl %eax, 32(%r8)
+    movl $1, %eax
+.Lwin_attr_result:
+    ret
+.Lwin_find_output:
+    /* Stage the prefix before touching the destination (which may overlap).
+       Finish the UTF-16 path and the alternate short name with zeros. */
+    movdqu 0(%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movdqu 32(%r10), %xmm2
+    movdqu 48(%r10), %xmm3
+    movdqu 64(%r10), %xmm4
+    movl %eax, %r11d
+    pushq %rdi
+    leaq DOOR_WIN_FIND_STAGE_BYTES(%r8), %rdi
+    xorl %eax, %eax
+    movl $((DOOR_WIN_FIND_DATA_BYTES - DOOR_WIN_FIND_STAGE_BYTES) / 8), %ecx
+    cld
+    rep stosq
+    popq %rdi
+    movdqu %xmm0, 0(%r8)
+    movdqu %xmm1, 16(%r8)
+    movdqu %xmm2, 32(%r8)
+    movdqu %xmm3, 48(%r8)
+    movdqu %xmm4, 64(%r8)
+    movl %r11d, %eax
+    ret
+.Lwin_attr_error:
+    andl $0x7fffffff, %eax
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl %eax, (%r11)
+    jmp .Lwin_attr_failure
+.Lwin_attr_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+.Lwin_attr_failure:
+    xorl %eax, %eax
+    cmpl $DOOR_SYSCALL_PE_FILE_OPEN, %r9d
+    je .Lwin_open_invalid
+    cmpl $DOOR_SYSCALL_PE_FIND_FIRST, %r9d
+    je .Lwin_open_invalid
+    cmpl $DOOR_SYSCALL_PE_FILE_ATTR, %r9d
+    jne .Lwin_attr_result
+    decl %eax
+    ret
+.Lwin_open_invalid:
+    decq %rax
+    ret
+    .globl door_win_file_read
+door_win_file_read:
+    /* Only synchronous reads; all application output stores stay in ring 3. */
+    testq %r9, %r9
+    jz .Lwin_read_param
+    movl $0, (%r9)
+    cmpq $0, 40(%rsp)
+    jne .Lwin_read_param
+    cmpl $DOOR_WIN_FILE_READ_BYTES, %r8d
+    ja .Lwin_read_param
+    testl %r8d, %r8d
+    jz .Lwin_read_request
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+.Lwin_read_request:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl %r8d, (%r10)
+    movl $DOOR_SYSCALL_PE_FILE_READ, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    jz .Lwin_read_done
+    /* Copy safely even if the application's destination overlaps the mailbox. */
+    movq %rdx, %r11
+    subq %r10, %r11
+    cmpq %rax, %r11
+    jb .Lwin_read_reverse
+    xorl %r8d, %r8d
+.Lwin_read_forward_loop:
+    movb (%r10,%r8), %cl
+    movb %cl, (%rdx,%r8)
+    incl %r8d
+    cmpl %eax, %r8d
+    jb .Lwin_read_forward_loop
+    jmp .Lwin_read_done
+.Lwin_read_reverse:
+    movl %eax, %r8d
+.Lwin_read_reverse_loop:
+    decl %r8d
+    movb (%r10,%r8), %cl
+    movb %cl, (%rdx,%r8)
+    jnz .Lwin_read_reverse_loop
+.Lwin_read_done:
+    movl %eax, (%r9)
+    movl $1, %eax
+    ret
+.Lwin_read_error:
+    andl $0x7fffffff, %eax
+    movabsq $DOOR_USER_PE_LASTERR, %r11
+    movl %eax, (%r11)
+    xorl %eax, %eax
+    ret
+.Lwin_read_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+    .globl door_win_file_size
+door_win_file_size:
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    movq %rdx, %r8
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_SIZE, %eax
+    jmp .Lwin_file_u64
+
+    .globl door_win_file_seek
+door_win_file_seek:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movq %rdx, (%r10)
+    movl %r9d, 8(%r10)
+    movl $DOOR_SYSCALL_PE_FILE_SEEK, %eax
+.Lwin_file_u64:
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    testq %r8, %r8
+    jz .Lwin_file_u64_done
+    movq (%r10), %r11
+    movq %r11, (%r8)
+.Lwin_file_u64_done:
+    movl $1, %eax
+    ret
+    .globl door_win_file_time
+door_win_file_time:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_TIME, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* Optional FILETIME outputs: only user code dereferences these pointers. */
+    testq %rdx, %rdx
+    jz .Lwin_time_access
+    movq (%r10), %r11
+    movq %r11, (%rdx)
+.Lwin_time_access:
+    testq %r8, %r8
+    jz .Lwin_time_write
+    movq 8(%r10), %r11
+    movq %r11, (%r8)
+.Lwin_time_write:
+    testq %r9, %r9
+    jz .Lwin_file_u64_done
+    movq 16(%r10), %r11
+    movq %r11, (%r9)
+    jmp .Lwin_file_u64_done
+    /* Lexical normalization in ring 3. The current directory is always D:\.
+       Stage before writing so that input and output may be the same buffer. */
+    .globl door_win_full_path_w
+door_win_full_path_w:
+    pushq %rbx
+    pushq %rsi
+    pushq %rdi
+    subq $DOOR_WIN_FULL_PATH_SCRATCH, %rsp
+    testq %rcx, %rcx
+    jz .Lwin_full_param
+    cmpw $0, (%rcx)
+    je .Lwin_full_name
+    xorl %esi, %esi                  /* Input index, bounded before each read. */
+    cmpw $DOOR_WIN_COLON, 2(%rcx)
+    jne .Lwin_full_leading
+    movzwl (%rcx), %eax
+    orl $32, %eax
+    cmpw $0x64, %ax
+    jne .Lwin_full_drive
+    movl $2, %esi
+.Lwin_full_leading:
+    movzwl (%rcx,%rsi,2), %eax
+    cmpw $DOOR_WIN_BACKSLASH, %ax
+    je .Lwin_full_skip
+    cmpw $0x2f, %ax
+    jne .Lwin_full_start
+.Lwin_full_skip:
+    incl %esi
+.Lwin_full_start:
+    movw $DOOR_WIN_DRIVE, (%rsp)
+    movw $DOOR_WIN_COLON, 2(%rsp)
+    movw $DOOR_WIN_BACKSLASH, 4(%rsp)
+    movl $DOOR_WIN_ROOT_UNITS, %ebx   /* Output length excluding NUL. */
+    movl %ebx, %edi                  /* Current component start. */
+.Lwin_full_next:
+    cmpl $DOOR_WIN_FILE_PATH_UNITS, %esi
+    jae .Lwin_full_long
+    movzwl (%rcx,%rsi,2), %eax
+    incl %esi
+    testw %ax, %ax
+    jz .Lwin_full_component
+    cmpw $0x2f, %ax
+    je .Lwin_full_separator
+    cmpw $DOOR_WIN_BACKSLASH, %ax
+    je .Lwin_full_separator
+    cmpw $0x21, %ax
+    jb .Lwin_full_name
+    cmpw $0x7e, %ax
+    ja .Lwin_full_name
+    cmpw $0x3a, %ax
+    je .Lwin_full_name
+    cmpw $0x2a, %ax
+    je .Lwin_full_name
+    cmpw $0x3f, %ax
+    je .Lwin_full_name
+    cmpw $0x22, %ax
+    je .Lwin_full_name
+    cmpw $0x3c, %ax
+    je .Lwin_full_name
+    cmpw $0x3e, %ax
+    je .Lwin_full_name
+    cmpw $0x7c, %ax
+    je .Lwin_full_name
+    movw %ax, (%rsp,%rbx,2)
+    incl %ebx
+    jmp .Lwin_full_next
+.Lwin_full_separator:
+    cmpl %edi, %ebx
+    je .Lwin_full_name               /* No UNC or doubled separators. */
+.Lwin_full_component:
+    /* The Door lab does not resolve dot/traversal components or trailing dots. */
+    cmpl %edi, %ebx
+    je .Lwin_full_finish
+    cmpw $0x2e, -2(%rsp,%rbx,2)
+    je .Lwin_full_name
+    testw %ax, %ax
+    jz .Lwin_full_finish
+    movw $DOOR_WIN_BACKSLASH, (%rsp,%rbx,2)
+    incl %ebx
+    movl %ebx, %edi
+    jmp .Lwin_full_next
+.Lwin_full_finish:
+    movw $0, (%rsp,%rbx,2)
+    leal 1(%rbx), %eax
+    cmpl %eax, %edx
+    jb .Lwin_full_return             /* Required units include NUL; no stores. */
+    testq %r8, %r8
+    jz .Lwin_full_param
+    xorl %esi, %esi
+.Lwin_full_copy:
+    movw (%rsp,%rsi,2), %r10w
+    movw %r10w, (%r8,%rsi,2)
+    incl %esi
+    cmpl %ebx, %esi
+    jbe .Lwin_full_copy
+    movl %ebx, %eax
+    testq %r9, %r9
+    jz .Lwin_full_return
+    xorl %edx, %edx
+    cmpl %ebx, %edi
+    je .Lwin_full_part               /* Root or an explicit trailing separator. */
+    leaq (%r8,%rdi,2), %rdx
+.Lwin_full_part:
+    movq %rdx, (%r9)
+    jmp .Lwin_full_return
+.Lwin_full_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    jmp .Lwin_full_error
+.Lwin_full_long:
+    door_last_error DOOR_WIN_ERROR_FILENAME_RANGE
+    jmp .Lwin_full_error
+.Lwin_full_drive:
+    door_last_error 15
+    jmp .Lwin_full_error
+.Lwin_full_name:
+    door_last_error 123
+.Lwin_full_error:
+    xorl %eax, %eax
+.Lwin_full_return:
+    addq $DOOR_WIN_FULL_PATH_SCRATCH, %rsp
+    popq %rdi
+    popq %rsi
+    popq %rbx
+    ret
+    /* GetFileSize and GetFileSizeEx share the same bounded scalar query.
+       A valid low word of all ones is disambiguated with LastError == 0. */
+    .globl door_win_file_size_legacy
+door_win_file_size_legacy:
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_SIZE, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_file_size_legacy_error
+    movl (%r10), %eax
+    testq %rdx, %rdx
+    jz .Lwin_file_size_legacy_result
+    movl 4(%r10), %r11d
+    movl %r11d, (%rdx)
+.Lwin_file_size_legacy_result:
+    cmpl $-1, %eax
+    jne .Lwin_file_size_legacy_done
+    door_last_error 0
+.Lwin_file_size_legacy_done:
+    ret
+.Lwin_file_size_legacy_error:
     andl $0x7fffffff, %eax
     movabsq $DOOR_USER_PE_LASTERR, %r11
     movl %eax, (%r11)
     movl $-1, %eax
-.Lwin_attr_result:
     ret
-.Lwin_attr_param:
-    door_last_error DOOR_WIN_ERROR_PARAM
-    movl $-1, %eax
+    .globl door_win_file_info
+door_win_file_info:
+    cmpl $DOOR_WIN_FILE_STANDARD_CLASS, %edx
+    jne .Lwin_file_info_class
+    cmpl $DOOR_WIN_FILE_STANDARD_BYTES, %r9d
+    jb .Lwin_file_info_buffer
+    testq %r8, %r8
+    jz .Lwin_read_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_STANDARD, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* Stage the entire result before copying to caller memory in ring 3. */
+    movdqu (%r10), %xmm0
+    movq 16(%r10), %r11
+    movdqu %xmm0, (%r8)
+    movq %r11, 16(%r8)
+    movl $1, %eax
+    ret
+.Lwin_file_info_class:
+    door_last_error 50
+    xorl %eax, %eax
+    ret
+.Lwin_file_info_buffer:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+    .globl door_win_file_identity
+door_win_file_identity:
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_IDENTITY, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* BY_HANDLE_FILE_INFORMATION contains exactly 13 DWORDs. */
+    movdqu (%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movdqu 32(%r10), %xmm2
+    movl 48(%r10), %r11d
+    movdqu %xmm0, (%rdx)
+    movdqu %xmm1, 16(%rdx)
+    movdqu %xmm2, 32(%rdx)
+    movl %r11d, 48(%rdx)
+    movl $1, %eax
+    ret
+    /* The Win64 loader already mounted this guest's read-only launch volume.
+       These queries describe only the lab's own namespace; no I/O or host data. */
+    .globl door_win_drives
+door_win_drives:
+    movl $DOOR_WIN_DRIVE_MASK, %eax
+    ret
+
+    .globl door_win_drive_type
+door_win_drive_type:
+    testq %rcx, %rcx
+    jz .Lwin_drive_fixed
+    movzwl (%rcx), %eax
+    orl $32, %eax
+    cmpw $(DOOR_WIN_DRIVE + 32), %ax
+    jne .Lwin_drive_invalid
+    cmpw $DOOR_WIN_COLON, 2(%rcx)
+    jne .Lwin_drive_invalid
+    cmpw $DOOR_WIN_BACKSLASH, 4(%rcx)
+    jne .Lwin_drive_invalid
+    cmpw $0, 6(%rcx)
+    jne .Lwin_drive_invalid
+.Lwin_drive_fixed:
+    movl $DOOR_WIN_DRIVE_FIXED, %eax
+    ret
+.Lwin_drive_invalid:
+    movl $DOOR_WIN_DRIVE_NO_ROOT, %eax
+    ret
+
+    .globl door_win_drive_strings
+door_win_drive_strings:
+    cmpl $(DOOR_WIN_ROOT_UNITS + 2), %ecx
+    jb .Lwin_drive_strings_size
+    testq %rdx, %rdx
+    jz .Lwin_path_badparam
+    movw $DOOR_WIN_DRIVE, (%rdx)
+    movw $DOOR_WIN_COLON, 2(%rdx)
+    movw $DOOR_WIN_BACKSLASH, 4(%rdx)
+    movl $0, 6(%rdx)                 /* Drive NUL plus list NUL. */
+    movl $(DOOR_WIN_ROOT_UNITS + 1), %eax
+    ret
+.Lwin_drive_strings_size:
+    movl $(DOOR_WIN_ROOT_UNITS + 2), %eax
     ret
 door_win_exit_blob_end:
 #endif

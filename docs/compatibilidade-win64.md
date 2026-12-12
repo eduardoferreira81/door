@@ -1,0 +1,73 @@
+# Compatibilidade Win64: referência SQLite CLI
+
+**O executável oficial ainda não roda no Door.** O alvo inicial é executar
+`sqlite3.exe :memory: "SELECT 1;"` e retornar `1`, sem tocar em arquivos do
+hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
+
+## Medição do laboratório
+
+Na revisão com o redimensionamento do heap, o binário importa
+**147 entradas de KERNEL32.dll**: o registro do Door reconhece **47** delas
+e ainda não reconhece **100** (46 antes de adicionar HeapReAlloc). São
+entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
+API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
+só abre arquivos existentes na unidade virtual D: em modo de leitura.
+
+Além das lacunas na API, a imagem inclui seções `.00cfg` e `.fptable`
+fora do subconjunto aceito pelo carregador. Contar todos os nomes não basta
+para iniciar o binário. O teste de referência não o executa e não publica
+cópias dele no repositório nem nos artefatos de CI.
+
+Focos seguintes:
+
+1. A leitura FAT16 já permite pausar e retomar uma enumeração de nomes curtos
+   com metadados, sem ler o conteúdo dos arquivos. O console `diskfind`
+   já exercita o mesmo cursor filtrando nomes exatos ou curingas simples
+   em QEMU. `FindFirstFileW`, `FindNextFileW` e `FindClose` usam o mesmo
+   cursor na unidade virtual D:, com metadados básicos em `WIN32_FIND_DATAW`.
+   Só o último componente aceita `*` e `?`, sem nomes longos nem todas as
+   regras DOS. Há uma busca ativa por tarefa, até 128 chamadas de busca por
+   execução e até 160 leituras de setor por busca. O identificador de busca
+   não pode ser fechado via `CloseHandle`.
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew).
+2. `HeapSize` devolve o tamanho pedido, não a capacidade de 256 bytes do
+   bloco. Só aceita a base de um bloco vivo do heap privado, com flags zero;
+   em falha devolve `SIZE_T(-1)` sem alterar o último erro. O alocador continua
+   limitado a quinze blocos por tarefa, sem outros heaps ou sincronização.
+   `HeapReAlloc` redimensiona o bloco vivo no lugar até 256 bytes; preserva
+   os dados retidos, pode zerar a extensão e não altera o bloco em falha.
+   Aceita flags zero, `HEAP_ZERO_MEMORY` e `HEAP_REALLOC_IN_PLACE_ONLY`;
+   não move blocos, não gera exceções Win32 e não altera o último erro.
+   [Contrato de redimensionamento](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heaprealloc).
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsize).
+3. `GetExitCodeProcess` escreve `STILL_ACTIVE` para a única tarefa em
+   execução no laboratório, identificada pelo pseudohandle de
+   `GetCurrentProcess`. Não enumera processos, não consulta o hospedeiro e
+   não guarda históricos de tarefas encerradas.
+   [Contrato Win32 de referência](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess).
+4. Medir lacunas de inicialização em relógio, sincronização e resolução de
+   módulos, sem declarar suporte para operações que o Door não oferece.
+5. Estender o modelo do carregador separadamente e manter a recusa de
+   metadados de segurança não suportados. Só chamar o marco de concluído
+   após executar o binário oficial e conferir saída e código de retorno.
+
+## Repetir a inspeção
+
+Baixe `sqlite-tools-win-x64-3550000.zip` da [página oficial do SQLite](https://www.sqlite.org/download.html)
+e extraia `sqlite3.exe` fora do repositório.
+
+- SHA3-256 do ZIP, publicado pelo SQLite: `44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890`
+- SHA3-256 de `sqlite3.exe` extraído: `88fec85a3870d168af6c0ef357730437eb149fafbe63854b258f6a12080e2bcc`
+
+Na raiz do Door, execute em um ambiente de build:
+
+```sh
+mkdir -p out
+cc -std=c11 -O2 -DDOOR_PE_MAX_DLLS=32 -DDOOR_PE_MAX_SYMBOLS=1024 \
+  src/pe_info.c scripts/pe_reference.c -o out/pe_reference
+out/pe_reference --coverage /caminho/para/sqlite3.exe
+```
+
+`recognized` significa que o registro conhece a combinação DLL e nome;
+`missing` inclui importações por ordinal não aceitas pelo laboratório.
+O utilitário apenas lê o arquivo e imprime os metadados.

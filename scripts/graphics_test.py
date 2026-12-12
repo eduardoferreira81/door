@@ -1,6 +1,8 @@
 """Capture pixels drawn by the Door kernel, not the UEFI console."""
 import argparse
+import hashlib
 import json
+import os
 import re
 import select
 import shutil
@@ -47,25 +49,40 @@ def execute(channel, command, arguments=None):
             raise RuntimeError(f"{command}: {message['error']}")
 
 
+def sample_rgb(image, x, y, width, height):
+    sx = x * (((image.width - 1) << 16) // (width - 1))
+    sy = y * (((image.height - 1) << 16) // (height - 1))
+    ix, iy = sx >> 16, sy >> 16
+    fx, fy = (sx >> 8) & 255, (sy >> 8) & 255
+    nx, ny = min(ix + 1, image.width - 1), min(iy + 1, image.height - 1)
+    a, b, c, d = (image.getpixel(p) for p in ((ix, iy), (nx, iy), (ix, ny), (nx, ny)))
+
+    def mix(left, right, weight):
+        return (left*(256-weight) + right*weight + 128) >> 8
+
+    return tuple(mix(mix(j, k, fx), mix(l, m, fx), fy) for j, k, l, m in zip(a, b, c, d))
+
+
 def check_pixels(path):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
         image = capture.convert("RGB")
         w, h = image.size
         assert 320 <= w <= 4096 and 240 <= h <= 2160
-        width = w if w*9//16 <= h else h*16//9
-        height = min(h, w*9//16)
+        width, height = w, w*9//16
+        if height > h:
+            width, height = h*16//9, h
         left, top = (w-width)//2, (h-height)//2
         source = ROOT / "assets" / "branding" / "boot" / "nexus-flow-preview.png"
         with Image.open(source) as preview:
-            expected = preview.convert("RGB").resize((512, 288), Image.Resampling.LANCZOS)
-        # Probe the official mark, its opening, the navy background, and the status bar.
-        for x, y in ((8,8), (244,91), (234,119), (256,116), (277,123),
-                     (214,207), (236,207), (267,207), (304,207), (456,140)):
-            point = (left + (2*x+1)*width//1024, top + (2*y+1)*height//576)
-            p, q = image.getpixel(point), expected.getpixel((x,y))
-            assert max(abs(a-b) for a,b in zip(p,q)) < 49, (point, p, q)
-        print(f"Door Nexus Flow boot: reference colors and silhouette validated at {w}x{h}.")
+            expected = preview.convert("RGB")
+        # Sample across the official mark, its opening and the surrounding composition.
+        for y in range(4, height - 4, 13):
+            for x in range(4, width - 4, 11):
+                p = image.getpixel((left+x, top+y))
+                q = sample_rgb(expected, x, y, width, height)
+                assert p == q, ((x,y), p, q)
+        print(f"Door Nexus Flow boot: 24-bit source pixels validated at {w}x{h}.")
 
 
 def check_keyboard(channel, serial, transcript):
@@ -82,6 +99,200 @@ def check_keyboard(channel, serial, transcript):
     response = await_serial(serial, transcript, b"door> ", 5)
     assert b"Paginas no alocador de RAM: 64\r\n" in response, response
     print("PS/2 keyboard edited and submitted a command; serial console still passed.")
+
+
+def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
+    send_key(channel, "f9")
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n" if has_disk else
+                 b"DOOR_FILES_NO_VOLUME\r\n", 5)
+    if has_disk:
+        root = out / "door-files.png"
+        execute(channel, "screendump", {"filename": str(root), "format": "png"})
+        # Root row 0 is a folder and row 1 is a file, with distinguishable icons.
+        left, top = (w-696)//2, (h-376)//2
+        with Image.open(root) as frame:
+            frame = frame.convert("RGB")
+            assert frame.getpixel((left+42, top+133)) == (0x79, 0xdc, 0xff)
+            assert frame.getpixel((left+42, top+163)) == (0x98, 0xae, 0xf8)
+            # The test file contains 16 bytes; match the two dynamic glyphs.
+            digits = [[4, 12, 4, 4, 4, 4, 14], [14, 16, 16, 30, 17, 17, 14]]
+            for col, glyph in enumerate(digits):
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
+                        assert frame.getpixel((left+511+col*6+pixel, top+161+row)) == expected
+            # Fixed leap-day mtime from the image, not a clock in the guest.
+            marks = {
+                '0': [14,17,19,21,25,17,14],
+                '2': [14,17,1,2,4,8,31],
+                '4': [2,6,10,18,31,2,2],
+                '9': [14,17,17,15,1,1,14],
+                '/': [1,2,4,8,16,16,16],
+            }
+            for col, char in enumerate("29/02/2024"):
+                for row, bits in enumerate(marks[char]):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
+                        assert frame.getpixel((left+376+col*6+pixel, top+161+row)) == expected
+        send_key(channel, "pgdn")
+        await_serial(serial, transcript, b"DOOR_FILES_PAGE_DOWN\r\n", 5)
+        paged = out / "door-files-page-down.png"
+        execute(channel, "screendump", {"filename": str(paged), "format": "png"})
+        with Image.open(paged) as frame:
+            frame = frame.convert("RGB")
+            # Move by seven entries: entry 7 is selected at the bottom;
+            # entry 1 (the first file) has replaced the folder at the top.
+            assert frame.getpixel((left+28, top+120+6*30+10)) == (0, 0xc8, 0xff)
+            assert frame.getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "pgup")
+        await_serial(serial, transcript, b"DOOR_FILES_PAGE_UP\r\n", 5)
+        returned = out / "door-files-page-up.png"
+        execute(channel, "screendump", {"filename": str(returned), "format": "png"})
+        area = (left+20, top+110, left+670, top+328)
+        with Image.open(root) as initial, Image.open(returned) as frame:
+            assert frame.convert("RGB").crop(area).tobytes() == initial.convert("RGB").crop(area).tobytes()
+        assert mouse is not None
+        last_page = (left+520, top+354)
+        next_page = (left+622, top+354)
+        # Both input routes share the page movement. A click on the first
+        # page's disabled Previous button leaves the list exactly as it is.
+        for cursor, target, signal, expected in (
+            (mouse, last_page, b"UP", root),
+            (last_page, next_page, b"DOWN", paged),
+            (next_page, last_page, b"UP", root),
+        ):
+            click_at(channel, cursor, target)
+            await_serial(serial, transcript, b"DOOR_FILES_PAGE_"+signal+b"\r\n", 5)
+            actual = out / ("door-files-mouse-page-"+signal.decode().lower()+".png")
+            execute(channel, "screendump", {"filename": str(actual), "format": "png"})
+            with Image.open(expected) as before, Image.open(actual) as after:
+                assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        with Image.open(root) as start, Image.open(out / "door-files-mouse-page-down.png") as after:
+            sample = (left+482, top+347)
+            assert start.convert("RGB").getpixel(sample) == (0x1b, 0x31, 0x54)
+            assert after.convert("RGB").getpixel(sample) == (0x23, 0x48, 0x79)
+        # E starts at EX00.TXT, then cycles to EX01.TXT. Z has no match
+        # and must leave the selected row and viewport exactly as they were.
+        area = (left+20, top+110, left+670, top+328)
+        for selected in (2, 3):
+            send_key(channel, "e")
+            await_serial(serial, transcript, b"DOOR_FILES_LETTER_MATCH\r\n", 5)
+            jumped = out / "door-files-letter-jump.png"
+            execute(channel, "screendump", {"filename": str(jumped), "format": "png"})
+            with Image.open(jumped) as frame:
+                assert frame.convert("RGB").getpixel((left+28, top+120+selected*30+10)) == (0, 0xc8, 0xff)
+        send_key(channel, "z")
+        await_serial(serial, transcript, b"DOOR_FILES_LETTER_MISS\r\n", 5)
+        missed = out / "door-files-letter-miss.png"
+        execute(channel, "screendump", {"filename": str(missed), "format": "png"})
+        with Image.open(jumped) as before, Image.open(missed) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "end")
+        await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
+        send_key(channel, "e")
+        await_serial(serial, transcript, b"DOOR_FILES_LETTER_MATCH\r\n", 5)
+        wrapped = out / "door-files-letter-wrap.png"
+        execute(channel, "screendump", {"filename": str(wrapped), "format": "png"})
+        with Image.open(wrapped) as frame:
+            # The previous viewport ends at ARQUIVO. From there E wraps to EX00.TXT.
+            assert frame.convert("RGB").getpixel((left+28, top+120+10)) == (0, 0xc8, 0xff)
+        send_key(channel, "end")
+        await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
+        scrolled = out / "door-files-scrolled.png"
+        execute(channel, "screendump", {"filename": str(scrolled), "format": "png"})
+        with Image.open(scrolled) as frame:
+            frame = frame.convert("RGB")
+            # The last row is selected after scrolling; the first visible row is a file.
+            assert frame.getpixel((left+28, top+120+6*30+10)) == (0, 0xc8, 0xff)
+            assert frame.getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        # Last entry is itself a folder. Returning to root must preserve
+        # both the selection and the viewport, not jump to the first page.
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        back_to_folder = out / "door-files-back-to-folder.png"
+        execute(channel, "screendump", {"filename": str(back_to_folder), "format": "png"})
+        with Image.open(scrolled) as before, Image.open(back_to_folder) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "home")
+        await_serial(serial, transcript, b"DOOR_FILES_FIRST\r\n", 5)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        nested = out / "door-files-folder.png"
+        execute(channel, "screendump", {"filename": str(nested), "format": "png"})
+        with Image.open(nested) as frame:
+            assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        text_preview = out / "door-files-text-preview.png"
+        execute(channel, "screendump", {"filename": str(text_preview), "format": "png"})
+        with Image.open(text_preview) as frame:
+            frame = frame.convert("RGB")
+            # First glyph D of the actual file, expressed in the 5x7 glyph with 2x scale.
+            for row, bits in enumerate([30,17,17,17,17,17,30]):
+                for pixel in range(5):
+                    expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                    assert frame.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+        def expect_first_glyph(key, glyph, destination):
+            send_key(channel, key)
+            await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+            execute(channel, "screendump", {"filename": str(destination), "format": "png"})
+            with Image.open(destination) as screenshot:
+                rgb = screenshot.convert("RGB")
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                        assert rgb.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+
+        letter_d = [30,17,17,17,17,17,30]
+        letter_b = [30,17,17,30,17,17,30]
+        letter_z = [31,1,2,4,8,16,31]
+        capture_scroll = out / "door-files-preview-scroll.png"
+        expect_first_glyph("down", letter_b, out / "door-files-preview-line.png")
+        expect_first_glyph("pgdn", letter_z, capture_scroll)
+        expect_first_glyph("pgdn", letter_z, out / "door-files-preview-clamped.png")
+        expect_first_glyph("home", letter_d, out / "door-files-preview-top.png")
+        expect_first_glyph("end", letter_z, out / "door-files-preview-end.png")
+        # The preview controls use the same page operation without acting
+        # on the underlying directory. Compare visible text with keyboard pages.
+        cursor = last_page
+        prev_sample, next_sample = (left+482, top+347), (left+585, top+347)
+        bright, muted = (0x23, 0x48, 0x79), (0x1b, 0x31, 0x54)
+        for idx, (target, enabled, expected, fills) in enumerate((
+            (last_page, True, text_preview, (muted, bright)),
+            (last_page, False, text_preview, (muted, bright)),
+            (next_page, True, capture_scroll, (bright, muted)),
+            (next_page, False, capture_scroll, (bright, muted)),
+        )):
+            click_at(channel, cursor, target)
+            if enabled:
+                await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+            after_click = out / f"door-files-preview-mouse-{idx}.png"
+            execute(channel, "screendump", {"filename": str(after_click), "format": "png"})
+            with Image.open(after_click) as after, Image.open(expected) as before:
+                rgb = after.convert("RGB")
+                assert rgb.crop(area).tobytes() == before.convert("RGB").crop(area).tobytes()
+                assert tuple(rgb.getpixel(pt) for pt in (prev_sample, next_sample)) == fills
+            cursor = target
+        send_key(channel, "esc")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        preview_closed = out / "door-files-preview-closed.png"
+        execute(channel, "screendump", {"filename": str(preview_closed), "format": "png"})
+        with Image.open(nested) as before, Image.open(preview_closed) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "down")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_UNSUPPORTED\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        print("Door Files: read-only FAT16 root, file sizes and dates, letter jump, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
+    else:
+        print("Door Files: missing virtual volume reported without a crash.")
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
 
 
 def send_key(channel, key):
@@ -148,6 +359,13 @@ def check_calc(channel, serial, transcript, path, mouse, w, h):
                        ("c", b"0")):
         send_key(channel, key)
         display(value)
+    send_key(channel, "num_lock")
+    for key, value in (("kp_8", b"8"), ("kp_add", b"8"), ("kp_2", b"2"), ("kp_enter", b"10"),
+                       ("kp_divide", b"10"), ("kp_5", b"5"), ("kp_enter", b"2"), ("c", b"0")):
+        send_key(channel, key)
+        display(value)
+    send_key(channel, "num_lock")
+    print("Door numeric keypad: Num Lock, digits, operators and keypad Enter passed in QEMU.")
     click_at(channel, plus, (x+350, y+24))
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
     send_key(channel, "c")
@@ -174,6 +392,42 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     send_key(channel, "i")
     await_serial(serial, transcript, b"i", 5)
     before = capture(directory / "before-drag.png")
+
+    def move_key(key, result):
+        send_key(channel, key)
+        await_serial(serial, transcript, f"DOOR_KEY_MOVE_{result}\r\n".encode(), 5)
+
+    # F7 moves the window, not the text at the prompt. Esc restores every pixel.
+    move_key("f7", "STARTED")
+    move_key("right", "STEP")
+    move_key("up", "STEP")
+    send_key(channel, "x")
+    preview = capture(out / "door-keyboard-move.png")
+    mx, my = tx+24, ty-24
+    assert preview.getpixel((mx+304, my)) == (0x00, 0xc8, 0xff)
+    assert preview.getpixel((mx+608-204+8, my+14)) == (0x19, 0x44, 0x66)
+    move_key("esc", "CANCELLED")
+    assert capture(directory / "keyboard-cancel.png").tobytes() == before.tobytes()
+
+    # Enter commits; reversing the movement and pressing F7 again also commits.
+    move_key("f7", "STARTED")
+    move_key("left", "STEP")
+    move_key("down", "STEP")
+    move_key("ret", "CONFIRMED")
+    saved = capture(directory / "keyboard-confirm.png")
+    assert saved.getpixel((tx-24+304, ty+24)) == (0x4d, 0x86, 0xff)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    assert capture(directory / "keyboard-full.png").tobytes() == saved.tobytes()
+    move_key("f7", "STARTED")
+    move_key("right", "STEP")
+    move_key("up", "STEP")
+    move_key("f7", "CONFIRMED")
+    assert capture(directory / "keyboard-return.png").tobytes() == before.tobytes()
+    print("Door keyboard move: F7, arrows, commit, rollback, retained input and pixel equivalence verified in QEMU.")
+
     title = tx+180, ty+24
     dx, dy = -72, 57
     mouse2 = title[0]+dx, title[1]+dy
@@ -184,6 +438,15 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
     assert after.getpixel((tx+dx+304, ty+dy)) == (0x4d, 0x86, 0xff)
     assert before.crop(box).tobytes() == after.crop(dest).tobytes()
+    shadow_x, shadow_top = tx+dx+304, ty+dy+316
+    for offset in (0, 5, 12, 16):
+        point = shadow_x, shadow_top+offset
+        base = background.getpixel(point)
+        ramp = (16-offset)*256//16
+        alpha = ((ramp*ramp >> 8)*144) >> 8
+        expected = tuple((a*(256-alpha)+b*alpha+128)>>8
+                         for a,b in zip(base, (0x03, 0x06, 0x16)))
+        assert after.getpixel(point) == expected, (point, after.getpixel(point), expected)
     exposed = tx+100, ty, tx+400, ty+dy
     assert after.crop(exposed).tobytes() == background.crop(exposed).tobytes()
     # Force the normal full-scene path and compare every pixel at the same cursor position.
@@ -193,7 +456,7 @@ def check_window_drag(channel, serial, transcript, directory, out, w, h):
     await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
     full = capture(directory / "full-repaint.png")
     assert after.tobytes() == full.tobytes(), "partial drag repaint differs from full repaint"
-    print("Door dirty redraw: exposed desktop and full framebuffer equivalence verified in QEMU.")
+    print("Door soft window shadow: falloff and pixel-exact dirty redraw verified in QEMU.")
     for key in "nfo":
         send_key(channel, key)
         await_serial(serial, transcript, key.encode(), 5)
@@ -247,16 +510,65 @@ def check_start(channel, serial, transcript, out, mouse, w, h):
         assert frame.getpixel((x+200, y+61+41+40+12)) == (0x24, 0x48, 0x78)
     send_key(channel, "ret")
     await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
+    send_key(channel, "i")
+    await_serial(serial, transcript, b"i", 5)
+    send_key(channel, "meta_l")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    for key, row in (("up", 3), ("down", 0), ("down", 1)):
+        send_key(channel, key)
+        await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as capture:
+            assert capture.getpixel((x+200, y+61+41+40*row+12))[:3] == (0x24, 0x48, 0x78)
+    send_key(channel, "up")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    send_key(channel, "up")
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_CLOSED\r\n", 5)
+    for key in "nfo":
+        send_key(channel, key)
+        await_serial(serial, transcript, key.encode(), 5)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n", 5)
+
     send_key(channel, "m")
     await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
-    click_at(channel, top, (x+60, y+61+41+80+15))
+    calc = x+60, y+61+41+80+15
+    move_at(channel, top, calc)
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        assert capture.getpixel((x+200, y+61+41+80+12))[:3] == (0x24, 0x48, 0x78)
+    left_button(channel, True)
+    left_button(channel, False)
     await_serial(serial, transcript, b"DOOR_CALC_DISPLAY 0\r\n", 5)
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_CALC_CLOSED\r\n", 5)
-    print("Door Nexus Flow Start menu: keyboard and pointer launched the native apps in QEMU.")
-    return x+60, y+61+41+80+15
+    click_at(channel, calc, top)
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    files = x+60, y+61+41+120+15
+    move_at(channel, top, files)
+    await_serial(serial, transcript, b"DOOR_START_FOCUS\r\n", 5)
+    path = out / "door-start-files.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as capture:
+        assert capture.getpixel((x+200, y+61+41+120+12))[:3] == (0x24, 0x48, 0x78)
+    left_button(channel, True)
+    left_button(channel, False)
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+    print("Door Start menu: Files opens by keyboard and mouse; terminal input survives.")
+    return files
 
 
 def check_two_windows(channel, serial, transcript, directory, out, mouse, w, h):
@@ -406,6 +718,302 @@ def check_reveal(channel, serial, transcript, out, mouse, w, h):
         assert frame.getpixel(terminal)[:3]==blue
         assert frame.getpixel((x+673,y+463))[:3]==(0x8b,0x9e,0xbd)
     print("Door Show Desktop: keyboard hide, pointer restore, preserved focus and previously minimized apps verified in QEMU.")
+    return button
+
+
+def check_arrange(channel, serial, transcript, out, mouse, w, h):
+    def wait(text):
+        return await_serial(serial, transcript, text, 5)
+
+    arranged = b"DOOR_WINDOWS_ARRANGED\r\n"
+    send_key(channel, "f8")  # Calculator remains minimized after checking Show Desktop.
+    wait(b"DOOR_WINDOWS_ARRANGE_UNAVAILABLE\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "f2")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    send_key(channel, "i")
+    wait(b"i")
+    send_key(channel, "f8")
+    wait(arranged)
+    tx, top = (w-608-24-380)//2, (h-368)//2
+    cx = tx+608+24
+    dock_x, dock_y = (w-768)//2, (h-472)//2
+    button = dock_x+707, dock_y+449
+    path = out/"door-windows-arranged.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as image:
+        frame = image.convert("RGB")
+        assert frame.getpixel((tx+304, top)) == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((cx+190, top)) == (0x31, 0x40, 0x64)
+        assert frame.getpixel((tx+608+12, top)) not in ((0x4d, 0x86, 0xff), (0x31, 0x40, 0x64))
+        assert frame.getpixel((dock_x+699, dock_y+444)) == (0x79, 0xdc, 0xff)
+    for key in "nfo":
+        send_key(channel, key)
+        wait(key.encode())
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+
+    send_key(channel, "f6")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    plus = cx+16+3*89+40, top+128+3*58+24
+    click_at(channel, mouse, plus)
+    wait(b"DOOR_CALC_DISPLAY 16\r\n")
+    send_key(channel, "2")
+    wait(b"DOOR_CALC_DISPLAY 2\r\n")
+    send_key(channel, "ret")
+    wait(b"DOOR_CALC_DISPLAY 18\r\n")
+
+    # Displace the calculator and exercise the actual dock button to restore alignment.
+    send_key(channel, "f7")
+    wait(b"DOOR_KEY_MOVE_STARTED\r\n")
+    send_key(channel, "right")
+    wait(b"DOOR_KEY_MOVE_STEP\r\n")
+    send_key(channel, "ret")
+    wait(b"DOOR_KEY_MOVE_CONFIRMED\r\n")
+    click_at(channel, plus, button)
+    wait(arranged)
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as image:
+        frame = image.convert("RGB")
+        assert frame.getpixel((tx+304, top)) == (0x31, 0x40, 0x64)
+        assert frame.getpixel((cx+190, top)) == (0x4d, 0x86, 0xff)
+    print("Door window arrangement: shortcut and dock, focus, hidden windows and preserved app state verified.")
+    return button
+
+
+def check_dock_hints(channel, serial, transcript, out, mouse, w, h):
+    x, y = (w-768)//2, (h-472)//2
+    neutral, arrange, reveal = (x+689, y+412), (x+707, y+449), (x+731, y+449)
+    crop = (x+350, y+479, x+768, y+507)
+
+    def capture(name):
+        path = out/name
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as frame:
+            return frame.convert("RGB").crop(crop).tobytes()
+
+    move_at(channel, mouse, neutral)
+    plain = capture("door-dock-no-hint.png")
+    move_at(channel, neutral, arrange)
+    paired = capture("door-dock-arrange-hint.png")
+    assert plain != paired
+    assert b"\x36\x51\x7a" in paired
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+    assert capture("door-dock-modal-no-hint.png") == plain
+    send_key(channel, "f1")
+    await_serial(serial, transcript, b"DOOR_START_CLOSED\r\n", 5)
+    assert capture("door-dock-repainted-hint.png") == paired
+    move_at(channel, arrange, reveal)
+    showing = capture("door-dock-show-hint.png")
+    assert showing != plain and showing != paired
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_REVEALED\r\n", 5)
+    restoring = capture("door-dock-restore-hint.png")
+    assert restoring != plain and restoring != showing
+    send_key(channel, "f5")
+    await_serial(serial, transcript, b"DOOR_WORKSPACE_RESTORED\r\n", 5)
+    move_at(channel, reveal, neutral)
+    assert capture("door-dock-hint-cleared.png") == plain
+    print("Door dock hints: hover, current action, menu suppression and pixel-exact removal verified in QEMU.")
+    return neutral
+
+
+
+def check_history(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def type_word(word):
+        for key in word:
+            send_key(channel, key)
+            wait(key.encode())
+
+    def submit(marker):
+        send_key(channel, "ret")
+        assert marker in wait(b"door> ")
+
+    def recall(key, erased, word):
+        send_key(channel, key)
+        assert wait(b"\b \b"*erased+word).endswith(word)
+
+    send_key(channel, "f2")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    type_word("mem")
+    submit(b"Paginas no alocador de RAM: ")
+    type_word("info")
+    submit(b"kernel proprio")
+    type_word("me")
+    recall("up", 2, b"info")
+    recall("up", 4, b"mem")
+    recall("down", 3, b"info")
+    recall("down", 4, b"me")
+    type_word("m")
+    submit(b"Paginas no alocador de RAM: ")
+
+    recall("up", 0, b"mem")
+    type_word("x")
+    send_key(channel, "esc")
+    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n")
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    recall("up", 0, b"mem")
+    path = out/"door-terminal-history.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        x, y = (w-608)//2+20+6*12, (h-316)//2+58+16
+        assert frame.getpixel((x, y))[:3] == (0xe7, 0xf6, 0xff)
+    submit(b"Paginas no alocador de RAM: ")
+    print("Door Terminal history: Up/Down, draft restoration and guest-session recall verified in QEMU.")
+
+    # Change an existing command in-place, including a history round trip with
+    # the cursor in the middle of the draft rather than at its end.
+    type_word("mxm")
+    send_key(channel, "home")
+    assert wait(b"\b\b\b").endswith(b"\b\b\b")
+    send_key(channel, "right")
+    wait(b"m")
+    path = out/"door-terminal-caret.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        # Only the active caret should use the exact Nexus ciano inside
+        # the terminal content, and it should start one column after "door> ".
+        x = (w-608)//2+20+7*12
+        tx, ty = (w-608)//2+20, (h-316)//2+58
+        points = [(cx, cy) for cy in range(ty, ty+240)
+                  for cx in range(tx, tx+560)
+                  if frame.getpixel((cx, cy))[:3] == (0, 200, 255)]
+        assert points and min(cx for cx, _ in points) == x and len(points) == 20, points[:24]
+    send_key(channel, "delete")
+    wait(b"m \b\b")
+    send_key(channel, "e")
+    wait(b"em\b")
+    send_key(channel, "end")
+    wait(b"m")
+    send_key(channel, "backspace")
+    wait(b"\b \b")
+    type_word("m")
+    submit(b"Paginas no alocador de RAM: ")
+    type_word("ifno")
+    send_key(channel, "home")
+    wait(b"\b\b\b\b")
+    send_key(channel, "right")
+    wait(b"i")
+    send_key(channel, "up")
+    wait(b"\b \b"*4+b"mem")
+    send_key(channel, "down")
+    wait(b"\b \b"*3+b"ifno\b\b\b")
+    send_key(channel, "delete")
+    wait(b"no \b\b\b")
+    send_key(channel, "n")
+    wait(b"nno\b\b")
+    send_key(channel, "delete")
+    wait(b"o \b\b")
+    send_key(channel, "f")
+    wait(b"fo\b")
+    submit(b"kernel proprio")
+    print("Door Terminal editing: insertion, deletion, Home/End, visible caret and draft position verified in QEMU.")
+
+
+def check_window_shortcuts(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def alt(key, repeat=False):
+        events = [("alt", True), (key, True)]
+        if repeat:
+            events.append((key, True))
+        events += [(key, False), ("alt", False)]
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}
+            for name, down in events
+        ]})
+
+    for key in "inf":
+        send_key(channel, key)
+        wait(key.encode())
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    send_key(channel, "c")
+    wait(b"DOOR_CALC_DISPLAY 0\r\n")
+    send_key(channel, "9")
+    wait(b"DOOR_CALC_DISPLAY 9\r\n")
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_TERMINAL\r\n")
+    send_key(channel, "o")
+    wait(b"o")
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+
+    alt("f4", repeat=True)
+    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED\r\n")
+    send_key(channel, "f4")
+    wait(b"DOOR_APP_MINIMIZED_CALC\r\n")
+    alt("tab")
+    wait(b"DOOR_APP_FOCUS_CALC\r\n")
+    path = out/"door-alt-tab-restored.png"
+    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+    with Image.open(path) as frame:
+        tx, cx, top = (w-608-24-380)//2, (w-608-24-380)//2+608+24, (h-368)//2
+        assert frame.getpixel((cx+190, top))[:3] == (0x4d, 0x86, 0xff)
+        assert frame.getpixel((tx+304, top))[:3] not in ((0x4d, 0x86, 0xff), (0x31, 0x40, 0x64))
+    send_key(channel, "ret")
+    wait(b"DOOR_CALC_DISPLAY 9\r\n")
+    alt("f4")
+    wait(b"DOOR_CALC_CLOSED\r\n")
+    send_key(channel, "f3")
+    wait(b"DOOR_CALC_DISPLAY 0\r\n")
+    print("Door window shortcuts: Alt+Tab preserves app state and restores minimized windows; Alt+F4 closes only the focused app.")
+
+
+def check_terminal_scrollback(channel, serial, transcript, out, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker, 5)
+
+    def shift(key):
+        execute(channel, "input-send-event", {"events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}
+            for name, down in (("shift", True), (key, True), (key, False), ("shift", False))
+        ]})
+
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as image:
+            return image.convert("RGB")
+
+    send_key(channel, "f2")
+    wait(b"DOOR_DESKTOP_TERMINAL\r\n")
+    for i in range(42):
+        command = b"mem" if i < 38 else b"info"
+        serial.sendall(command+b"\r")
+        assert (b"64\r\n" if command == b"mem" else b"kernel proprio") in wait(b"door> ")
+    for key in "inf":
+        send_key(channel, key)
+        wait(key.encode())
+    live = capture(out/"door-terminal-live.png")
+    for _ in range(5):
+        shift("pgup")
+        wait(b"DOOR_TERMINAL_SCROLL_UP\r\n")
+    old = capture(out/"door-terminal-scrollback.png")
+    tx, ty = (w-608)//2+20, (h-316)//2+58
+    content = tx, ty, tx+550, ty+240
+    assert old.getpixel((tx-6, ty)) == (0x79, 0xdc, 0xff)
+    assert old.crop(content).tobytes() != live.crop(content).tobytes()
+    assert (0, 200, 255) not in set(old.crop(content).getdata()), "live caret shown in history"
+    for _ in range(5):
+        shift("pgdn")
+        wait(b"DOOR_TERMINAL_SCROLL_DOWN\r\n")
+    assert live.tobytes() == capture(out/"door-terminal-live.png").tobytes()
+    shift("pgup")
+    wait(b"DOOR_TERMINAL_SCROLL_UP\r\n")
+    send_key(channel, "o")
+    wait(b"o")
+    resumed = capture(out/"door-terminal-live.png")
+    assert resumed.getpixel((tx-6, ty)) == (0x10, 0x1b, 0x2d)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in wait(b"door> ")
+    print("Door Terminal scrollback: bounded ring, exact live redraw, indicator and preserved input passed in QEMU.")
 
 
 def check_terminal_pixels(path, desktop=False):
@@ -491,21 +1099,17 @@ def check_desktop_wallpaper(frame, top, bottom):
     sh = max(h, (w * 9 + 15) // 16)
     dx, dy = (sw - w) // 2, (sh - h) // 2
     with Image.open(source) as picture:
-        expected = picture.convert("RGB").resize((sw, sh), Image.Resampling.LANCZOS)
+        expected = picture.convert("RGB")
     rows = (*range(4, top - 2, 7), *range(bottom + 3, h - 3, 7))
-    errors = []
-    colorful = 0
+    colors = set()
     for y in rows:
         for x in range(4, w - 3, 13):
-            ref = expected.getpixel((x + dx, y + dy))
+            ref = sample_rgb(expected, x + dx, y + dy, sw, sh)
             got = frame.getpixel((x, y))
-            delta = sum(abs(a - b) for a, b in zip(ref, got))
-            errors.append(delta)
-            if ref[2] > 110 and ref[2] - ref[0] > 65 and delta < 30:
-                colorful += 1
-    assert len(errors) > 150 and colorful >= 8, (len(errors), colorful)
-    assert sum(errors) / len(errors) < 12, "wallpaper differs from the official desktop composition"
-    print("Door desktop wallpaper: framebuffer matches the official Nexus Flow source and cover crop.")
+            assert got == ref, ((x, y), got, ref)
+            colors.add(got)
+    assert len(colors) > 224, len(colors)  # The old indexed renderer was limited to 224.
+    print(f"Door desktop wallpaper: full-HD source and 24-bit crop verified ({len(colors)} sampled colors).")
 
 
 def check_session_numbers(frame, x, y, pages):
@@ -552,16 +1156,43 @@ def check_desktop_pixels(home, system, restored, pages):
         assert a.tobytes() == c.tobytes()
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
         check_desktop_wallpaper(a, y, y + 472)
+        # Sample the same fractional coverage in the four mirrored header corners.
+        # 10 of 16 subpixels inside the radius become 9 out of 15 alpha levels.
+        ink = (0x11, 0x1e, 0x37)
+        width, height = a.size
+        cover_w = max(width, (height * 16 + 8) // 9)
+        cover_h = max(height, (width * 9 + 15) // 16)
+        dx, dy = (cover_w-width)//2, (cover_h-height)//2
+        with Image.open(ROOT/"assets/branding/wallpapers/nexus-flow-fhd.jpg") as picture:
+            wallpaper = picture.convert("RGB")
+        for px in (x+7, x+768-1-7):
+            for py in (y+3, y+56-1-3):
+                bg = sample_rgb(wallpaper, px+dx, py+dy, cover_w, cover_h)
+                expected = tuple((b*6+c*9+7)//15 for b,c in zip(bg, ink))
+                got = a.getpixel((px, py))
+                assert got == expected and got not in (bg, ink), ((px, py), got, expected)
+        print("Door rounded surfaces: subpixel coverage verified at all four corners.")
         assert a.getpixel((x+610, y+28)) == (0x92, 0xe4, 0xc2)
         assert a.getpixel((x+17, y+140)) == (0x24, 0x48, 0x78)
         assert b.getpixel((x+17, y+140)) == (0x11, 0x1e, 0x37)
         assert b.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
-        mark = set(a.crop((x+548, y+156, x+700, y+307)).getdata())
+        mark_image = a.crop((x+548, y+156, x+700, y+307))
+        source = ROOT / "assets/branding/logos/nexus-flow-gradient.png"
+        with Image.open(source) as image:
+            logo = image.convert("RGBA")
+            logo.thumbnail(mark_image.size, Image.Resampling.LANCZOS)
+        layer = Image.new("RGBA", mark_image.size)
+        layer.paste(logo, ((layer.width-logo.width)//2, (layer.height-logo.height)//2))
+        background = Image.new("RGBA", mark_image.size, (0x15, 0x24, 0x48, 255))
+        composite = Image.alpha_composite(background, layer).convert("RGB")
+        assert all(abs(p-q) <= 1 for p, q in zip(mark_image.tobytes(), composite.tobytes()))
+        mark = set(mark_image.getdata())
         assert any(g > 160 and bl > 200 and r < 65 for r, g, bl in mark)
         assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
         assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
         assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
         check_session_numbers(b, x, y, pages)
+        check_input_status(b, (0x92, 0xe4, 0xc2))
         # Edge coverage is blended, not limited to solid/blank glyph blocks.
         title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
         assert (0xf3, 0xef, 0xff) in title and (0x17, 0x28, 0x4a) in title
@@ -569,33 +1200,79 @@ def check_desktop_pixels(home, system, restored, pages):
         print("Door desktop: antialiased typography, overview, system, return, and terminal validated in QEMU.")
 
 
+def check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h):
+    def capture(path):
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as image:
+            assert image.size == (1920, 1080)
+            return image.convert("RGB")
+
+    tx, ty = (w-608)//2, (h-316)//2
+    box = tx+12, ty+50, tx+596, ty+304
+    before = capture(directory/"fhd-before-drag.png")
+    title = tx+180, ty+24
+    dx, dy = 74, 56
+    drag_at(channel, mouse, title, (title[0]+dx, title[1]+dy))
+    await_serial(serial, transcript, b"DOOR_WINDOW_MOVED\r\n", 5)
+    moved = capture(out/"door-fhd-terminal-moved.png")
+    assert moved.getpixel((tx+304+dx, ty+dy)) == (0x4d, 0x86, 0xff)
+    dest = box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy
+    assert before.crop(box).tobytes() == moved.crop(dest).tobytes()
+    for marker in (b"REVEALED", b"RESTORED"):
+        send_key(channel, "f5")
+        await_serial(serial, transcript, b"DOOR_WORKSPACE_"+marker+b"\r\n", 5)
+    full = capture(directory/"fhd-full-repaint.png")
+    assert moved.tobytes() == full.tobytes(), "Full HD dirty paint differs from full paint"
+    print("Door Full HD direct copy: window drag and whole-frame repaint are pixel-identical in QEMU.")
+
+
+def check_input_status(frame, indicator):
+    x, y = (frame.width-768)//2, (frame.height-472)//2
+    for row in range(2):
+        top = y+242+26*row
+        assert frame.getpixel((x+22, top+11))[:3] == indicator
+        colors = set(frame.crop((x+30, top+3, x+151, top+19)).convert("RGB").getdata())
+        assert (0xf3, 0xef, 0xff) in colors and len(colors) > 5
+
+
 def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--keyboard", action="store_true")
     group.add_argument("--desktop", action="store_true")
+    group.add_argument("--desktop-fhd", action="store_true")
+    group.add_argument("--desktop-no-ps2", action="store_true")
     opts = parser.parse_args()
+    opts.desktop = opts.desktop or opts.desktop_fhd or opts.desktop_no_ps2
     keyboard = opts.keyboard or opts.desktop
-    out = ROOT / "out" / ("vm_desktop" if opts.desktop else "vm_keyboard" if keyboard else "")
-    capture = out / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
-    system = out / "door-system.png"
-    restored = out / "door-restored.png"
-    pointer = out / "door-pointer.png"
+    profile = ("vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
+               else "vm_keyboard" if keyboard else "")
+    out = ROOT / "out" / profile
+    if opts.desktop_no_ps2:
+        images = out / "no-ps2"
+        images.mkdir(exist_ok=True)
+    else:
+        images = out
+    capture = images / ("door-desktop.png" if opts.desktop else "door-first-frame.png")
+    system = images / "door-system.png"
+    restored = images / "door-restored.png"
+    pointer = images / "door-pointer.png"
     pointer.unlink(missing_ok=True)
     system.unlink(missing_ok=True)
     restored.unlink(missing_ok=True)
     capture.unlink(missing_ok=True)
-    terminal = out / "door-console.png"
+    terminal = images / "door-console.png"
     terminal.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="door-gfx-") as tmp, \
-         (out / "graphics-serial.log").open("wb") as transcript, \
-         (out / "graphics-qemu.log").open("wb") as errors:
+         (images / "graphics-serial.log").open("wb") as transcript, \
+         (images / "graphics-qemu.log").open("wb") as errors:
         directory = Path(tmp)
         vars_file = directory / "vars.fd"
         shutil.copyfile(OVMF_VARS, vars_file)
         qmp_path, serial_path = directory / "qmp", directory / "serial"
+        machine = "q35,accel=tcg" + (",i8042=off" if opts.desktop_no_ps2 else "")
         args = [
-            "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-m", "256M",
+            "qemu-system-x86_64", "-machine", machine, "-m", "256M",
             "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
             "-drive", f"if=pflash,format=raw,file={vars_file}",
             "-cdrom", str(out / "door.iso"), "-boot", "order=d",
@@ -604,6 +1281,34 @@ def main():
             "-serial", f"unix:{serial_path},server=on,wait=on",
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
+        files_disk = None
+        if opts.desktop and not opts.desktop_fhd and not opts.desktop_no_ps2:
+            files_disk = directory / "files.img"
+            with files_disk.open("wb") as image:
+                image.truncate(16 * 1024 * 1024)
+            subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", str(files_disk)],
+                           check=True, stdout=subprocess.DEVNULL)
+            sample = directory / "sample.txt"
+            sample.write_text("Door Files test\n", encoding="ascii")
+            subprocess.run(["mmd", "-i", str(files_disk), "::PROJETOS"], check=True)
+            os.utime(sample, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(sample), "::LEIA.TXT"],
+                           check=True, env={**os.environ, "TZ": "UTC"})
+            notes = directory / "notes.txt"
+            notes.write_bytes(b"Door preview\r\nBounded scroll\ttext\n" +
+                              b"Context\n"*9 + b"Zoom to the last screen\r\n" + b"More context\n"*10)
+            subprocess.run(["mcopy", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.TXT"], check=True)
+            binary = directory / "binary.dat"
+            binary.write_bytes(b"Not plain text\x00!")
+            subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)
+            for index in range(9):
+                subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
+                               check=True)
+            subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO"], check=True)
+            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::ARQUIVO/ANTIGO.TXT"], check=True)
+            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
+            args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
+                     "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=errors) as qemu:
             try:
@@ -611,10 +1316,14 @@ def main():
                     if keyboard:
                         boot = await_serial(serial, transcript, b"door> ", 45)
                         assert b"DOOR_GFX_READY kernel framebuffer\r\n" in boot
-                        assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
+                        if opts.desktop_no_ps2:
+                            assert b"DOOR_KBD_SKIPPED PS/2" in boot and b"DOOR_POINTER_SKIPPED PS/2" in boot
+                        else:
+                            assert b"DOOR_KBD_READY translated PS/2\r\n" in boot, boot[-512:]
                         if opts.desktop:
                             assert b"DOOR_DESKTOP_READY\r\n" in boot, boot[-512:]
-                            assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
+                            if not opts.desktop_no_ps2:
+                                assert b"DOOR_POINTER_READY translated PS/2\r\n" in boot, boot[-512:]
                             memory = re.search(rb"DOOR_MEMMAP_OK conventional_pages=([0-9a-f]{16})", boot)
                             assert memory, boot[:512]
                             pages = int(memory[1], 16)
@@ -629,6 +1338,11 @@ def main():
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if opts.desktop_no_ps2:
+                                with Image.open(capture) as frame:
+                                    check_input_status(frame, (0xff, 0xbf, 0x79))
+                                print("Door input diagnostics: both PS/2 failures visible without using input in QEMU.")
+                                return
                             if opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),
@@ -638,6 +1352,10 @@ def main():
                                     execute(channel, "screendump", {"filename": str(path), "format": "png"})
                                 mouse, (w, h) = click_system_with_mouse(
                                     channel, serial, transcript, capture, pointer)
+                                if opts.desktop_fhd:
+                                    assert (w, h) == (1920, 1080), (w, h)
+                                    print("Door optional Full HD mode: 1920x1080 framebuffer verified in QEMU.")
+                                    check_files(channel, serial, transcript, out, w, h, False)
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
                             if keyboard:
@@ -645,7 +1363,9 @@ def main():
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
-                            if opts.desktop:
+                            if opts.desktop_fhd:
+                                check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h)
+                            if opts.desktop and not opts.desktop_fhd:
                                 send_key(channel, "x")
                                 await_serial(serial, transcript, b"x", 5)
                                 send_key(channel, "esc")
@@ -667,7 +1387,13 @@ def main():
                                 cursor = check_start(channel, serial, transcript, out, cursor, w, h)
                                 cursor = check_two_windows(channel, serial, transcript, directory, out, cursor, w, h)
                                 cursor = check_minimize(channel, serial, transcript, out, cursor, w, h)
-                                check_reveal(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_reveal(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_arrange(channel, serial, transcript, out, cursor, w, h)
+                                cursor = check_dock_hints(channel, serial, transcript, out, cursor, w, h)
+                                check_history(channel, serial, transcript, out, w, h)
+                                check_window_shortcuts(channel, serial, transcript, out, w, h)
+                                check_terminal_scrollback(channel, serial, transcript, out, w, h)
+                                check_files(channel, serial, transcript, out, w, h, True, cursor)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
                 else:
@@ -681,6 +1407,9 @@ def main():
                 except subprocess.TimeoutExpired:
                     qemu.kill()
                     qemu.wait()
+        if files_disk:
+            assert hashlib.sha256(files_disk.read_bytes()).hexdigest() == files_digest
+            print("Door Files: FAT16 image remained byte-for-byte unchanged.")
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ LABELS = (
     ("key_t", "T", 13, "SemiBold"),
     ("terminal", "Terminal", 14, "SemiBold"),
     ("calculator", "Calculadora", 14, "SemiBold"),
+    ("files", "Arquivos", 14, "SemiBold"),
+    ("key_f9", "F9", 12, "SemiBold"),
     ("calc_title", "Calculadora", 20, "SemiBold"),
     ("key_c", "C", 13, "SemiBold"),
     ("calc_error", "Erro", 26, "SemiBold"),
@@ -54,6 +56,15 @@ LABELS = (
     ("display_size", "Resolução", 14, "Regular"),
     ("unit_mib", "MiB", 16, "Regular"),
     ("unit_gib", "GiB", 16, "Regular"),
+    ("dock_show", "Mostrar área de trabalho · F5", 13, "SemiBold"),
+    ("dock_restore", "Restaurar janelas · F5", 13, "SemiBold"),
+    ("dock_arrange", "Lado a lado · F8", 13, "SemiBold"),
+    ("dock_arrange_disabled", "Abra as duas janelas para alinhar", 13, "Regular"),
+    ("input_title", "Entrada PS/2", 12, "SemiBold"),
+    ("input_kbd_ok", "Teclado detectado", 11, "Regular"),
+    ("input_kbd_fail", "Teclado sem resposta", 11, "Regular"),
+    ("input_mouse_ok", "Mouse detectado", 11, "Regular"),
+    ("input_mouse_fail", "Mouse sem resposta", 11, "Regular"),
 )
 
 

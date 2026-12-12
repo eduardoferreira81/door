@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 enum { DOOR_PIXEL_RGB = 0, DOOR_PIXEL_BGR = 1 };
 typedef struct {
@@ -20,25 +21,61 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
 typedef struct { unsigned x, y, w, h; } DoorWindow;
+enum {
+    DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
+    DOOR_FILES_TEXT_ROWS = 11, DOOR_FILES_TEXT_COLS = 50,
+    DOOR_FILES_WIDTH = 696, DOOR_FILES_HEIGHT = 376,
+    DOOR_FILES_PREV_X = 470, DOOR_FILES_NEXT_X = 573,
+    DOOR_FILES_PAGE_Y = 342, DOOR_FILES_PAGE_W = 99, DOOR_FILES_PAGE_H = 25,
+};
+enum DoorFilesPreview { FILES_LIST, FILES_TEXT, FILES_UNSUPPORTED, FILES_READ_ERROR };
+typedef struct {
+    char name[13];
+    uint32_t bytes;
+    uint16_t modified_date;
+    bool directory;
+} DoorFileRow;
+typedef struct {
+    char path[52];
+    DoorFileRow rows[DOOR_FILES_CAP];
+    unsigned count, selected, offset;
+    enum DoorFilesPreview preview;
+    unsigned char prefix[DOOR_FILES_PREFIX];
+    size_t copied;
+    unsigned preview_top, preview_lines;
+    bool more_text;
+    bool ready, readable, limited;
+} DoorFilesView;
+void door_frame_files_entry(const DoorFrame *);
+void door_frame_files(const DoorFrame *, const DoorFilesView *);
+bool door_files_preview_can_page(const DoorFilesView *, bool down);
+unsigned door_files_count_preview_lines(const DoorFilesView *);
 void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
                               const DoorWindow *before, const DoorWindow *after);
 void door_frame_window_center(const DoorFrame *, DoorWindow *, bool calculator);
 bool door_frame_window_move(const DoorFrame *, DoorWindow *, int x, int y);
+void door_frame_window_move_hint(const DoorFrame *, const DoorWindow *);
 bool door_frame_window_title_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_window_minimize_hit(const DoorWindow *, unsigned x, unsigned y);
 void door_frame_desktop_reveal(const DoorFrame *, bool restoring);
+void door_frame_desktop_arrange(const DoorFrame *, bool enabled);
 int door_frame_desktop_task_hit(const DoorFrame *, unsigned x, unsigned y);
+void door_frame_desktop_hint(const DoorFrame *, unsigned action, bool enabled);
+void door_frame_desktop_hint_damage(const DoorFrame *, DoorFrame *);
 void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
 bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
-bool door_frame_desktop(const DoorFrame *, unsigned page, uint64_t conventional_pages);
+bool door_frame_desktop(const DoorFrame *, unsigned page, uint64_t conventional_pages,
+                        bool keyboard_ready, bool pointer_ready);
 void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
 void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_console_store(const char *);
 void door_frame_terminal_close(void);
+bool door_frame_terminal_scroll(bool older);
 void door_frame_desktop_focus(const DoorFrame *, unsigned control);
 void door_frame_calc_paint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_calc_display(const DoorFrame *, const DoorWindow *, const char *digits, char op);
 int door_frame_calc_hit(const DoorWindow *, unsigned x, unsigned y);
+enum { DOOR_START_FILES = 3, DOOR_START_ITEMS = 4 };
 void door_frame_start_menu(const DoorFrame *, unsigned selected);
 int door_frame_start_hit(const DoorFrame *, unsigned x, unsigned y);
 int door_frame_desktop_hit(const DoorFrame *, unsigned x, unsigned y);

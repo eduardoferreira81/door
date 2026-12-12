@@ -70,7 +70,11 @@ trap cleanup EXIT
 has_line() { grep -Fxq "$1" <<< "$log"; }
 ready='DOOR_KERNEL_READY after ExitBootServices'
 while (( SECONDS < budget )); do
-  log="$(tr -d '\r' < "$serial")"
+  # Command substitution strips trailing newlines. Append a sentinel so an
+  # in-flight serial line cannot be mistaken for a complete diagnostic.
+  log="$(tr -d '\r' < "$serial"; printf '.')"
+  log="${log%.}"
+  if [[ "$log" == *$'\n'* ]]; then log="${log%$'\n'*}"; else log=; fi
   if grep -Fq DOOR_BOOT_FAILED <<< "$log" || ! kill -0 "$pid" 2>/dev/null; then break; fi
   if has_line 'DOOR_PAGE_POOL_OK 16x4KiB' &&
      has_line 'DOOR_CONVENTIONAL_POOL_OK 64x4KiB' &&

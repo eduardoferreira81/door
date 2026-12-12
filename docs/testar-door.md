@@ -6,7 +6,7 @@ Sistema operacional experimental com kernel próprio, sem kernel Linux. A primei
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3
+sudo apt-get install -y clang lld xorriso dosfstools mtools qemu-system-x86 ovmf python3 python3-pil
 bash scripts/build.sh
 bash scripts/smoke.sh
 ```
@@ -42,25 +42,31 @@ A imagem padrão desenha a marca Nexus Flow depois que o Door assume o framebuff
 
 ## Testar o desktop nativo
 
-Execute na raiz do repositório, no mesmo ambiente de compilação. Instale também `python3-pil` para a verificação de pixels.
+Execute na raiz do repositório, no mesmo ambiente de compilação. O Pillow só é usado no build e na verificação de pixels, não dentro do Door.
 
 ```sh
 DOOR_CASE=vm_desktop bash scripts/build.sh
 /usr/bin/python3 scripts/graphics_test.py --desktop
 ```
 
+Para testar sem compilar, abra uma [execução aprovada no GitHub Actions](https://github.com/eduardoferreira81/door/actions) que liste o artefato `door-desktop-vm-iso`. O ZIP contém a ISO do desktop usada no teste e a soma `SHA256SUMS`, verificável com `sha256sum -c SHA256SUMS` na pasta extraída. O download exige login no GitHub e expira em sete dias. Use como CD/DVD de uma VM UEFI, não como instalador.
+
 O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mouse virtuais e salva capturas em `out/vm_desktop/`. A interface gráfica é um perfil experimental separado do boot padrão. A tela **Sistema** mostra a resolução efetiva do framebuffer e a RAM convencional declarada no mapa UEFI de boot, que não é a RAM livre no momento.
 
-O fundo é o [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) na proporção original com recorte central. A prévia usa uma cópia de 640 × 360 com cores indexadas para renderizar sem leitor JPEG no kernel. Para regenerar somente essa cópia após uma alteração aprovada na fonte:
+O [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) é incorporado em 1920×1080, com cores de 24 bits e recorte central. O boot usa a composição original 1280×720. O logo da interface vem do PNG transparente aprovado, sem redesenho. As imagens são preparadas no build; o kernel não precisa interpretar JPEG, PNG ou SVG.
 
-```sh
-/usr/bin/python3 scripts/make_desktop_wallpaper.py \
-  assets/branding/wallpapers/nexus-flow-fhd.jpg src/desktop_wallpaper.h
-```
+**Full HD opcional:** `DOOR_CASE=vm_desktop_fhd bash scripts/build.sh` gera `out/vm_desktop_fhd/door.iso`. O Door solicita 1920×1080 se o firmware UEFI anunciar um framebuffer compatível. Se não houver esse modo, mantém o modo anterior. Em QEMU, `/usr/bin/python3 scripts/graphics_test.py --desktop-fhd` verifica a resolução da captura, a tela Sistema e entrada PS/2. Não muda a escala dos elementos da interface nem configura o monitor do computador hospedeiro.
 
-- Clique no símbolo Nexus Flow ou pressione **M** para abrir o menu Iniciar quando nenhuma janela estiver com o teclado.
+**VirtualBox:** selecione Mouse PS/2 nas configurações da VM. O Door prepara diretamente o teclado e o mouse PS/2; ainda não há suporte a Tablet USB. O boot já foi observado em VirtualBox, mas a interação deste build precisa ser confirmada também nessa VM. A visão geral mostra se teclado ou mouse não responderam durante o boot, mesmo sem conseguir clicar ou digitar. A tela Sistema mostra os dois estados. “Detectado” confirma a inicialização, não que a VM já capturou o teclado e o mouse.
+
+- **Super** (tecla Windows), **F1** ou o símbolo Nexus Flow abrem o menu Iniciar, mesmo com um aplicativo em foco. **M** também abre no desktop sem janela em foco. Use ↑/↓ ou Tab/Shift+Tab para navegar, Enter para abrir e Esc para fechar o menu.
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
+- **Teclado numérico PS/2:** Num Lock começa desligado no Door. Aperte uma vez para digitar números; desligado, o bloco assume funções de navegação quando disponíveis. Os operadores e Enter do bloco funcionam nos dois modos. A Calculadora permanece inteira; a tecla de ponto só é texto no Terminal. O LED não é sincronizado nesta prévia.
+- No Terminal, **↑/↓** recuperam até oito comandos recentes. Voltar ao comando atual restaura o texto que você já tinha digitado. O histórico não é gravado no disco e some ao reiniciar.
+- **Shift+Page Up/Page Down** revisitam até 64 linhas de saída que já saíram da tela. A barra ciano aparece enquanto você está lendo linhas antigas. Digitar ou receber nova saída volta ao final; fechar o Terminal descarta o histórico da saída.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
+- **F7** entra no modo de mover a janela em foco. Use as setas; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
+- **F8** ou o botão de dois painéis na barra inferior coloca Terminal e Calculadora lado a lado, sem trocar o foco. Funciona com as duas janelas visíveis e espaço suficiente na tela.
 - A barra inferior traz uma janela à frente, restaura uma minimizada ou minimiza a janela que já está à frente. O botão mais à direita faz o mesmo que **F5**.
 
 ## Abrir o console do Door
@@ -80,3 +86,7 @@ A variante de teste `DOOR_CASE=vm_keyboard` recebe pelo teclado PS/2 virtual com
 A variante de VM `DOOR_CASE=vm_user_file` inclui `run APPS/OK.APP`. O arquivo vem de um disco FAT16 virtual somente leitura e é compilado à parte com `bash scripts/build_test_apps.sh`; nenhum dos programas de teste é embutido no kernel. O formato interno DOORAPP1 aceita até 4 KiB no arquivo inteiro: oito bytes de assinatura, tamanho de código, deslocamento de entrada e flags zero (três campos de 32 bits em little-endian), seguidos de código x86-64 independente de posição. O kernel copia o código para uma página somente leitura/executável e inicia a tarefa em ring 3, com pilha separada não executável e uma única fatia do temporizador. A CI verifica um programa válido, um arquivo malformado, uma falha da tarefa, um prazo excedido e uma nova execução após esses casos. A extensão DOORAPP2 acrescenta dois campos de 32 bits (dados inicializados e área inicialmente zerada, BSS). Os primeiros bytes dessa página vêm do arquivo, após o código; o restante começa em zero. Código, pilha e dados ficam em páginas distintas. Os dados são graváveis, não executáveis e separados da pilha por uma página não mapeada. A CI executa `DATA.APP` duas vezes para checar os valores, a gravação e a limpeza entre execuções. Apenas nessa variante, o programa pode chamar `int 0x44` com `RAX=2` e um byte ASCII em `RDI`. O kernel aceita texto imprimível ou quebra de linha, limita a saída a 96 bytes e só a publica após uma saída válida. A operação retorna `0`, `-22` para byte inválido ou `-28` para limite atingido. Falha ou prazo excedido descartam a saída. `bash scripts/build_c_app.sh` compila `apps/hello.c`, vincula a entrada e empacota `HELLOC.APP` para a mesma VM. A função `door_main` retorna um inteiro que o código de entrada entrega em `EDI` ao encerrar; o console mostra seu valor sem sinal de 32 bits. O teste confirma texto, dados, limpeza da BSS e retorno 42. O ELF intermediário é apenas um arquivo de compilação; o kernel carrega DOORAPP2. Na mesma imagem, `runpe APPS/DOORPE.EXE` executa um PE32+ **feito para a ABI do Door**. O teste usa uma única seção de código somente leitura/executável no endereço fixo esperado, até 4 KiB no arquivo, e nenhum diretório PE. O kernel não mapeia cabeçalhos ou DLLs, nem implementa Win32, importações, relocação ou TLS. O exemplo imprime texto e retorna 73; a CI também rejeita um arquivo com outro endereço-base. Isso não executa aplicativos Windows comuns. Use esta imagem de laboratório apenas com os arquivos de teste. A ISO e a imagem USB padrão não incluem os comandos de teste.
 
 [Roadmap](../ROADMAP.md)
+
+### Prévia de Arquivos
+
+Na área de trabalho, **F9**, o botão **Arquivos** ou a opção **Arquivos** no menu Iniciar abrem um painel somente leitura. Com um volume FAT16 virtual no primeiro disco VirtIO legado somente leitura, o painel lista nomes curtos e tamanhos em bytes. Use ↑/↓ para percorrer a lista, Page Up/Page Down ou os botões **Anterior** e **Seguinte** para navegar por páginas e Home/End para ir às extremidades. A–Z seleciona o próximo nome curto com essa inicial, voltando ao começo da lista quando necessário; repetir a letra percorre outros resultados. Sem correspondência, a seleção não muda. Enter (ou clique) entra em pastas ou exibe uma prévia de texto ASCII (até 1.024 bytes) de arquivos TXT. Backspace sobe um nível; Esc fecha o painel. Na prévia de texto, use ↑/↓ para rolar por linha, Page Up/Page Down para rolar por tela e Home/End para ir aos extremos do trecho carregado. O painel indica o intervalo de linhas visíveis e avisa quando o arquivo ultrapassa os 1.024 bytes da prévia. Esc ou Backspace retorna à lista. O painel não executa arquivos, não escreve no disco, não acessa arquivos do hospedeiro e limita a lista a 48 entradas por pasta e até quatro componentes de caminho. Sem volume compatível, exibe um aviso; a ISO por si só não inclui um disco de dados.
