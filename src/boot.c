@@ -655,6 +655,20 @@ static void files_page(bool down) {
     serial_write(down ? "DOOR_FILES_PAGE_DOWN\r\n" : "DOOR_FILES_PAGE_UP\r\n");
 }
 
+static void files_seek(unsigned pixel) {
+    if (files_view.count <= DOOR_FILES_ROWS) return;
+    const unsigned last = files_view.count - DOOR_FILES_ROWS;
+    const unsigned span = DOOR_FILES_TRACK_H - 1;
+    const unsigned next = (pixel * last + span / 2) / span;
+    if (next == files_view.offset) return;
+    files_view.offset = next;
+    if (files_view.selected < next) files_view.selected = next;
+    else if (files_view.selected >= next + DOOR_FILES_ROWS)
+        files_view.selected = next + DOOR_FILES_ROWS - 1;
+    files_refresh_body();
+    serial_write("DOOR_FILES_LIST_SCROLL\r\n");
+}
+
 // Cycle through the visible directory model, not the underlying disk.
 static void files_jump_to_letter(int key) {
     unsigned row = files_view.selected;
@@ -776,7 +790,13 @@ static int desktop_click(unsigned x, unsigned y) {
             }
             return -1;
         }
-        else if (x >= left+24 && x < left+672 && y >= top+120 && y < top+330) {
+        else if (files_view.count > DOOR_FILES_ROWS && x >= left+DOOR_FILES_TRACK_X &&
+                 x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W && y >= top+DOOR_FILES_TRACK_Y &&
+                 y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H) {
+            files_seek(y-top-DOOR_FILES_TRACK_Y);
+        } else if (x >= left+24 &&
+                   x < left+(files_view.count > DOOR_FILES_ROWS ? DOOR_FILES_TRACK_X-8 : 672) &&
+                   y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
             if (row < files_view.count) {
                 files_select(row);

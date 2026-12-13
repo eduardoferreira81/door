@@ -1087,14 +1087,15 @@ static void files_page_controls(const DoorFrame *f, unsigned x, unsigned y,
     file_text(f, x+DOOR_FILES_NEXT_X+26, py+9, "SEGUINTE", 1, next ? 0xf3efff : 0x879abb);
 }
 
-/* The track describes only the portion read into the preview buffer. */
-static void files_preview_track(const DoorFrame *f, const DoorFilesView *v,
-                                unsigned x, unsigned y) {
-    const unsigned last = v->preview_lines - DOOR_FILES_TEXT_ROWS;
+/* The track describes only entries or text already loaded. */
+static void files_track(const DoorFrame *f, unsigned x, unsigned y,
+                        unsigned offset, unsigned total, unsigned visible) {
+    if (total <= visible) return;
+    const unsigned last = total - visible;
     const unsigned track = DOOR_FILES_TRACK_H;
-    unsigned height = track * DOOR_FILES_TEXT_ROWS / v->preview_lines;
+    unsigned height = track * visible / total;
     if (height < 18) height = 18;
-    const unsigned top = v->preview_top * (track-height) / last;
+    const unsigned top = offset * (track-height) / last;
     const unsigned left = x + DOOR_FILES_TRACK_X;
     const unsigned baseline = y + DOOR_FILES_TRACK_Y;
     round_box(f, left, baseline, DOOR_FILES_TRACK_W, track, 6, 0x142545);
@@ -1137,7 +1138,7 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
             file_text_number4(range+17, v->preview_lines);
             file_text(f, x+343, y+337, range, 1, 0x79dcff);
             file_text(f, x+25, y+337, "SETAS, PGUP/PGDN, HOME/END OU BARRA", 1, 0xa9badb);
-            files_preview_track(f, v, x, y);
+            files_track(f, x, y, v->preview_top, v->preview_lines, DOOR_FILES_TEXT_ROWS);
             files_page_controls(f, x, y, door_files_preview_can_page(v, false),
                                 door_files_preview_can_page(v, true));
         }
@@ -1193,7 +1194,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     for (unsigned i = 0; i < DOOR_FILES_ROWS && v->offset+i < v->count; ++i) {
         const unsigned index = v->offset + i, top = y + 120 + i*30;
         const DoorFileRow *row = v->rows + index;
-        round_box(f, x+24, top, 648, 27, 6,
+        round_box(f, x+24, top, v->count > DOOR_FILES_ROWS ? DOOR_FILES_TRACK_X-32 : 648, 27, 6,
                   index == v->selected ? 0x244878 : 0x1b3154);
         if (index == v->selected) fill(f, (Rect){x+27,top+6,x+29,top+21}, 0x00c8ff);
         const uint32_t accent = row->directory ? 0x79dcff : 0x98aef8;
@@ -1211,6 +1212,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
             file_text(f, x+582, top+11, "BYTES", 1, 0xa9badb);
         }
     }
+    files_track(f, x, y, v->offset, v->count, DOOR_FILES_ROWS);
     file_text(f, x+25, y+340, "SETAS: SELECIONAR  ENTER: ABRIR  ESC: FECHAR", 1, 0xa9badb);
     if (v->count) {
         /* At most two digits apiece: DOOR_FILES_CAP is 48. */

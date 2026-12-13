@@ -173,6 +173,37 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             sample = (left+482, top+347)
             assert start.convert("RGB").getpixel(sample) == (0x1b, 0x31, 0x54)
             assert after.convert("RGB").getpixel(sample) == (0x23, 0x48, 0x79)
+        # The scrollbar is proportional to the loaded entries, does not open
+        # a row, and leaves keyboard selection within the new viewport.
+        bottom = (left+653, top+319)
+        first = (left+653, top+120)
+        thumb = (left+653, top+308)
+        cyan = (0x79, 0xdc, 0xff)
+        track = (0x14, 0x25, 0x45)
+        with Image.open(root) as frame:
+            rgb = frame.convert("RGB")
+            assert rgb.getpixel((left+653, top+131)) == cyan
+            assert rgb.getpixel(thumb) == track
+        click_at(channel, last_page, bottom)
+        await_serial(serial, transcript, b"DOOR_FILES_LIST_SCROLL\r\n", 5)
+        move_at(channel, bottom, last_page)
+        last_frame = out / "door-files-list-scroll.png"
+        execute(channel, "screendump", {"filename": str(last_frame), "format": "png"})
+        with Image.open(last_frame) as frame:
+            rgb = frame.convert("RGB")
+            assert rgb.getpixel((left+653, top+131)) == track
+            assert rgb.getpixel(thumb) == cyan
+            assert rgb.getpixel((left+28, top+130)) == (0, 0xc8, 0xff)
+            assert rgb.getpixel((left+42, top+313)) == cyan  # Last entry is ARQUIVO.
+        click_at(channel, last_page, first)
+        await_serial(serial, transcript, b"DOOR_FILES_LIST_SCROLL\r\n", 5)
+        move_at(channel, first, last_page)
+        send_key(channel, "home")
+        await_serial(serial, transcript, b"DOOR_FILES_FIRST\r\n", 5)
+        restored = out / "door-files-list-top.png"
+        execute(channel, "screendump", {"filename": str(restored), "format": "png"})
+        with Image.open(root) as before, Image.open(restored) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
         # E starts at EX00.TXT, then cycles to EX01.TXT. Z has no match
         # and must leave the selected row and viewport exactly as they were.
         area = (left+20, top+110, left+670, top+328)
