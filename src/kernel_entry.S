@@ -1960,6 +1960,65 @@ door_win_module_handle_w:
     xorl %eax, %eax
     ret
 
+    .globl door_win_module_handle_ex_w
+door_win_module_handle_ex_w:
+    /* The main image stays resident. The lab supports only unchanged
+       references: by name/null (2), or by an image-section address (6). */
+    testq %r8, %r8
+    jz .Lmodule_ex_param
+    cmpl $2, %ecx
+    je .Lmodule_ex_name
+    cmpl $6, %ecx
+    jne .Lmodule_ex_bad_flags
+    testq %rdx, %rdx
+    jz .Lmodule_ex_bad_flags
+    movabsq $DOOR_USER_PE_IMAGE_BASE, %r9
+    movq (%r9), %r9
+    subq %r9, %rdx
+    jb .Lmodule_ex_missing
+    movabsq $DOOR_USER_PE_IMAGE_RANGES, %r10
+    movl $DOOR_WIN_IMAGE_RANGES_COUNT, %ecx
+.Lmodule_ex_ranges:
+    movl (%r10), %eax
+    movq %rdx, %r11
+    subq %rax, %r11
+    jb .Lmodule_ex_next
+    movl 4(%r10), %eax
+    cmpq %rax, %r11
+    jb .Lmodule_ex_found
+.Lmodule_ex_next:
+    addq $8, %r10
+    decl %ecx
+    jnz .Lmodule_ex_ranges
+.Lmodule_ex_missing:
+    movq $0, (%r8)
+    door_last_error DOOR_WIN_ERROR_MOD_NOT_FOUND
+    xorl %eax, %eax
+    ret
+.Lmodule_ex_found:
+    movq %r9, (%r8)
+    movl $1, %eax
+    ret
+.Lmodule_ex_name:
+    pushq %rbx
+    subq $32, %rsp
+    movq %r8, %rbx
+    movq %rdx, %rcx
+    callq door_win_module_handle_w
+    movq %rax, (%rbx)
+    addq $32, %rsp
+    popq %rbx
+    testq %rax, %rax
+    setnz %al
+    movzbl %al, %eax
+    ret
+.Lmodule_ex_bad_flags:
+    movq $0, (%r8)
+.Lmodule_ex_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+
     .globl door_win_module_path_w
 door_win_module_path_w:
     testq %rcx, %rcx

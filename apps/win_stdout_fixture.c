@@ -11,6 +11,7 @@ __declspec(dllimport) const unsigned short *GetEnvironmentStringsW(void);
 __declspec(dllimport) int FreeEnvironmentStringsW(const unsigned short *);
 __declspec(dllimport) uint32 GetCurrentDirectoryW(uint32, unsigned short *);
 __declspec(dllimport) void *GetModuleHandleW(const unsigned short *);
+__declspec(dllimport) int GetModuleHandleExW(uint32, const void *, void **);
 __declspec(dllimport) uint32 GetModuleFileNameW(void *, unsigned short *, uint32);
 __declspec(dllimport) uint32 GetFileAttributesW(const unsigned short *);
 __declspec(dllimport) int GetFileAttributesExW(const unsigned short *, int, void *);
@@ -209,6 +210,21 @@ static void check_paths(const unsigned short *command, unsigned exe_units) {
     void *module = GetModuleHandleW(0);
     if (!module || GetModuleFileNameW(module, path, len + 1) != len ||
         GetLastError() != 733) ExitProcess(76);
+    struct { unsigned long long before; void *got; unsigned long long after; } result =
+        {0x11223344ULL, 0, 0x55667788ULL};
+    if (!GetModuleHandleExW(2, 0, &result.got) || result.got != module ||
+        !GetModuleHandleExW(2, path, &result.got) || result.got != module ||
+        !GetModuleHandleExW(6, (const void *)&check_paths, &result.got) || result.got != module ||
+        result.before != 0x11223344ULL || result.after != 0x55667788ULL ||
+        GetLastError() != 733) ExitProcess(106);
+    if (GetModuleHandleExW(6, &result, &result.got) || result.got || GetLastError() != 126)
+        ExitProcess(107);
+    result.got = module;
+    if (GetModuleHandleExW(6, module, &result.got) || result.got || GetLastError() != 126)
+        ExitProcess(108);  /* Origin has no mapped PE header. */
+    result.got = module;
+    if (GetModuleHandleExW(3, 0, &result.got) || result.got || GetLastError() != 87 ||
+        GetModuleHandleExW(2, 0, 0) || GetLastError() != 87) ExitProcess(109);
     path[len] = 0xdddd;
     if (GetModuleFileNameW(0, path, len) != len || GetLastError() != 122 ||
         path[len - 1] || path[len] != 0xdddd ||

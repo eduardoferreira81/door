@@ -112,7 +112,7 @@ def exercise(client, transcript, fat, user_file):
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
                        b"GetCurrentThreadId", b"AreFileApisANSI", b"IsThreadAFiber", b"GetUserDefaultLCID", b"GetLocaleInfoW", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
-                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetFileAttributesW", b"GetFileAttributesExW")
+                       b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetModuleHandleExW", b"GetFileAttributesW", b"GetFileAttributesExW")
         for symbol in symbols:
             assert b"KERNEL32.dll!" + symbol in listing, listing
         check = command(b"pecheck APPS/WINPRINT.EXE\r")
@@ -544,7 +544,7 @@ def main():
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
                             "/export:FileTimeToSystemTime", "/export:SystemTimeToFileTime",
-                            "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetFileSize",
+                            "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetModuleHandleExW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",
                             "/export:FindFirstFileW", "/export:FindFirstFileExW", "/export:FindNextFileW", "/export:FindClose",

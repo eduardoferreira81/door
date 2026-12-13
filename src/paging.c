@@ -405,6 +405,7 @@ extern const unsigned char door_win_cwd_w[], door_win_module_path_w[], door_win_
 extern const unsigned char door_win_module_handle_w[], door_win_is_valid_codepage[];
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
+extern const unsigned char door_win_module_handle_ex_w[];
 extern const unsigned char door_win_file_apis_ansi[], door_win_is_thread_fiber[];
 extern const unsigned char door_win_user_lcid[], door_win_locale_info_w[];
 extern const unsigned char door_win_filetime_to_system[], door_win_system_to_filetime[];
@@ -672,6 +673,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_CWD_W] = door_win_cwd_w,
         [DOOR_WIN_MODULE_PATH_W] = door_win_module_path_w,
         [DOOR_WIN_MODULE_HANDLE_W] = door_win_module_handle_w,
+        [DOOR_WIN_MODULE_HANDLE_EX_W] = door_win_module_handle_ex_w,
         [DOOR_WIN_FILE_ATTR_W] = door_win_file_attr_w,
         [DOOR_WIN_FILE_ATTR_EX_W] = door_win_file_attr_ex_w,
         [DOOR_WIN_FILE_OPEN] = door_win_file_open,
@@ -784,6 +786,17 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
     /* The image base is the RVA origin, not a promise of mapped PE headers. */
     volatile uint64_t *const image_base = (volatile uint64_t *)(args + DOOR_WIN_IMAGE_BASE_OFFSET);
     *image_base = DOOR_USER_TEXT + (uint64_t)code * DOOR_PAGE_SIZE - pe->section_alignment;
+    /* These six pairs describe only the validated image sections, not the
+     * glue, heap, stack, gaps or extra bytes in a rounded page. */
+    _Static_assert(DOOR_WIN_IMAGE_RANGES_OFFSET + DOOR_WIN_IMAGE_RANGES_COUNT * 8 <= DOOR_PAGE_SIZE,
+                  "Win64 section ranges fit in the read-only arguments page");
+    volatile uint32_t *const ranges = (volatile uint32_t *)(args + DOOR_WIN_IMAGE_RANGES_OFFSET);
+    ranges[0] = pe->section_alignment; ranges[1] = (uint32_t)pe->size;
+    ranges[2] = pe->rdata_rva; ranges[3] = (uint32_t)pe->rdata_size;
+    ranges[4] = pe->data_rva; ranges[5] = (uint32_t)pe->data_size;
+    ranges[6] = pe->pdata_rva; ranges[7] = pe->pdata_size;
+    ranges[8] = pe->idata_rva; ranges[9] = pe->idata_size;
+    ranges[10] = pe->resource_rva; ranges[11] = pe->resource_size;
     if (!map_pe_pages(image, pool, PE_HEAP_SLOT, NULL, 0, DOOR_PAGE_SIZE,
                       PAGE_WRITE | PAGE_NX, &first)) return false;
     for (unsigned j = 0; j < pe->import_count; ++j) {

@@ -7,7 +7,7 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
-reconhece **56** delas e ainda não reconhece **91**. São
+reconhece **57** delas e ainda não reconhece **90**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -112,3 +112,11 @@ nem da máquina hospedeira. A consulta retorna o comprimento incluindo NUL
 (ou dois WCHARs para o DWORD numérico). Buffers nulos com tamanho não zero,
 curtos ou com parâmetros inválidos são rejeitados; não há comparação, ordenação
 nem dados regionais completos ou configuráveis. Isso não executa o SQLite oficial.
+
+[`GetModuleHandleExW`](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getmodulehandleexw)
+aceita `UNCHANGED_REFCOUNT` para o executável atual (nome, caminho ou nulo),
+com ou sem `FROM_ADDRESS`. Para consulta por endereço, considera apenas os
+intervalos efetivamente atribuídos às seções do executável. Pilha, heap,
+thunks, origens sem cabeçalho mapeado e espaços entre seções não pertencem
+ao executável. Não carrega DLLs, não implementa contagem de referências
+ou pinning e não consulta o hospedeiro.

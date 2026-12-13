@@ -118,6 +118,9 @@ GetCurrentDirectoryW:
     .globl GetModuleHandleW
 GetModuleHandleW:
     ud2
+    .globl GetModuleHandleExW
+GetModuleHandleExW:
+    ud2
     .globl GetModuleFileNameW
 GetModuleFileNameW:
     ud2

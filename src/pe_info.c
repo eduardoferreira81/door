@@ -289,6 +289,7 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_FILE_APIS_ANSI] = {"AreFileApisANSI", sizeof "AreFileApisANSI"},
     [DOOR_WIN_IS_THREAD_FIBER] = {"IsThreadAFiber", sizeof "IsThreadAFiber"},
     [DOOR_WIN_MODULE_HANDLE_W] = {"GetModuleHandleW", sizeof "GetModuleHandleW"},
+    [DOOR_WIN_MODULE_HANDLE_EX_W] = {"GetModuleHandleExW", sizeof "GetModuleHandleExW"},
     [DOOR_WIN_FILE_ATTR_W] = {"GetFileAttributesW", sizeof "GetFileAttributesW"},
     [DOOR_WIN_FILE_ATTR_EX_W] = {"GetFileAttributesExW", sizeof "GetFileAttributesExW"},
     [DOOR_WIN_FILE_OPEN] = {"CreateFileW", sizeof "CreateFileW"},
