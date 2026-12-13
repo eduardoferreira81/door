@@ -390,8 +390,31 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         send_key(channel, "f10")
+        await_serial(serial, transcript, b"DOOR_FILES_SORT_DATE\r\n", 5)
+        recent = out / "door-files-sort-date.png"
+        execute(channel, "screendump", {"filename": str(recent), "format": "png"})
+        with Image.open(recent) as frame:
+            rgb = frame.convert("RGB")
+            # UTF8.TXT has the latest date and stays selected after moving from row 3 to row 1.
+            assert rgb.getpixel((left+28,top+130)) == (0,0xc8,0xff)
+            for row, bits in enumerate((17,17,17,17,17,17,14)):  # U
+                for px in range(5):
+                    expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x24,0x48,0x78)
+                    assert rgb.getpixel((left+68+px*2, top+127+row*2)) == expected
+            assert rgb.getpixel((left+376,top+104)) == (0x79,0xdc,0xff)  # M in MAIS RECENTE
+        date_head = (left+415, top+109)
+        click_at(channel, size_head, date_head)
         await_serial(serial, transcript, b"DOOR_FILES_SORT_DISK\r\n", 5)
-        move_at(channel, size_head, next_page)
+        click_at(channel, date_head, date_head)
+        await_serial(serial, transcript, b"DOOR_FILES_SORT_DATE\r\n", 5)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "f10")
+        await_serial(serial, transcript, b"DOOR_FILES_SORT_DISK\r\n", 5)
+        move_at(channel, date_head, next_page)
+        print("Door Files: date ordering by header and F10 preserves the selected file.")
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
         print("Door Files: UTF-8 BOM and Portuguese accents rendered; controls still rejected.")
@@ -1409,10 +1432,14 @@ def main():
                            check=True, env={**os.environ, "TZ": "UTC"})
             binary = directory / "binary.dat"
             binary.write_bytes(b"Not plain text\x00!")
-            subprocess.run(["mcopy", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"], check=True)
+            os.utime(binary, (1709294400, 1709294400))
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"],
+                           check=True, env={**os.environ, "TZ": "UTC"})
             accents = directory / "accents.txt"
             accents.write_bytes("\ufeffAÇÃO\r\n".encode("utf-8"))
-            subprocess.run(["mcopy", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.TXT"], check=True)
+            os.utime(accents, (1709380800, 1709380800))
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.TXT"],
+                           check=True, env={**os.environ, "TZ": "UTC"})
             for index in range(9):
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
                                check=True)

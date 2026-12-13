@@ -484,6 +484,8 @@ static bool files_before(const DoorFileRow *a, const DoorFileRow *b) {
     if (a->directory != b->directory) return a->directory;
     if (files_view.order == FILES_SIZE_ORDER && !a->directory && a->bytes != b->bytes)
         return a->bytes > b->bytes;
+    if (files_view.order == FILES_DATE_ORDER && a->modified_date != b->modified_date)
+        return a->modified_date > b->modified_date;
     for (unsigned i = 0; i < sizeof a->name; ++i) {
         if (a->name[i] != b->name[i])
             return (unsigned char)a->name[i] < (unsigned char)b->name[i];
@@ -522,7 +524,8 @@ static void files_list(void) {
         for (unsigned i = 0; i < sizeof row->name; ++i) row->name[i] = entry.name[i];
         row->directory = (entry.meta.attributes & DOOR_FAT_ATTR_DIRECTORY) != 0;
         row->bytes = entry.meta.size;
-        row->modified_date = entry.meta.modified_date;
+        row->modified_date = door_frame_files_date_valid(entry.meta.modified_date)
+            ? entry.meta.modified_date : 0;
     }
     files_view.readable = files_view.limited || status == DOOR_FAT_MISSING;
     if (!files_view.readable) files_view.count = 0;
@@ -567,7 +570,8 @@ static void files_change_order(enum DoorFilesOrder order) {
         if (files_view.rows[i].media_order == identity) { files_focus(i); break; }
     desktop_refresh();
     serial_write(order == FILES_NAME_ORDER ? "DOOR_FILES_SORT_NAME\r\n" :
-                 order == FILES_SIZE_ORDER ? "DOOR_FILES_SORT_SIZE\r\n" : "DOOR_FILES_SORT_DISK\r\n");
+                 order == FILES_SIZE_ORDER ? "DOOR_FILES_SORT_SIZE\r\n" :
+                 order == FILES_DATE_ORDER ? "DOOR_FILES_SORT_DATE\r\n" : "DOOR_FILES_SORT_DISK\r\n");
 }
 
 enum DoorFilesDestination { FILES_ENTER, FILES_PARENT, FILES_ROOT };
@@ -749,6 +753,8 @@ static int desktop_click(unsigned x, unsigned y) {
                    y < top+DOOR_FILES_SORT_Y+DOOR_FILES_SORT_H) {
             if (x >= left+DOOR_FILES_SORT_NAME_X && x < left+DOOR_FILES_SORT_NAME_X+DOOR_FILES_SORT_NAME_W)
                 files_change_order(files_view.order == FILES_NAME_ORDER ? FILES_DISK_ORDER : FILES_NAME_ORDER);
+            else if (x >= left+DOOR_FILES_SORT_DATE_X && x < left+DOOR_FILES_SORT_DATE_X+DOOR_FILES_SORT_DATE_W)
+                files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : FILES_DATE_ORDER);
             else if (x >= left+DOOR_FILES_SORT_SIZE_X && x < left+DOOR_FILES_SORT_SIZE_X+DOOR_FILES_SORT_SIZE_W)
                 files_change_order(files_view.order == FILES_SIZE_ORDER ? FILES_DISK_ORDER : FILES_SIZE_ORDER);
         } else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
@@ -870,7 +876,7 @@ static int console_read(void) {
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
             else if (key == 8) files_navigate(FILES_PARENT);
             else if (key == '/') files_navigate(FILES_ROOT);
-            else if (key == DOOR_KEY_F10) files_change_order(files_view.order == FILES_SIZE_ORDER ? FILES_DISK_ORDER : (enum DoorFilesOrder)(files_view.order+1));
+            else if (key == DOOR_KEY_F10) files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : (enum DoorFilesOrder)(files_view.order+1));
             else if (key == '\r') files_open_selected();
             else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
                 const bool last = key == DOOR_KEY_END;

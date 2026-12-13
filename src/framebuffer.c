@@ -918,13 +918,20 @@ static const char *files_size(uint32_t n, char out[11]) {
 }
 
 /* FAT records a local calendar date, not an instant with a time zone. */
-static bool files_date(uint16_t packed, char out[11]) {
+bool door_frame_files_date_valid(uint16_t packed) {
     static const unsigned char days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
     const unsigned day = packed & 31u, month = (packed >> 5) & 15u;
     const unsigned year = 1980 + (packed >> 9);
     if (!month || month > 12 || !day) return false;
     const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    if (day > days[month-1] + (unsigned)(month == 2 && leap)) return false;
+    return day <= days[month-1] + (unsigned)(month == 2 && leap);
+}
+
+
+static bool files_date(uint16_t packed, char out[11]) {
+    if (!door_frame_files_date_valid(packed)) return false;
+    const unsigned day = packed & 31u, month = (packed >> 5) & 15u;
+    const unsigned year = 1980 + (packed >> 9);
     out[0] = (char)('0' + day/10);
     out[1] = (char)('0' + day%10);
     out[2] = '/';
@@ -1174,7 +1181,8 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     }
     file_text(f, x+38, y+104, v->order == FILES_NAME_ORDER ? "NOME A-Z" : "NOME",
               1, v->order == FILES_NAME_ORDER ? 0x79dcff : 0xa9badb);
-    file_text(f, x+376, y+104, "MODIFICADO", 1, 0xa9badb);
+    file_text(f, x+376, y+104, v->order == FILES_DATE_ORDER ? "MAIS RECENTE" : "MODIFICADO",
+              1, v->order == FILES_DATE_ORDER ? 0x79dcff : 0xa9badb);
     file_text(f, x+511, y+104, v->order == FILES_SIZE_ORDER ? "MAIOR TAMANHO" : "TAMANHO",
               1, v->order == FILES_SIZE_ORDER ? 0x79dcff : 0xa9badb);
     if (!v->ready || !v->readable || !v->count) {
