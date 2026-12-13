@@ -1203,6 +1203,11 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     if (v->preview != FILES_LIST) { files_preview(f, v, x, y); return; }
     file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
     files_path_breadcrumbs(f, v, x, y, 0);
+    if (v->count) {
+        round_box(f, x+DOOR_FILES_OPEN_X, y+DOOR_FILES_ROOT_Y,
+                  DOOR_FILES_OPEN_W, DOOR_FILES_ROOT_H, 6, 0x234879);
+        file_text(f, x+DOOR_FILES_OPEN_X+23, y+DOOR_FILES_ROOT_Y+8, "ABRIR", 1, 0xf3efff);
+    }
     if (v->path[0]) {
         round_box(f, x+DOOR_FILES_ROOT_X, y+DOOR_FILES_ROOT_Y,
                   DOOR_FILES_ROOT_W, DOOR_FILES_ROOT_H, 6, 0x234879);

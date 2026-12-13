@@ -766,6 +766,10 @@ static int desktop_click(unsigned x, unsigned y) {
         const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
         const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (files_view.preview == FILES_LIST && files_view.count &&
+                 x >= left+DOOR_FILES_OPEN_X && x < left+DOOR_FILES_OPEN_X+DOOR_FILES_OPEN_W &&
+                 y >= top+DOOR_FILES_ROOT_Y && y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)
+            files_open_selected();
         else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_ROOT_X &&
                  x < left+DOOR_FILES_ROOT_X+DOOR_FILES_ROOT_W && y >= top+DOOR_FILES_ROOT_Y &&
                  y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) files_navigate(FILES_ROOT, 0);
@@ -812,9 +816,11 @@ static int desktop_click(unsigned x, unsigned y) {
                    x < left+(files_view.count > DOOR_FILES_ROWS ? DOOR_FILES_TRACK_X-8 : 672) &&
                    y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
-            if (row < files_view.count) {
+            /* Ignore the gap between rendered rows. A click changes
+               focus only; activation uses the explicit Open command. */
+            if (row < files_view.count && (y-top-120)%30 < 27) {
                 files_select(row);
-                files_open_selected();
+                serial_write("DOOR_FILES_MOUSE_SELECTED\r\n");
             }
         }
         return -1;

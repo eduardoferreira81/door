@@ -169,6 +169,26 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             execute(channel, "screendump", {"filename": str(actual), "format": "png"})
             with Image.open(expected) as before, Image.open(actual) as after:
                 assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        # A row click must not open its file. Confirm selection and then
+        # activate a different row through the visible Open control.
+        file_row = (left+170, top+162)
+        folder_row = (left+170, top+132)
+        open_button = (left+458, top+76)
+        click_at(channel, last_page, file_row)
+        await_serial(serial, transcript, b"DOOR_FILES_MOUSE_SELECTED\r\n", 5)
+        selected = out / "door-files-mouse-selected.png"
+        execute(channel, "screendump", {"filename": str(selected), "format": "png"})
+        with Image.open(selected) as seen:
+            rgb = seen.convert("RGB")
+            assert rgb.getpixel((left+28, top+160)) == (0, 0xc8, 0xff)
+            assert rgb.getpixel((left+434, top+70)) == (0x23, 0x48, 0x79)
+        click_at(channel, file_row, folder_row)
+        await_serial(serial, transcript, b"DOOR_FILES_MOUSE_SELECTED\r\n", 5)
+        click_at(channel, folder_row, open_button)
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        send_key(channel, "left")
+        await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        move_at(channel, open_button, last_page)
         with Image.open(root) as start, Image.open(out / "door-files-mouse-page-down.png") as after:
             sample = (left+482, top+347)
             assert start.convert("RGB").getpixel(sample) == (0x1b, 0x31, 0x54)
