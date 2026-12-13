@@ -202,3 +202,7 @@ win_probe:
 .Lwin_bad_entry:
     ud2
 #endif
+
+    .globl CompareFileTime
+CompareFileTime:
+    ud2
