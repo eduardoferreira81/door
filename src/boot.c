@@ -903,15 +903,15 @@ static int console_read(void) {
         if (files_open) {
             if (files_view.preview != FILES_LIST) {
                 if (key == DOOR_KEY_ALT_F4) files_toggle();
-                else if (key == 27 || key == 8) files_back_from_preview();
+                else if (key == 27 || key == 8 || key == DOOR_KEY_LEFT) files_back_from_preview();
                 else files_scroll_preview(key);
                 return -1;
             }
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
-            else if (key == 8) files_navigate(FILES_PARENT, 0);
+            else if (key == 8 || key == DOOR_KEY_LEFT) files_navigate(FILES_PARENT, 0);
             else if (key == '/') files_navigate(FILES_ROOT, 0);
             else if (key == DOOR_KEY_F10) files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : (enum DoorFilesOrder)(files_view.order+1));
-            else if (key == '\r') files_open_selected();
+            else if (key == '\r' || key == DOOR_KEY_RIGHT) files_open_selected();
             else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
                 const bool last = key == DOOR_KEY_END;
                 files_select(last ? files_view.count-1 : 0);

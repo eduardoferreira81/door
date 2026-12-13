@@ -240,9 +240,9 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             assert frame.getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
         # Last entry is itself a folder. Returning to root must preserve
         # both the selection and the viewport, not jump to the first page.
-        send_key(channel, "ret")
+        send_key(channel, "right")
         await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
-        send_key(channel, "backspace")
+        send_key(channel, "left")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
         via_parent = out / "door-files-via-parent.png"
         execute(channel, "screendump", {"filename": str(via_parent), "format": "png"})
@@ -299,7 +299,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         execute(channel, "screendump", {"filename": str(nested), "format": "png"})
         with Image.open(nested) as frame:
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
-        send_key(channel, "ret")
+        send_key(channel, "right")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
         text_preview = out / "door-files-text-preview.png"
         execute(channel, "screendump", {"filename": str(text_preview), "format": "png"})
@@ -389,7 +389,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                 assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
             cursor = target
         move_at(channel, cursor, next_page)
-        send_key(channel, "esc")
+        send_key(channel, "left")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"
         execute(channel, "screendump", {"filename": str(preview_closed), "format": "png"})

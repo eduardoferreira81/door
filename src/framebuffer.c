@@ -1243,7 +1243,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         }
     }
     files_track(f, x, y, v->offset, v->count, DOOR_FILES_ROWS);
-    file_text(f, x+25, y+340, "SETAS: SELECIONAR  ENTER: ABRIR  ESC: FECHAR", 1, 0xa9badb);
+    file_text(f, x+25, y+340, "CIMA/BAIXO: SELECIONAR  DIREITA: ABRIR  ESQUERDA: VOLTAR  ESC: FECHAR", 1, 0xa9badb);
     if (v->count) {
         /* At most two digits apiece: DOOR_FILES_CAP is 48. */
         const unsigned first = v->offset + 1;
