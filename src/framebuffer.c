@@ -1042,6 +1042,18 @@ static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
         {0,0,17,17,17,10,4},  {0,0,17,17,21,21,10},    {0,0,17,10,4,10,17},
         {0,0,17,17,15,1,14},  {0,0,31,2,4,8,31},
     };
+    static const struct { char symbol; unsigned char rows[7]; } punctuation[] = {
+        {'!',{4,4,4,4,4,0,4}}, {'"',{10,10,10,0,0,0,0}},
+        {'#',{10,10,31,10,31,10,10}}, {'$',{4,15,20,14,5,30,4}},
+        {'%',{24,25,2,4,8,19,3}}, {'&',{12,18,20,8,21,18,13}},
+        {'\'',{4,4,8,0,0,0,0}}, {'*',{0,4,21,14,21,4,0}},
+        {'+',{0,4,4,31,4,4,0}}, {',',{0,0,0,0,4,4,8}},
+        {';',{0,4,0,0,4,4,8}}, {'=',{0,0,31,0,31,0,0}},
+        {'@',{14,17,23,21,23,16,14}}, {'[',{14,8,8,8,8,8,14}},
+        {']',{14,2,2,2,2,2,14}}, {'^',{4,10,17,0,0,0,0}},
+        {'`',{8,4,2,0,0,0,0}}, {'{',{6,8,8,16,8,8,6}},
+        {'}',{12,2,2,1,2,2,12}}, {'~',{0,0,0,9,22,0,0}},
+    };
     static const struct { uint16_t scalar; char base, mark; } accented[] = {
         {0xc0,'A','?'},{0xc1,'A','/'},{0xc2,'A','^'},{0xc3,'A','~'},{0xc4,'A',':'},
         {0xc7,'C',','},{0xc9,'E','/'},{0xca,'E','^'},{0xcd,'I','/'},
@@ -1060,6 +1072,10 @@ static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
         }
         const unsigned char *shape = letter >= 'a' && letter <= 'z'
             ? lowercase[(unsigned)(letter-'a')] : NULL;
+        if (!shape && !mark) {
+            for (unsigned i = 0; i < sizeof punctuation / sizeof punctuation[0]; ++i)
+                if (letter == punctuation[i].symbol) { shape = punctuation[i].rows; break; }
+        }
         file_glyph(f,x,y,letter,2,color,shape);
         if (mark == ',') fill(f,(Rect){x+4,y+14,x+7,y+15},color);
         if (mark == '?') {

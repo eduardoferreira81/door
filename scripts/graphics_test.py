@@ -338,8 +338,10 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                             expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
                             assert frame.getpixel((left+start+col*6+pixel, top+71+row)) == expected
 
-            # The actual file begins with uppercase D and lowercase o, at 2x scale.
-            for col, glyph in enumerate(([30,17,17,17,17,17,30], [0,0,14,17,17,17,14])):
+            # Check case and punctuation at 2x scale, not only that UTF-8 opens.
+            for col, glyph in ((0, [30,17,17,17,17,17,30]), (1, [0,0,14,17,17,17,14]),
+                               (4, [0,0,0,0,4,4,8]), (5, [14,8,8,8,8,8,14]),
+                               (7, [0,0,31,0,31,0,0]), (11, [14,2,2,2,2,2,14])):
                 for row, bits in enumerate(glyph):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
@@ -1508,7 +1510,7 @@ def main():
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(sample), "::LEIA.TXT"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             notes = directory / "notes.txt"
-            notes.write_bytes(b"Door preview\r\nBounded scroll\ttext\n" +
+            notes.write_bytes(b"Door,[a=log]\r\nBounded scroll\ttext\n" +
                               b"Context\n"*9 + b"Zoom to the last screen\r\n" + b"More context\n"*10)
             os.utime(notes, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.LOG"],
