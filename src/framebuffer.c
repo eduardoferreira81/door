@@ -972,6 +972,57 @@ void door_frame_files_entry(const DoorFrame *f) {
     round_box(f, x+12, y+314, 140, 34, 9, 0x20365a);
     file_text(f, x+24, y+328, "ARQUIVOS   F9", 1, 0xf3efff);
 }
+enum { SHORTCUTS_W = 548, SHORTCUTS_H = 322 };
+static Rect shortcuts_button(const DoorFrame *f, bool close) {
+    const unsigned x = close ? (f->width-SHORTCUTS_W)/2+446 : (f->width-768)/2+460;
+    const unsigned y = close ? (f->height-SHORTCUTS_H)/2+20 : (f->height-472)/2+13;
+    return (Rect){x,y,x+(close ? 82 : 118),y+30};
+}
+
+bool door_frame_shortcuts_hit(const DoorFrame *f, bool close, unsigned x, unsigned y) {
+    const Rect b = shortcuts_button(f, close);
+    return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
+}
+
+static void shortcuts_action(const DoorFrame *f, bool close) {
+    const Rect b = shortcuts_button(f, close);
+    round_box(f, b.x0, b.y0, b.x1-b.x0, b.y1-b.y0, 8, 0x20365a);
+    file_text(f, b.x0+12, b.y0+12, close ? "FECHAR ESC" : "F11  ATALHOS", 1, 0xf3efff);
+}
+
+void door_frame_shortcuts_button(const DoorFrame *f) {
+    shortcuts_action(f, false);
+}
+
+void door_frame_shortcuts_panel(const DoorFrame *f) {
+    const unsigned x = (f->width-SHORTCUTS_W)/2, y = (f->height-SHORTCUTS_H)/2;
+    static const char *const key[2][6] = {
+        {"F1 / SUPER", "TAB / ENTER", "F9", "F2 / F3", "ALT+TAB", "ALT+F4"},
+        {"F4", "F5", "F7", "F8", "SHIFT+PGUP/DN", "SHIFT+HOME/END"},
+    };
+    static const char *const action[2][6] = {
+        {"ABRIR INICIAR", "NAVEGAR E ABRIR", "ABRIR ARQUIVOS", "TERMINAL / CALCULADORA",
+         "TROCAR DE JANELA", "FECHAR JANELA ATIVA"},
+        {"MINIMIZAR", "MOSTRAR A AREA", "MOVER COM SETAS", "COLOCAR LADO A LADO",
+         "TERMINAL: ROLAR", "TERMINAL: EXTREMOS"},
+    };
+    round_box(f, x, y, SHORTCUTS_W, SHORTCUTS_H, 16, 0x4d86ff);
+    round_box(f, x+2, y+2, SHORTCUTS_W-4, SHORTCUTS_H-4, 14, 0x111e37);
+    file_text(f, x+22, y+27, "ATALHOS DO TECLADO", 2, 0xf3efff);
+    shortcuts_action(f, true);
+    for (unsigned col=0; col<2; ++col) {
+        const unsigned left=x+20+col*260;
+        file_text(f,left,y+68,col ? "JANELAS E TERMINAL" : "NAVEGACAO E APPS",1,0x79dcff);
+        for (unsigned row=0; row<6; ++row) {
+            const unsigned top=y+86+row*31;
+            round_box(f,left,top,248,26,6,0x17284a);
+            file_text(f,left+8,top+10,key[col][row],1,0x79dcff);
+            file_text(f,left+100,top+10,action[col][row],1,0xf3efff);
+        }
+    }
+    file_text(f,x+22,y+289,"F11 OU ESC: VOLTAR SEM ALTERAR O APLICATIVO ATUAL",1,0xa9badb);
+}
+
 enum Utf8Step { UTF8_OK, UTF8_INCOMPLETE, UTF8_INVALID };
 
 /* Strict scalar-value UTF-8; do not reinterpret another encoding as text. */

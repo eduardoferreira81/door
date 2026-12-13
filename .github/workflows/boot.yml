@@ -141,6 +141,7 @@ jobs:
             out/vm_desktop/door-terminal-history.png
             out/vm_desktop/door-terminal-caret.png
             out/vm_desktop/door-terminal-scrollback.png
+            out/vm_desktop/door-shortcuts.png
             out/vm_desktop/door-files.png
             out/vm_desktop/door-files-folder.png
             out/vm_desktop/door-files-text-preview.png

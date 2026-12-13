@@ -97,7 +97,7 @@ static PagePool *files_pool;
 static unsigned files_reads;
 enum { DOOR_FILES_DEPTH = 4 };
 static unsigned files_parent_offsets[DOOR_FILES_DEPTH];
-static bool files_open, files_scroll_drag;
+static bool files_open, files_scroll_drag, shortcuts_open;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
 static enum DoorApp front_app, reveal_previous;
 static unsigned reveal_mask;
@@ -222,7 +222,7 @@ static bool desktop_can_arrange(void) {
 static enum DoorApp desktop_hit_app(unsigned x, unsigned y);
 
 static int desktop_dock_hint(void) {
-    if (!pointer_ready || start_open || files_open || dragging || keyboard_move ||
+    if (!pointer_ready || start_open || files_open || shortcuts_open || dragging || keyboard_move ||
         desktop_hit_app(pointer_x, pointer_y) != APP_NONE) return -1;
     const int task = door_frame_desktop_task_hit(&boot_frame, pointer_x, pointer_y);
     return task == 5 || task == 6 ? task : -1;
@@ -231,6 +231,7 @@ static int desktop_dock_hint(void) {
 static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_conventional_pages, keyboard_ready, pointer_ready);
     door_frame_files_entry(draw);
+    door_frame_shortcuts_button(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
     if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
@@ -245,6 +246,7 @@ static void desktop_paint(const DoorFrame *draw) {
     if (keyboard_move) door_frame_window_move_hint(draw, desktop_window(front_app));
     if (start_open) door_frame_start_menu(draw, start_selected);
     if (files_open) door_frame_files(draw, &files_view);
+    if (shortcuts_open) door_frame_shortcuts_panel(draw);
 }
 
 static void desktop_refresh_frame(const DoorFrame *draw) {
@@ -819,7 +821,18 @@ static void desktop_start_activate(unsigned item) {
     else if (item < DOOR_START_ITEMS) desktop_action(1 + (int)item);
 }
 
+static void desktop_toggle_shortcuts(void) {
+    if (!shortcuts_open && (start_open || files_open || dragging || keyboard_move)) return;
+    shortcuts_open = !shortcuts_open;
+    desktop_refresh();
+    serial_write(shortcuts_open ? "DOOR_SHORTCUTS_OPEN\r\n" : "DOOR_SHORTCUTS_CLOSED\r\n");
+}
+
 static int desktop_click(unsigned x, unsigned y) {
+    if (shortcuts_open) {
+        if (door_frame_shortcuts_hit(&boot_frame, true, x, y)) desktop_toggle_shortcuts();
+        return -1;
+    }
     if (files_open) {
         const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
         const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
@@ -884,6 +897,10 @@ static int desktop_click(unsigned x, unsigned y) {
     }
     const enum DoorApp app = desktop_hit_app(x, y);
     if (app == APP_NONE) {
+        if (door_frame_shortcuts_hit(&boot_frame, false, x, y)) {
+            desktop_toggle_shortcuts();
+            return -1;
+        }
         const unsigned left = (boot_frame.width-768)/2, top = (boot_frame.height-472)/2;
         if (x >= left+12 && x < left+152 && y >= top+314 && y < top+348) {
             files_toggle();
@@ -960,6 +977,10 @@ static int console_read(void) {
     }
     if (desktop_active && key >= 0) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (shortcuts_open || key == DOOR_KEY_F11) {
+            if (key == DOOR_KEY_F11 || key == 27) desktop_toggle_shortcuts();
+            return -1;
+        }
         if (key == DOOR_KEY_F9) { files_toggle(); return -1; }
         if (files_open) {
             files_scroll_drag = false;
@@ -1104,7 +1125,7 @@ static void serial_write(const char *s) {
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void console_write(const char *s) {
 #ifdef DOOR_VM_DESKTOP
-    if (terminal_open && (front_app != APP_TERMINAL || start_open || files_open)) {
+    if (terminal_open && (front_app != APP_TERMINAL || start_open || files_open || shortcuts_open)) {
         /* The serial channel shares the shell model, not foreground pixels. */
         door_frame_console_store(s);
         if (!terminal_hidden) desktop_refresh();
@@ -1357,7 +1378,10 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         pointer_ready = door_mouse_vm_init();
         desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages,
                                             keyboard_ready, pointer_ready);
-        if (desktop_active) door_frame_files_entry(&boot_frame);
+        if (desktop_active) {
+            door_frame_files_entry(&boot_frame);
+            door_frame_shortcuts_button(&boot_frame);
+        }
     }
     if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
     if (desktop_active && pointer_ready) {

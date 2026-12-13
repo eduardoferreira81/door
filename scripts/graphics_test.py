@@ -1337,6 +1337,49 @@ def check_terminal_scrollback(channel, serial, transcript, out, w, h):
     print("Door Terminal scrollback: bounded ring, exact live redraw, indicator and preserved input passed in QEMU.")
 
 
+def check_shortcuts(channel, serial, transcript, out, cursor, w, h):
+    def wait(marker):
+        return await_serial(serial, transcript, marker+b"\r\n", 5)
+
+    def capture(name):
+        path = out / (name + ".png")
+        execute(channel, "screendump", {"filename": str(path), "format": "png"})
+        with Image.open(path) as image:
+            return image.convert("RGB")
+
+    # Terminal was left open by the prior test. Keep an unfinished command.
+    for key in "in":
+        send_key(channel, key)
+        await_serial(serial, transcript, key.encode(), 5)
+    original = capture("door-shortcuts-before")
+    send_key(channel, "f11")
+    wait(b"DOOR_SHORTCUTS_OPEN")
+    overlay = capture("door-shortcuts")
+    left, top = (w-548)//2, (h-322)//2
+    assert overlay.getpixel((left+250, top)) == (0x4d, 0x86, 0xff)
+    assert overlay.getpixel((left+400, top+65)) == (0x11, 0x1e, 0x37)
+    assert (0x79, 0xdc, 0xff) in set(overlay.crop((left+20,top+86,left+268,top+272)).getdata())
+    assert (0xf3, 0xef, 0xff) in set(overlay.crop((left+20,top+22,left+266,top+50)).getdata())
+    send_key(channel, "x")   # Must not reach the Terminal behind the guide.
+    send_key(channel, "esc")
+    wait(b"DOOR_SHORTCUTS_CLOSED")
+    assert original.tobytes() == capture("door-shortcuts-after").tobytes()
+    for key in "fo":
+        send_key(channel, key)
+        await_serial(serial, transcript, key.encode(), 5)
+    send_key(channel, "ret")
+    assert b"kernel proprio" in await_serial(serial, transcript, b"door> ", 5)
+
+    button = ((w-768)//2+510, (h-472)//2+27)
+    close = (left+490, top+36)
+    click_at(channel, cursor, button)
+    wait(b"DOOR_SHORTCUTS_OPEN")
+    click_at(channel, button, close)
+    wait(b"DOOR_SHORTCUTS_CLOSED")
+    move_at(channel, close, cursor)
+    print("Door shortcut guide: keyboard and pointer, modal input, exact restore and unfinished command verified.")
+
+
 def check_terminal_pixels(path, desktop=False):
     with Image.open(path) as capture:
         assert capture.format == "PNG"
@@ -1738,6 +1781,7 @@ def main():
                                 check_history(channel, serial, transcript, out, w, h)
                                 check_window_shortcuts(channel, serial, transcript, out, w, h)
                                 check_terminal_scrollback(channel, serial, transcript, out, w, h)
+                                check_shortcuts(channel, serial, transcript, out, cursor, w, h)
                                 check_files(channel, serial, transcript, out, w, h, True, cursor)
                 if opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages)
