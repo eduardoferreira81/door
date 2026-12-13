@@ -1268,6 +1268,24 @@ door_win_user_lcid:
     movl $DOOR_WIN_LAB_LCID, %eax
     ret
 
+    .globl door_win_is_valid_locale
+door_win_is_valid_locale:
+    /* Report the fixed guest profile for LCID_SUPPORTED only. The lab
+       does not provide the full language support implied by LCID_INSTALLED. */
+    xorl %eax, %eax
+    cmpl $2, %edx
+    jne .Lvalid_locale_done
+    cmpl $DOOR_WIN_LAB_LCID, %ecx
+    je .Lvalid_locale_yes
+    cmpl $0x0400, %ecx             /* LOCALE_USER_DEFAULT */
+    je .Lvalid_locale_yes
+    cmpl $0x0800, %ecx             /* LOCALE_SYSTEM_DEFAULT */
+    jne .Lvalid_locale_done
+.Lvalid_locale_yes:
+    movl $1, %eax
+.Lvalid_locale_done:
+    ret
+
     .globl door_win_locale_info_w
 door_win_locale_info_w:
     /* Fixed guest locale, no host settings or user overrides. Limit types

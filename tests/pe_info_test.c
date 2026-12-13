@@ -44,6 +44,8 @@ int main(void) {
     assert(door_pe_win_api_known("kernel32.dll", "HeapCompact"));
     assert(door_pe_win_api_known("kernel32.dll", "GetExitCodeProcess"));
     assert(door_pe_win_api_known("KERNEL32.dll", "AreFileApisANSI"));
+    assert(door_pe_win_api_known("KERNEL32.dll", "IsValidLocale"));
+    assert(!door_pe_win_api_known("KERNEL32.dll", "IsValidLocaleName"));
     assert(door_pe_win_api_known("kernel32.dll", "IsThreadAFiber"));
     assert(!door_pe_win_api_known("kernel32.dll", "GetExitCodeThread"));
     assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));

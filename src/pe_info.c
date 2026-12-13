@@ -311,7 +311,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_FIND_CLOSE] = {"FindClose", sizeof "FindClose"},
     [DOOR_WIN_FILETIME_TO_SYSTEM] = {"FileTimeToSystemTime", sizeof "FileTimeToSystemTime"},
     [DOOR_WIN_SYSTEM_TO_FILETIME] = {"SystemTimeToFileTime", sizeof "SystemTimeToFileTime"},
-    [DOOR_WIN_COMPARE_FILE_TIME] = {"CompareFileTime", sizeof "CompareFileTime"}
+    [DOOR_WIN_COMPARE_FILE_TIME] = {"CompareFileTime", sizeof "CompareFileTime"},
+    [DOOR_WIN_IS_VALID_LOCALE] = {"IsValidLocale", sizeof "IsValidLocale"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {

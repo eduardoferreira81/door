@@ -110,7 +110,7 @@ def exercise(client, transcript, fat, user_file):
                        b"GetProcessHeap", b"HeapAlloc", b"HeapFree", b"HeapSize", b"HeapReAlloc", b"HeapCompact", b"HeapValidate", b"GetLastError", b"SetLastError",
                        b"GetFileType", b"GetConsoleMode", b"WriteConsoleW",
                        b"GetCurrentProcess", b"GetCurrentThread", b"GetCurrentProcessId", b"GetExitCodeProcess",
-                       b"GetCurrentThreadId", b"AreFileApisANSI", b"IsThreadAFiber", b"GetUserDefaultLCID", b"GetLocaleInfoW", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
+                       b"GetCurrentThreadId", b"AreFileApisANSI", b"IsThreadAFiber", b"GetUserDefaultLCID", b"GetLocaleInfoW", b"IsValidLocale", b"GetStartupInfoW", b"GetSystemInfo", b"GetACP", b"GetOEMCP", b"GetConsoleOutputCP", b"IsValidCodePage", b"GetCPInfo", b"MultiByteToWideChar", b"WideCharToMultiByte",
                        b"GetCommandLineA", b"GetEnvironmentStringsW", b"FreeEnvironmentStringsW",
                        b"GetCurrentDirectoryW", b"GetModuleFileNameW", b"GetModuleHandleW", b"GetModuleHandleExW", b"GetFileAttributesW", b"GetFileAttributesExW")
         for symbol in symbols:
@@ -539,7 +539,7 @@ def main():
                             "/export:GetCommandLineW", "/export:GetProcessHeap",
                             "/export:HeapAlloc", "/export:HeapFree", "/export:HeapSize", "/export:HeapReAlloc", "/export:HeapCompact", "/export:HeapValidate", "/export:GetLastError",
                             "/export:SetLastError", "/export:GetFileType", "/export:GetConsoleMode", "/export:WriteConsoleW",
-                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetExitCodeProcess", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:AreFileApisANSI", "/export:IsThreadAFiber", "/export:GetUserDefaultLCID", "/export:GetLocaleInfoW", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
+                            "/export:GetCurrentProcess", "/export:GetCurrentProcessId", "/export:GetExitCodeProcess", "/export:GetCurrentThread", "/export:GetCurrentThreadId", "/export:AreFileApisANSI", "/export:IsThreadAFiber", "/export:GetUserDefaultLCID", "/export:GetLocaleInfoW", "/export:IsValidLocale", "/export:GetStartupInfoW", "/export:GetSystemInfo", "/export:GetACP", "/export:GetOEMCP", "/export:GetConsoleOutputCP", "/export:IsValidCodePage", "/export:GetCPInfo", "/export:MultiByteToWideChar", "/export:WideCharToMultiByte",
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",

@@ -37,6 +37,7 @@ _Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
 __declspec(dllimport) int AreFileApisANSI(void);
 __declspec(dllimport) int IsThreadAFiber(void);
 __declspec(dllimport) uint32 GetUserDefaultLCID(void);
+__declspec(dllimport) int IsValidLocale(uint32, uint32);
 __declspec(dllimport) int GetLocaleInfoW(uint32, uint32, unsigned short *, int);
 __declspec(dllimport) void GetStartupInfoW(StartupInfo *);
 typedef struct {
@@ -358,6 +359,12 @@ void win_print(void) {
     if (AreFileApisANSI() != 1 || IsThreadAFiber() || GetLastError() != 715) ExitProcess(85);
     struct { unsigned short left, text[6], right; } regional = {0xbeef, {9,9,9,9,9,9}, 0xcafe};
     const uint32 default_lcid = GetUserDefaultLCID();
+    if (!IsValidLocale(default_lcid, 2) || !IsValidLocale(0x0400, 2) ||
+        !IsValidLocale(0x0800, 2) || IsValidLocale(0x0416, 2) ||
+        IsValidLocale(0x7f, 2) || IsValidLocale(0, 2) ||
+        IsValidLocale(default_lcid, 1) || IsValidLocale(default_lcid, 3) ||
+        IsValidLocale(default_lcid, 0x39) || IsValidLocale(default_lcid, 0) ||
+        IsValidLocale(default_lcid, 0x80000002u) || GetLastError() != 715) ExitProcess(110);
     if (default_lcid != 0x0409 || GetLocaleInfoW(default_lcid, 0x5c, (unsigned short *)1, 0) != 6 ||
         GetLocaleInfoW(0x0400, 0x8000005cu, regional.text, 6) != 6 ||
         regional.left != 0xbeef || regional.right != 0xcafe ||

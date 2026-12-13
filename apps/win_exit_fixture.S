@@ -70,6 +70,9 @@ AreFileApisANSI:
     .globl GetUserDefaultLCID
 GetUserDefaultLCID:
     ud2
+    .globl IsValidLocale
+IsValidLocale:
+    ud2
     .globl GetLocaleInfoW
 GetLocaleInfoW:
     ud2
