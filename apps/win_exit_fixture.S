@@ -206,6 +206,9 @@ win_probe:
     ud2
 #endif
 
+    .globl GetTimeZoneInformation
+GetTimeZoneInformation:
+    ud2
     .globl CompareFileTime
 CompareFileTime:
     ud2

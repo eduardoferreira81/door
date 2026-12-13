@@ -4,6 +4,17 @@ typedef struct { U32 low, high; } FileTime;
 typedef struct {
     unsigned short year, month, week, day, hour, minute, second, millisecond;
 } SystemTime;
+typedef struct {
+    long bias;
+    unsigned short standard_name[32];
+    SystemTime standard_date;
+    long standard_bias;
+    unsigned short daylight_name[32];
+    SystemTime daylight_date;
+    long daylight_bias;
+} TimeZoneInformation;
+_Static_assert(sizeof(TimeZoneInformation) == 172, "Win64 TIME_ZONE_INFORMATION size");
+__declspec(dllimport) U32 GetTimeZoneInformation(TimeZoneInformation *);
 __declspec(dllimport) long CompareFileTime(const FileTime *, const FileTime *);
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
@@ -88,5 +99,19 @@ void win_time(void) {
         GetLastError() != 719) ExitProcess(113);
     if (CompareFileTime(0, &access) || CompareFileTime(&access, 0) ||
         GetLastError() != 87) ExitProcess(114);
+    struct { U32 head; TimeZoneInformation info; U32 tail; } zone;
+    zone.head = 0xbaadf00du;
+    zone.tail = 0x12345678u;
+    volatile unsigned char *zone_bytes = (volatile unsigned char *)&zone.info;
+    for (unsigned i = 0; i < sizeof zone.info; ++i) zone_bytes[i] = 0xa5;
+    SetLastError(718);
+    if (GetTimeZoneInformation(&zone.info) != 0 || GetLastError() != 718 ||
+        zone.head != 0xbaadf00du || zone.tail != 0x12345678u) ExitProcess(115);
+    for (unsigned i = 0; i < sizeof zone.info; ++i) {
+        const unsigned expected = i == 4 ? 'U' : i == 6 ? 'T' : i == 8 ? 'C' : 0;
+        if (zone_bytes[i] != expected) ExitProcess(116);
+    }
+    if (GetTimeZoneInformation(0) != ~0ul || GetLastError() != 87)
+        ExitProcess(117);
     ExitProcess(104);
 }

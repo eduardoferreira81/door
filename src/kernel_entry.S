@@ -2352,6 +2352,28 @@ door_win_file_time:
     movq 16(%r10), %r11
     movq %r11, (%r9)
     jmp .Lwin_file_u64_done
+    .globl door_win_time_zone_info
+door_win_time_zone_info:
+    /* Only guest UTC is supported: zero bias and no daylight transitions.
+       TIME_ZONE_INFORMATION is 172 bytes. The write stays in ring 3. */
+    testq %rcx, %rcx
+    jz .Lwin_time_zone_null
+    xorl %eax, %eax
+    xorl %r10d, %r10d
+.Lwin_time_zone_zero:
+    movl %eax, (%rcx,%r10)
+    addl $4, %r10d
+    cmpl $172, %r10d
+    jb .Lwin_time_zone_zero
+    movl $0x00540055, 4(%rcx)       /* UTF-16 StandardName: UTC. */
+    movw $0x0043, 8(%rcx)
+    ret                           /* TIME_ZONE_ID_UNKNOWN (no transitions). */
+.Lwin_time_zone_null:
+    movabsq $DOOR_USER_PE_LASTERR, %r10
+    movl $87, (%r10)
+    movl $-1, %eax                /* TIME_ZONE_ID_INVALID. */
+    ret
+
     /* Compare the full unsigned count, with caller memory read in ring 3. */
     .globl door_win_compare_file_time
 door_win_compare_file_time:

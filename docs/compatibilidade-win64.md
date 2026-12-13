@@ -7,7 +7,7 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
-reconhece **58** delas e ainda não reconhece **89**. São
+reconhece **59** delas e ainda não reconhece **88**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -27,6 +27,12 @@ disco. O teste usa uma data do FAT16 e instantes sintéticos, inclusive
 preserva a saída ao rejeitar uma data. Não consulta o relógio e não
 interpreta fuso ou horário de verão.
 [Contrato de calendário para FILETIME](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetofiletime).
+
+[`GetTimeZoneInformation`](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-gettimezoneinformation)
+informa apenas UTC, o fuso fixo do convidado: viés zero e sem regras de
+horário de verão. Preenche os 172 bytes de `TIME_ZONE_INFORMATION` em
+modo usuário, preserva o último erro em sucesso e não lê a configuração
+do hospedeiro. Não oferece fuso configurável ou conversão local.
 
 [AreFileApisANSI](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-arefileapisansi)
 informa a seleção fixa da página de código da aplicação (ACP). O laboratório
