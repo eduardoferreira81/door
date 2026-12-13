@@ -1035,6 +1035,15 @@ static int console_read(void) {
             return -1;
         }
         if (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN) return -1;
+        if (key == DOOR_KEY_SCROLL_FIRST || key == DOOR_KEY_SCROLL_LIVE) {
+            const bool oldest = key == DOOR_KEY_SCROLL_FIRST;
+            if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll_edge(oldest)) {
+                desktop_refresh();
+                serial_write(oldest ? "DOOR_TERMINAL_SCROLL_FIRST\r\n" :
+                                      "DOOR_TERMINAL_SCROLL_LIVE\r\n");
+            }
+            return -1;
+        }
         if (key == DOOR_KEY_SCROLL_UP || key == DOOR_KEY_SCROLL_DOWN) {
             const bool older = key == DOOR_KEY_SCROLL_UP;
             if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll(older)) {

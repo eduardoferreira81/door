@@ -730,6 +730,14 @@ static void terminal_view(const DoorFrame *f) {
     }
 }
 
+bool door_frame_terminal_scroll_edge(bool oldest) {
+    if (!term.frame) return false;
+    const unsigned next = oldest ? scrollback.count : 0;
+    if (next == scrollback.offset) return false;
+    scrollback.offset = next;
+    return true;
+}
+
 bool door_frame_terminal_scroll(bool older) {
     if (!term.frame) return false;
     const unsigned offset = scrollback.offset;

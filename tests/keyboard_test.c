@@ -79,6 +79,21 @@ int main(void) {
         assert(door_keyboard_decode(&kb, code) == scroll);
         assert(door_keyboard_decode(&kb, 0xaa) == -1);
     }
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint8_t code = i ? 0x4f : 0x47;
+        const int plain = i ? DOOR_KEY_END : DOOR_KEY_HOME;
+        const int edge = i ? DOOR_KEY_SCROLL_LIVE : DOOR_KEY_SCROLL_FIRST;
+        assert(door_keyboard_decode(&kb, code) == plain);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code) == plain);
+        assert(door_keyboard_decode(&kb, 0x36) == -1);
+        assert(door_keyboard_decode(&kb, code) == edge);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code) == edge);
+        assert(door_keyboard_decode(&kb, 0xe0) == -1);
+        assert(door_keyboard_decode(&kb, code | 0x80) == -1);
+        assert(door_keyboard_decode(&kb, 0xb6) == -1);
+    }
     assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock);
     assert(door_keyboard_decode(&kb, 0x45) == -1 && kb.num_lock); /* repeated make */
     for (unsigned i = 0; i < 13; ++i) {

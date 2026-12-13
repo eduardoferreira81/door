@@ -63,7 +63,7 @@ O [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jp
 - **F2** abre ou restaura o Terminal; **F3** faz o mesmo com a Calculadora.
 - **Teclado numérico PS/2:** Num Lock começa desligado no Door. Aperte uma vez para digitar números; desligado, o bloco assume funções de navegação quando disponíveis. Os operadores e Enter do bloco funcionam nos dois modos. A Calculadora permanece inteira; a tecla de ponto só é texto no Terminal. O LED não é sincronizado nesta prévia.
 - No Terminal, **↑/↓** recuperam até oito comandos recentes. Voltar ao comando atual restaura o texto que você já tinha digitado. O histórico não é gravado no disco e some ao reiniciar.
-- **Shift+Page Up/Page Down** revisitam até 64 linhas de saída que já saíram da tela. A barra ciano aparece enquanto você está lendo linhas antigas. Digitar ou receber nova saída volta ao final; fechar o Terminal descarta o histórico da saída.
+- **Shift+Page Up/Page Down** revisitam até 64 linhas de saída que já saíram da tela. **Shift+Home** salta para a linha mais antiga ainda guardada e **Shift+End** volta à saída atual, sem editar o comando. A barra ciano aparece enquanto você está lendo linhas antigas. Digitar ou receber nova saída volta ao final; fechar o Terminal descarta o histórico da saída.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
 - **F7** entra no modo de mover a janela em foco. Use as setas; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
 - **F8** ou o botão de dois painéis na barra inferior coloca Terminal e Calculadora lado a lado, sem trocar o foco. Funciona com as duas janelas visíveis e espaço suficiente na tela.
