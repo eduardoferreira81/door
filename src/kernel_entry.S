@@ -2587,6 +2587,64 @@ door_win_system_to_filetime:
     popq %rbx
     jmp .Lwin_read_param
 
+    .globl door_win_utc_to_local
+door_win_utc_to_local:
+    /* Null zone is the guest's UTC. Explicit zones may use a fixed Bias,
+       without daylight rules or the two seasonal adjustments. */
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    testq %r8, %r8
+    jz .Lwin_read_param
+    xorl %r10d, %r10d
+    testq %rcx, %rcx
+    jz .Lwintz_stage
+    cmpw $0, 70(%rcx)              /* StandardDate.wMonth */
+    jne .Lwin_read_param
+    cmpw $0, 154(%rcx)             /* DaylightDate.wMonth */
+    jne .Lwin_read_param
+    cmpl $0, 84(%rcx)              /* StandardBias */
+    jne .Lwin_read_param
+    cmpl $0, 168(%rcx)             /* DaylightBias */
+    jne .Lwin_read_param
+    movslq (%rcx), %r10            /* UTC = local + Bias (minutes). */
+    cmpq $1440, %r10
+    jg .Lwin_read_param
+    cmpq $-1440, %r10
+    jl .Lwin_read_param
+.Lwintz_stage:
+    /* Keep 32 bytes of Win64 shadow space. Stage both conversions so
+       rejection does not partially update the output, even if aliased. */
+    subq $72, %rsp
+    movq %r10, 64(%rsp)
+    movq %r8, 40(%rsp)
+    movq %rdx, %rcx
+    leaq 32(%rsp), %rdx
+    call door_win_system_to_filetime
+    testl %eax, %eax
+    jz .Lwintz_return
+    movq 64(%rsp), %r10
+    imulq $600000000, %r10, %r10
+    subq %r10, 32(%rsp)
+    js .Lwintz_boundary
+    leaq 32(%rsp), %rcx
+    leaq 48(%rsp), %rdx
+    call door_win_filetime_to_system
+    testl %eax, %eax
+    jz .Lwintz_return
+    cmpw $30827, 48(%rsp)
+    ja .Lwintz_boundary
+    movq 40(%rsp), %r10
+    movq 48(%rsp), %r11
+    movq %r11, (%r10)
+    movq 56(%rsp), %r11
+    movq %r11, 8(%r10)
+.Lwintz_return:
+    addq $72, %rsp
+    ret
+.Lwintz_boundary:
+    addq $72, %rsp
+    jmp .Lwin_read_param
+
     /* Lexical normalization in ring 3. The current directory is always D:\.
        Stage before writing so that input and output may be the same buffer. */
     .globl door_win_full_path_w

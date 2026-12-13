@@ -15,6 +15,7 @@ typedef struct {
 } TimeZoneInformation;
 _Static_assert(sizeof(TimeZoneInformation) == 172, "Win64 TIME_ZONE_INFORMATION size");
 __declspec(dllimport) U32 GetTimeZoneInformation(TimeZoneInformation *);
+__declspec(dllimport) int SystemTimeToTzSpecificLocalTime(const TimeZoneInformation *, const SystemTime *, SystemTime *);
 __declspec(dllimport) long CompareFileTime(const FileTime *, const FileTime *);
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
@@ -113,5 +114,28 @@ void win_time(void) {
     }
     if (GetTimeZoneInformation(0) != ~0ul || GetLastError() != 87)
         ExitProcess(117);
+    SetLastError(717);
+    sys = (SystemTime){2024,1,0xffff,1,0,30,5,12};
+    zone.info.bias = 60;
+    if (!SystemTimeToTzSpecificLocalTime(&zone.info, &sys, &sys) ||
+        !same(sys,2023,12,0,31,23,30,5,12) || GetLastError() != 717) ExitProcess(118);
+    sys = (SystemTime){2024,2,0xffff,29,23,45,2,123};
+    zone.info.bias = -30;
+    if (!SystemTimeToTzSpecificLocalTime(&zone.info, &sys, &sys) ||
+        !same(sys,2024,3,5,1,0,15,2,123) ||
+        !SystemTimeToTzSpecificLocalTime(0, &sys, &sys) ||
+        !same(sys,2024,3,5,1,0,15,2,123) || GetLastError() != 717) ExitProcess(119);
+    const SystemTime minimum = {1601,1,0,1,0,0,0,0}, maximum = {30827,12,0,31,23,59,59,999};
+    zone.info.bias = 1;
+    if (SystemTimeToTzSpecificLocalTime(&zone.info, &minimum, &sys) ||
+        !same(sys,2024,3,5,1,0,15,2,123) || GetLastError() != 87) ExitProcess(120);
+    zone.info.bias = -1;
+    if (SystemTimeToTzSpecificLocalTime(&zone.info, &maximum, &sys) ||
+        GetLastError() != 87 || !same(sys,2024,3,5,1,0,15,2,123)) ExitProcess(121);
+    zone.info.daylight_date.month = 3;
+    if (SystemTimeToTzSpecificLocalTime(&zone.info, &minimum, &sys) ||
+        SystemTimeToTzSpecificLocalTime(0, 0, &sys) ||
+        SystemTimeToTzSpecificLocalTime(0, &minimum, 0) ||
+        GetLastError() != 87 || !same(sys,2024,3,5,1,0,15,2,123)) ExitProcess(122);
     ExitProcess(104);
 }

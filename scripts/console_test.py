@@ -152,7 +152,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             times = command(b"runpe APPS/TIME.EXE\r")
             assert b"Codigo de saida: 104\r\n" in times, times
-        print("Door Win64 GetFileTime: FAT dates, optional outputs, unchanged cursor; UTC calendar in both directions, weekday handling, leap years, ordering across low-word rollover, fixed UTC zone and invalid inputs verified.")
+        print("Door Win64 GetFileTime: FAT dates, optional outputs, unchanged cursor; UTC calendar in both directions, weekday handling, leap years, ordering across low-word rollover, fixed UTC zone, fixed-offset conversion and invalid inputs verified.")
         for _ in range(2):
             path = command(b"runpe APPS/PATH.EXE\r")
             assert b"Codigo de saida: 112\r\n" in path, path
@@ -543,7 +543,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
-                            "/export:FileTimeToSystemTime", "/export:SystemTimeToFileTime", "/export:CompareFileTime", "/export:GetTimeZoneInformation",
+                            "/export:FileTimeToSystemTime", "/export:SystemTimeToFileTime", "/export:CompareFileTime", "/export:GetTimeZoneInformation", "/export:SystemTimeToTzSpecificLocalTime",
                             "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetModuleHandleExW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",

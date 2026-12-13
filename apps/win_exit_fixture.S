@@ -206,6 +206,9 @@ win_probe:
     ud2
 #endif
 
+    .globl SystemTimeToTzSpecificLocalTime
+SystemTimeToTzSpecificLocalTime:
+    ud2
     .globl GetTimeZoneInformation
 GetTimeZoneInformation:
     ud2
