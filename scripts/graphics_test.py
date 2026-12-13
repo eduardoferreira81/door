@@ -1415,7 +1415,7 @@ def check_session_numbers(frame, x, y, pages):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
-    def label(key, left, top, ink, cell=0):
+    def label(key, left, top, ink, cell=0, paper=background):
         dimensions = re.search(r"label_" + key + r" = \{(\d+), (\d+),", header)
         encoded = re.search(r"mask_" + key + r"\[\] = \{([^}]*)\}", header)
         assert dimensions and encoded, key
@@ -1428,23 +1428,36 @@ def check_session_numbers(frame, x, y, pages):
         if cell:
             left += (cell - w) // 2
         expected = [tuple((b * (15 - a) + fg * a + 7) // 15
-                          for b, fg in zip(background, ink)) for a in alpha]
+                          for b, fg in zip(paper, ink)) for a in alpha]
         assert list(frame.crop((left, top, left + w, top + h)).getdata()) == expected, key
 
-    def number(value, left, top):
+    def number(value, left, top, cell=18):
         for digit in str(value):
-            label("calc_" + digit, left, top, foreground, cell=18)
-            left += 18
+            label("calc_" + digit, left, top, foreground, cell=cell)
+            left += cell
         return left
 
     muted = (0xa9, 0xba, 0xdb)
     mib = pages // 256
     large = mib >= 10**9
-    unit = number(mib // 1024 if large else mib, x + 482, y + 210)
-    label("unit_gib" if large else "unit_mib", unit + 5, y + 217, muted)
-    sign = number(frame.width, x + 482, y + 286)
-    label("calc_12", sign + 5, y + 290, muted)
-    number(frame.height, sign + 24, y + 286)
+    ram = mib // 1024 if large else mib
+    cyan = (0x79, 0xdc, 0xff)
+    label("memory_boot", x + 229, y + 190, cyan)
+    label("display_size", x + 529, y + 190, cyan)
+    unit = number(ram, x + 229, y + 216, cell=16 if ram >= 10**12 else 18)
+    label("unit_gib" if large else "unit_mib", unit + 5, y + 223, muted)
+    sign = number(frame.width, x + 529, y + 216)
+    label("calc_12", sign + 5, y + 220, muted)
+    number(frame.height, sign + 24, y + 216)
+
+    paper = (0x1b, 0x2f, 0x51)
+    label("kernel", x + 229, y + 294, muted, paper=paper)
+    label("environment", x + 529, y + 294, muted, paper=paper)
+    label("native", x + 229, y + 317, foreground, paper=paper)
+    label("virtual", x + 529, y + 317, foreground, paper=paper)
+    # Confirm that the four cards are separate and not clipped or joined.
+    assert frame.getpixel((x + 504, y + 225)) == (0x17, 0x28, 0x4a)
+    assert frame.getpixel((x + 650, y + 273)) == (0x17, 0x28, 0x4a)
     print(f"Door desktop system: boot map {mib} MiB and {frame.width}x{frame.height} framebuffer verified.")
 
 

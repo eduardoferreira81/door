@@ -326,16 +326,16 @@ static const DeskLabel *const number_glyphs[10] = {
 };
 
 static unsigned desk_number(const DoorFrame *f, unsigned x, unsigned y,
-                            uint64_t value, uint32_t ink) {
+                            uint64_t value, unsigned cell, uint32_t ink) {
     unsigned char digits[20];
     unsigned count = 0;
     do {
         digits[count++] = value % 10;
         value /= 10;
     } while (value);
-    for (; count; x += 18) {
+    for (; count; x += cell) {
         const DeskLabel *glyph = number_glyphs[digits[--count]];
-        desk_text(f, x + (18 - glyph->width) / 2, y, glyph, ink);
+        desk_text(f, x + (cell - glyph->width) / 2, y, glyph, ink);
     }
     return x;
 }
@@ -396,25 +396,32 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
         desk_text(f, x + 213, y + 275, &label_hint, muted);
     } else {
         desk_text(f, x + 213, y + 122, &label_page_system, light);
-        round_box(f, x + 213, y + 177, 522, 63, 12, 0x20365a);
-        desk_text(f, x + 229, y + 191, &label_kernel, lilac);
-        desk_text(f, x + 229, y + 209, &label_native, light);
-        round_box(f, x + 213, y + 253, 522, 63, 12, 0x20365a);
-        desk_text(f, x + 229, y + 267, &label_environment, lilac);
-        desk_text(f, x + 229, y + 284, &label_virtual, light);
+        /* Give the measured values priority over the static build context. */
+        const unsigned left = x + 213, right = x + 513, metrics = y + 173, context = y + 280;
+        const uint32_t tile = 0x20365a;
+        round_box(f, left, metrics, 286, 94, 12, tile);
+        round_box(f, right, metrics, 222, 94, 12, tile);
+        desk_text(f, left + 16, metrics + 17, &label_memory_boot, lilac);
+        desk_text(f, right + 16, metrics + 17, &label_display_size, lilac);
 
-        fill(f, (Rect){x+459,y+190,x+460,y+227}, 0x345077);
-        fill(f, (Rect){x+459,y+266,x+460,y+303}, 0x345077);
-        desk_text(f, x + 482, y + 191, &label_memory_boot, lilac);
-        desk_text(f, x + 482, y + 267, &label_display_size, lilac);
-        /* This is the conventional memory in the boot map, not current free RAM. */
+        /* This is the conventional memory in the boot map, not current free RAM.
+         * Even the maximum uint64_t page count fits using tighter digit cells. */
         const uint64_t mib = conventional_pages >> 8;
         const bool large = mib >= UINT64_C(1000000000);
-        const unsigned unit_x = desk_number(f, x + 482, y + 210, large ? mib >> 10 : mib, light);
-        desk_text(f, unit_x + 5, y + 217, large ? &label_unit_gib : &label_unit_mib, muted);
-        const unsigned sign_x = desk_number(f, x + 482, y + 286, f->width, light);
-        desk_text(f, sign_x + 5, y + 290, &label_calc_12, muted);
-        desk_number(f, sign_x + 24, y + 286, f->height, light);
+        const uint64_t ram = large ? mib >> 10 : mib;
+        const unsigned unit_x = desk_number(f, left + 16, metrics + 43, ram,
+                                            ram >= UINT64_C(1000000000000) ? 16 : 18, light);
+        desk_text(f, unit_x + 5, metrics + 50, large ? &label_unit_gib : &label_unit_mib, muted);
+        const unsigned sign_x = desk_number(f, right + 16, metrics + 43, f->width, 18, light);
+        desk_text(f, sign_x + 5, metrics + 47, &label_calc_12, muted);
+        desk_number(f, sign_x + 24, metrics + 43, f->height, 18, light);
+
+        round_box(f, left, context, 286, 77, 12, 0x1b2f51);
+        round_box(f, right, context, 222, 77, 12, 0x1b2f51);
+        desk_text(f, left + 16, context + 14, &label_kernel, muted);
+        desk_text(f, left + 16, context + 37, &label_native, light);
+        desk_text(f, right + 16, context + 14, &label_environment, muted);
+        desk_text(f, right + 16, context + 37, &label_virtual, light);
     }
 
     round_box(f, x, y + 426, 768, 46, 15, 0x111e37);
