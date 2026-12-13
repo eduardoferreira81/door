@@ -333,11 +333,12 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                             expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
                             assert frame.getpixel((left+start+col*6+pixel, top+71+row)) == expected
 
-            # First glyph D of the actual file, with 2x scale.
-            for row, bits in enumerate([30,17,17,17,17,17,30]):
-                for pixel in range(5):
-                    expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
-                    assert frame.getpixel((left+38+pixel*2, top+127+row*2)) == expected
+            # The actual file begins with uppercase D and lowercase o, at 2x scale.
+            for col, glyph in enumerate(([30,17,17,17,17,17,30], [0,0,14,17,17,17,14])):
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                        assert frame.getpixel((left+38+col*12+pixel*2, top+127+row*2)) == expected
         def expect_first_glyph(key, glyph, destination):
             send_key(channel, key)
             await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
@@ -433,6 +434,10 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             assert p.getpixel((x+12+4,y+14)) == (0xf3,0xef,0xff)
             assert p.getpixel((x+24+2,y-2)) == (0xf3,0xef,0xff)
             assert p.getpixel((x+24+4,y-2)) == (0x20,0x36,0x5a)
+            # Lowercase ç retains its x-height and cedilla after the space.
+            assert p.getpixel((x+72+4,y)) == (0x20,0x36,0x5a)
+            assert p.getpixel((x+72+4,y+4)) == (0xf3,0xef,0xff)
+            assert p.getpixel((x+72+4,y+14)) == (0xf3,0xef,0xff)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         # In the subfolder BAD.TXT sorts first alphabetically, while
@@ -1507,7 +1512,7 @@ def main():
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             accents = directory / "accents.txt"
-            accents.write_bytes("\ufeffAÇÃO\r\n".encode("utf-8"))
+            accents.write_bytes("\ufeffAÇÃO ação\r\n".encode("utf-8"))
             os.utime(accents, (1709380800, 1709380800))
             subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.TXT"],
                            check=True, env={**os.environ, "TZ": "UTC"})

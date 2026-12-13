@@ -897,17 +897,21 @@ static void window_shadow(const DoorFrame *f, unsigned x, unsigned y, unsigned w
     }
 }
 
+static void file_glyph(const DoorFrame *f, unsigned x, unsigned y, char c,
+                       unsigned scale, uint32_t color, const unsigned char *shape) {
+    for (unsigned row = 0; row < 7; ++row) {
+        const unsigned bits = shape ? shape[row] : glyph_bits(c, row);
+        for (unsigned n = 0; n < 5; ++n) {
+            if (!(bits & (16u >> n))) continue;
+            const unsigned a = x + n * scale, b = y + row * scale;
+            fill(f, (Rect){a,b,a+scale,b+scale}, color);
+        }
+    }
+}
+
 static void file_text(const DoorFrame *f, unsigned x, unsigned y, const char *s,
                       unsigned scale, uint32_t color) {
-    for (; *s; ++s, x += 6 * scale)
-        for (unsigned row = 0; row < 7; ++row) {
-            const unsigned bits = glyph_bits(*s, row);
-            for (unsigned n = 0; n < 5; ++n) {
-                if (!(bits & (16u >> n))) continue;
-                const unsigned a = x + n * scale, b = y + row * scale;
-                fill(f, (Rect){a,b,a+scale,b+scale}, color);
-            }
-        }
+    for (; *s; ++s, x += 6 * scale) file_glyph(f,x,y,*s,scale,color,NULL);
 }
 /* FAT stores a bounded 32-bit byte count in the directory entry. */
 static const char *files_size(uint32_t n, char out[11]) {
@@ -1023,10 +1027,21 @@ bool door_files_prepare_text(DoorFilesView *v, size_t copied, uint32_t file_byte
     return true;
 }
 
-/* Use the established compact uppercase typeface and preserve accents
-   for precomposed Latin letters used in Portuguese. Other glyphs show ?. */
+/* Preserve case in the document without changing the desktop's UI font.
+   Precomposed Portuguese accents are rendered above or below the same cell. */
 static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
                               const uint32_t *line, uint32_t color) {
+    static const unsigned char lowercase[26][7] = {
+        {0,0,14,1,15,17,15},  {16,16,22,25,17,17,30}, {0,0,14,16,16,17,14},
+        {1,1,13,19,17,17,15}, {0,0,14,17,31,16,14},    {6,8,8,30,8,8,8},
+        {0,0,15,17,15,1,14},  {16,16,22,25,17,17,17}, {4,0,12,4,4,4,14},
+        {2,0,6,2,2,18,12},    {16,16,18,20,24,20,18}, {12,4,4,4,4,4,14},
+        {0,0,26,21,21,17,17}, {0,0,22,25,17,17,17},   {0,0,14,17,17,17,14},
+        {0,0,30,17,30,16,16}, {0,0,15,17,15,1,1},     {0,0,22,25,16,16,16},
+        {0,0,15,16,14,1,30},  {8,8,30,8,8,9,6},        {0,0,17,17,17,19,13},
+        {0,0,17,17,17,10,4},  {0,0,17,17,21,21,10},    {0,0,17,10,4,10,17},
+        {0,0,17,17,15,1,14},  {0,0,31,2,4,8,31},
+    };
     static const struct { uint16_t scalar; char base, mark; } accented[] = {
         {0xc0,'A','?'},{0xc1,'A','/'},{0xc2,'A','^'},{0xc3,'A','~'},{0xc4,'A',':'},
         {0xc7,'C',','},{0xc9,'E','/'},{0xca,'E','^'},{0xcd,'I','/'},
@@ -1035,15 +1050,17 @@ static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
     for (; *line; ++line, x += 12) {
         uint32_t c = *line;
         char letter = c < 128 ? (char)c : '?', mark = 0;
-        if (c >= 0xe0 && c <= 0xfc) c -= 32;
+        const bool lower_accent = c >= 0xe0 && c <= 0xfc;
+        if (lower_accent) c -= 32;
         for (unsigned i = 0; i < sizeof accented / sizeof accented[0]; ++i) {
             if (c != accented[i].scalar) continue;
-            letter = accented[i].base;
+            letter = (char)(accented[i].base + (lower_accent ? 'a'-'A' : 0));
             mark = accented[i].mark;
             break;
         }
-        const char text[] = {letter,0};
-        file_text(f,x,y,text,2,color);
+        const unsigned char *shape = letter >= 'a' && letter <= 'z'
+            ? lowercase[(unsigned)(letter-'a')] : NULL;
+        file_glyph(f,x,y,letter,2,color,shape);
         if (mark == ',') fill(f,(Rect){x+4,y+14,x+7,y+15},color);
         if (mark == '?') {
             fill(f,(Rect){x+3,y-2,x+5,y-1},color);
