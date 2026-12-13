@@ -346,6 +346,13 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
                         assert frame.getpixel((left+38+col*12+pixel*2, top+127+row*2)) == expected
+            # "Bounded scroll" occupies 14 columns. The tab fills columns
+            # 14 and 15; lowercase t starts at the next four-column stop.
+            for col, glyph in ((14, [0]*7), (15, [0]*7), (16, [8,8,30,8,8,9,6])):
+                for row, bits in enumerate(glyph):
+                    for pixel in range(5):
+                        expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x20, 0x36, 0x5a)
+                        assert frame.getpixel((left+38+col*12+pixel*2, top+144+row*2)) == expected
         def expect_first_glyph(key, glyph, destination):
             send_key(channel, key)
             await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)

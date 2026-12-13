@@ -996,8 +996,17 @@ static size_t files_preview_line(const DoorFilesView *v, size_t pos, uint32_t *l
             break;
         }
         if (col == DOOR_FILES_TEXT_COLS) break;
-        if (line) line[col] = c == '\t' ? ' ' : c;
-        ++col;
+        if (c == '\t') {
+            /* Fill to the next four-column stop, without crossing a row. */
+            const unsigned stop = (col & ~3u) + 4;
+            do {
+                if (line) line[col] = ' ';
+                ++col;
+            } while (col < stop && col < DOOR_FILES_TEXT_COLS);
+        } else {
+            if (line) line[col] = c;
+            ++col;
+        }
         pos += width;
     }
     if (line) line[col] = 0;
