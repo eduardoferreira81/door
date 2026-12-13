@@ -472,6 +472,38 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             assert p.getpixel((x+72+4,y+14)) == (0xf3,0xef,0xff)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        # Large text is a session preference, not a property of the
+        # current document. Open a different file and verify actual glyph
+        # size (and the initial reading position), not just a flag.
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        send_key(channel, "f8")
+        await_serial(serial, transcript, b"DOOR_FILES_ZOOM_LARGE\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "up")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_UNSUPPORTED\r\n", 5)
+        send_key(channel, "f8")  # An unavailable preview must not change the preference.
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "up")
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        inherited = out / "door-files-preview-mouse-zoom-next-file.png"
+        execute(channel, "screendump", {"filename": str(inherited), "format": "png"})
+        with Image.open(inherited) as picture:
+            rgb = picture.convert("RGB")
+            for row, bits in enumerate(letter_d):
+                for px in range(5):
+                    expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x20,0x36,0x5a)
+                    assert rgb.getpixel((left+38+px*3,top+127+row*3)) == expected
+        send_key(channel, "f8")
+        await_serial(serial, transcript, b"DOOR_FILES_ZOOM_NORMAL\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "down")
+        send_key(channel, "down")
         # In the subfolder BAD.CSV sorts first alphabetically, while
         # NOTAS.LOG is largest. UTF8.MD remains selected in both orders.
         size_head = (left+552, top+109)

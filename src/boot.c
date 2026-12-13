@@ -756,7 +756,8 @@ static void files_open_selected(void) {
     files_view.copied = 0;
     files_view.preview_top = files_view.preview_lines = 0;
     files_view.more_text = false;
-    files_view.large_text = false;
+    /* Keep the accessibility preference in RAM across documents. Only
+       the reading position and contents belong to the previous file. */
     files_view.preview = FILES_UNSUPPORTED;
     if (files_preview_name(row->name, len)) {
         char path[sizeof files_view.path + sizeof row->name + 1];
