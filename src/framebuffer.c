@@ -983,6 +983,7 @@ static enum Utf8Step files_scalar(const unsigned char *s, size_t n,
    column, and UTF-8 scalars are never split across two display lines. */
 static size_t files_preview_line(const DoorFilesView *v, size_t pos, uint32_t *line) {
     unsigned col = 0;
+    const unsigned columns = v->large_text ? DOOR_FILES_LARGE_COLS : DOOR_FILES_TEXT_COLS;
     while (pos < v->copied) {
         uint32_t c;
         unsigned width;
@@ -995,14 +996,14 @@ static size_t files_preview_line(const DoorFilesView *v, size_t pos, uint32_t *l
             if (c == '\r' && pos < v->copied && v->prefix[pos] == '\n') ++pos;
             break;
         }
-        if (col == DOOR_FILES_TEXT_COLS) break;
+        if (col == columns) break;
         if (c == '\t') {
             /* Fill to the next four-column stop, without crossing a row. */
             const unsigned stop = (col & ~3u) + 4;
             do {
                 if (line) line[col] = ' ';
                 ++col;
-            } while (col < stop && col < DOOR_FILES_TEXT_COLS);
+            } while (col < stop && col < columns);
         } else {
             if (line) line[col] = c;
             ++col;
@@ -1036,10 +1037,29 @@ bool door_files_prepare_text(DoorFilesView *v, size_t copied, uint32_t file_byte
     return true;
 }
 
+unsigned door_files_preview_rows(const DoorFilesView *v) {
+    return v->large_text ? DOOR_FILES_LARGE_ROWS : DOOR_FILES_TEXT_ROWS;
+}
+
+void door_files_toggle_text_zoom(DoorFilesView *v) {
+    size_t anchor = v->preview_start;
+    for (unsigned row = 0; row < v->preview_top && anchor < v->copied; ++row)
+        anchor = files_preview_line(v, anchor, NULL);
+    v->large_text = !v->large_text;
+    v->preview_lines = v->preview_top = 0;
+    for (size_t pos = v->preview_start; pos < v->copied; ++v->preview_lines) {
+        if (pos <= anchor) v->preview_top = v->preview_lines;
+        pos = files_preview_line(v, pos, NULL);
+    }
+    const unsigned rows = door_files_preview_rows(v);
+    const unsigned last = v->preview_lines > rows ? v->preview_lines - rows : 0;
+    if (v->preview_top > last) v->preview_top = last;
+}
+
 /* Preserve case in the document without changing the desktop's UI font.
    Precomposed Portuguese accents are rendered above or below the same cell. */
 static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
-                              const uint32_t *line, uint32_t color) {
+                              const uint32_t *line, unsigned scale, uint32_t color) {
     static const unsigned char lowercase[26][7] = {
         {0,0,14,1,15,17,15},  {16,16,22,25,17,17,30}, {0,0,14,16,16,17,14},
         {1,1,13,19,17,17,15}, {0,0,14,17,31,16,14},    {6,8,8,30,8,8,8},
@@ -1068,7 +1088,7 @@ static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
         {0xc7,'C',','},{0xc9,'E','/'},{0xca,'E','^'},{0xcd,'I','/'},
         {0xd3,'O','/'},{0xd4,'O','^'},{0xd5,'O','~'},{0xda,'U','/'},{0xdc,'U',':'},
     };
-    for (; *line; ++line, x += 12) {
+    for (; *line; ++line, x += 6*scale) {
         uint32_t c = *line;
         char letter = c < 128 ? (char)c : '?', mark = 0;
         const bool lower_accent = c >= 0xe0 && c <= 0xfc;
@@ -1085,25 +1105,26 @@ static void file_preview_text(const DoorFrame *f, unsigned x, unsigned y,
             for (unsigned i = 0; i < sizeof punctuation / sizeof punctuation[0]; ++i)
                 if (letter == punctuation[i].symbol) { shape = punctuation[i].rows; break; }
         }
-        file_glyph(f,x,y,letter,2,color,shape);
-        if (mark == ',') fill(f,(Rect){x+4,y+14,x+7,y+15},color);
+        file_glyph(f,x,y,letter,scale,color,shape);
+        if (mark == ',') fill(f,(Rect){x+2*scale,y+7*scale,x+4*scale-1,y+7*scale+1},color);
+        const unsigned bearing = x+2*(scale-2);
         if (mark == '?') {
-            fill(f,(Rect){x+3,y-2,x+5,y-1},color);
-            fill(f,(Rect){x+5,y-2,x+7,y},color);
+            fill(f,(Rect){bearing+3,y-2,bearing+5,y-1},color);
+            fill(f,(Rect){bearing+5,y-2,bearing+7,y},color);
         }
         if (mark == '/') {
-            fill(f,(Rect){x+5,y-2,x+8,y-1},color);
-            fill(f,(Rect){x+3,y-2,x+6,y},color);
+            fill(f,(Rect){bearing+5,y-2,bearing+8,y-1},color);
+            fill(f,(Rect){bearing+3,y-2,bearing+6,y},color);
         }
         if (mark == '^') {
-            fill(f,(Rect){x+4,y-2,x+6,y-1},color);
-            fill(f,(Rect){x+2,y-2,x+4,y},color);
-            fill(f,(Rect){x+6,y-2,x+8,y},color);
+            fill(f,(Rect){bearing+4,y-2,bearing+6,y-1},color);
+            fill(f,(Rect){bearing+2,y-2,bearing+4,y},color);
+            fill(f,(Rect){bearing+6,y-2,bearing+8,y},color);
         }
         if (mark == '~' || mark == ':') {
-            fill(f,(Rect){x+2,y-2,x+4,y-1},color);
-            fill(f,(Rect){x+6,y-2,x+8,y},color);
-            if (mark == '~') fill(f,(Rect){x+4,y-1,x+6,y},color);
+            fill(f,(Rect){bearing+2,y-2,bearing+4,y-1},color);
+            fill(f,(Rect){bearing+6,y-2,bearing+8,y},color);
+            if (mark == '~') fill(f,(Rect){bearing+4,y-1,bearing+6,y},color);
         }
     }
 }
@@ -1114,7 +1135,7 @@ static void file_text_number4(char out[4], unsigned n) {
 
 bool door_files_preview_can_page(const DoorFilesView *v, bool down) {
     return v->preview == FILES_TEXT &&
-        (down ? v->preview_lines > v->preview_top + DOOR_FILES_TEXT_ROWS
+        (down ? v->preview_lines > v->preview_top + door_files_preview_rows(v)
               : v->preview_top != 0);
 }
 
@@ -1166,23 +1187,27 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
         if (v->preview == FILES_UNSUPPORTED)
             file_text(f, x+38, y+151, "TEXTO UTF-8: TXT, LOG, MD, CSV, INI", 1, 0xa9badb);
     } else {
+        const unsigned rows = door_files_preview_rows(v), scale = v->large_text ? 3 : 2;
+        round_box(f, x+DOOR_FILES_ZOOM_X, y+DOOR_FILES_ROOT_Y,
+                  DOOR_FILES_ZOOM_W, DOOR_FILES_ROOT_H, 6, 0x234879);
+        file_text(f, x+DOOR_FILES_ZOOM_X+10, y+72, v->large_text ? "MENOR F8" : "MAIOR F8", 1, 0xf3efff);
         size_t pos = v->preview_start;
         for (unsigned row = 0; row < v->preview_top && pos < v->copied; ++row)
             pos = files_preview_line(v, pos, NULL);
-        for (unsigned row = 0; row < DOOR_FILES_TEXT_ROWS && pos < v->copied; ++row) {
+        for (unsigned row = 0; row < rows && pos < v->copied; ++row) {
             uint32_t line[DOOR_FILES_TEXT_COLS+1];
             pos = files_preview_line(v, pos, line);
-            file_preview_text(f, x+38, y+127+row*17, line, 0xf3efff);
+            file_preview_text(f, x+38, y+127+row*(scale == 3 ? 25 : 17), line, scale, 0xf3efff);
         }
-        if (v->preview_lines > DOOR_FILES_TEXT_ROWS) {
-            const unsigned page_end = v->preview_top + DOOR_FILES_TEXT_ROWS;
+        if (v->preview_lines > rows) {
+            const unsigned page_end = v->preview_top + rows;
             char range[] = "LINHAS 0000-0000/0000";
             file_text_number4(range+7, v->preview_top+1);
             file_text_number4(range+12, page_end);
             file_text_number4(range+17, v->preview_lines);
             file_text(f, x+343, y+337, range, 1, 0x79dcff);
             file_text(f, x+25, y+337, "SETAS, PGUP/PGDN, HOME/END OU BARRA", 1, 0xa9badb);
-            files_track(f, x, y, v->preview_top, v->preview_lines, DOOR_FILES_TEXT_ROWS);
+            files_track(f, x, y, v->preview_top, v->preview_lines, rows);
             files_page_controls(f, x, y, door_files_preview_can_page(v, false),
                                 door_files_preview_can_page(v, true));
         }

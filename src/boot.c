@@ -708,17 +708,25 @@ static void files_set_preview_top(unsigned next) {
     serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
 }
 
+static void files_zoom_preview(void) {
+    if (files_view.preview != FILES_TEXT || !files_view.preview_lines) return;
+    door_files_toggle_text_zoom(&files_view);
+    desktop_refresh();
+    serial_write(files_view.large_text ? "DOOR_FILES_ZOOM_LARGE\r\n" : "DOOR_FILES_ZOOM_NORMAL\r\n");
+}
+
 static void files_scroll_preview(int key) {
-    if (files_view.preview != FILES_TEXT || files_view.preview_lines <= DOOR_FILES_TEXT_ROWS) return;
-    const unsigned last = files_view.preview_lines - DOOR_FILES_TEXT_ROWS, old = files_view.preview_top;
+    const unsigned rows = door_files_preview_rows(&files_view);
+    if (files_view.preview != FILES_TEXT || files_view.preview_lines <= rows) return;
+    const unsigned last = files_view.preview_lines - rows, old = files_view.preview_top;
     unsigned next = old;
     if (key == DOOR_KEY_HOME) next = 0;
     else if (key == DOOR_KEY_END) next = last;
     else if (key == DOOR_KEY_UP || key == DOOR_KEY_PAGE_UP) {
-        const unsigned step = key == DOOR_KEY_UP ? 1 : DOOR_FILES_TEXT_ROWS;
+        const unsigned step = key == DOOR_KEY_UP ? 1 : rows;
         next = old < step ? 0 : old - step;
     } else if (key == DOOR_KEY_DOWN || key == DOOR_KEY_PAGE_DOWN) {
-        const unsigned step = key == DOOR_KEY_DOWN ? 1 : DOOR_FILES_TEXT_ROWS;
+        const unsigned step = key == DOOR_KEY_DOWN ? 1 : rows;
         next = last - old < step ? last : old + step;
     } else return;
     files_set_preview_top(next);
@@ -748,6 +756,7 @@ static void files_open_selected(void) {
     files_view.copied = 0;
     files_view.preview_top = files_view.preview_lines = 0;
     files_view.more_text = false;
+    files_view.large_text = false;
     files_view.preview = FILES_UNSUPPORTED;
     if (files_preview_name(row->name, len)) {
         char path[sizeof files_view.path + sizeof row->name + 1];
@@ -780,6 +789,10 @@ static int desktop_click(unsigned x, unsigned y) {
         const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
         const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (files_view.preview == FILES_TEXT && x >= left+DOOR_FILES_ZOOM_X &&
+                 x < left+DOOR_FILES_ZOOM_X+DOOR_FILES_ZOOM_W && y >= top+DOOR_FILES_ROOT_Y &&
+                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)
+            files_zoom_preview();
         else if (files_view.preview == FILES_LIST && files_view.count &&
                  x >= left+DOOR_FILES_OPEN_X && x < left+DOOR_FILES_OPEN_X+DOOR_FILES_OPEN_W &&
                  y >= top+DOOR_FILES_ROOT_Y && y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)
@@ -812,10 +825,11 @@ static int desktop_click(unsigned x, unsigned y) {
                     files_scroll_preview(next ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP);
             }
         } else if (files_view.preview != FILES_LIST) {
-            if (files_view.preview == FILES_TEXT && files_view.preview_lines > DOOR_FILES_TEXT_ROWS &&
+            const unsigned rows = door_files_preview_rows(&files_view);
+            if (files_view.preview == FILES_TEXT && files_view.preview_lines > rows &&
                 x >= left+DOOR_FILES_TRACK_X && x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W &&
                 y >= top+DOOR_FILES_TRACK_Y && y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H) {
-                const unsigned last = files_view.preview_lines - DOOR_FILES_TEXT_ROWS;
+                const unsigned last = files_view.preview_lines - rows;
                 const unsigned span = DOOR_FILES_TRACK_H-1;
                 const unsigned pixel = y-top-DOOR_FILES_TRACK_Y;
                 files_set_preview_top((pixel * last + span / 2) / span);
@@ -924,6 +938,7 @@ static int console_read(void) {
             if (files_view.preview != FILES_LIST) {
                 if (key == DOOR_KEY_ALT_F4) files_toggle();
                 else if (key == 27 || key == 8 || key == DOOR_KEY_LEFT) files_back_from_preview();
+                else if (key == DOOR_KEY_F8) files_zoom_preview();
                 else files_scroll_preview(key);
                 return -1;
             }

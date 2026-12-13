@@ -383,7 +383,25 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         letter_b = [30,17,17,30,17,17,30]
         letter_z = [31,1,2,4,8,16,31]
         capture_scroll = out / "door-files-preview-scroll.png"
-        expect_first_glyph("down", letter_b, out / "door-files-preview-line.png")
+        normal_line = out / "door-files-preview-line.png"
+        expect_first_glyph("down", letter_b, normal_line)
+        send_key(channel, "f8")
+        await_serial(serial, transcript, b"DOOR_FILES_ZOOM_LARGE\r\n", 5)
+        large = out / "door-files-preview-mouse-zoom.png"
+        execute(channel, "screendump", {"filename": str(large), "format": "png"})
+        with Image.open(large) as picture:
+            rgb = picture.convert("RGB")
+            for row, bits in enumerate(letter_b):
+                for px in range(5):
+                    expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x20,0x36,0x5a)
+                    assert rgb.getpixel((left+38+px*3,top+127+row*3)) == expected
+        # The pointer is still on the previous root button, now over Zoom.
+        click_at(channel, root_button, root_button)
+        await_serial(serial, transcript, b"DOOR_FILES_ZOOM_NORMAL\r\n", 5)
+        normal_again = out / "door-files-preview-normal-again.png"
+        execute(channel, "screendump", {"filename": str(normal_again), "format": "png"})
+        with Image.open(normal_again) as after, Image.open(normal_line) as before:
+            assert after.convert("RGB").crop(area).tobytes() == before.convert("RGB").crop(area).tobytes()
         expect_first_glyph("pgdn", letter_z, capture_scroll)
         check_track(capture_scroll, True)
         expect_first_glyph("pgdn", letter_z, out / "door-files-preview-clamped.png")

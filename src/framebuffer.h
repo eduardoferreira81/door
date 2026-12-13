@@ -24,6 +24,8 @@ typedef struct { unsigned x, y, w, h; } DoorWindow;
 enum {
     DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
     DOOR_FILES_TEXT_ROWS = 11, DOOR_FILES_TEXT_COLS = 50,
+    DOOR_FILES_LARGE_ROWS = 8, DOOR_FILES_LARGE_COLS = 33,
+    DOOR_FILES_ZOOM_X = 506, DOOR_FILES_ZOOM_W = 76,
     DOOR_FILES_WIDTH = 696, DOOR_FILES_HEIGHT = 376,
     DOOR_FILES_SORT_Y = 98, DOOR_FILES_SORT_H = 22,
     DOOR_FILES_SORT_NAME_X = 32, DOOR_FILES_SORT_NAME_W = 90,
@@ -56,13 +58,15 @@ typedef struct {
     unsigned char prefix[DOOR_FILES_PREFIX];
     size_t copied, preview_start;
     unsigned preview_top, preview_lines;
-    bool more_text;
+    bool more_text, large_text;
     bool ready, readable, limited;
 } DoorFilesView;
 unsigned door_frame_files_ancestor(const DoorFilesView *, unsigned x);
 void door_frame_files_entry(const DoorFrame *);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
 void door_frame_files_body_damage(const DoorFrame *, DoorFrame *);
+unsigned door_files_preview_rows(const DoorFilesView *);
+void door_files_toggle_text_zoom(DoorFilesView *);
 bool door_files_preview_can_page(const DoorFilesView *, bool down);
 bool door_files_prepare_text(DoorFilesView *, size_t copied, uint32_t file_bytes);
 void door_frame_window_damage(const DoorFrame *, DoorFrame *draw,
