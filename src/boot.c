@@ -314,13 +314,22 @@ static void desktop_keyboard_move(int key) {
 }
 
 static void desktop_cycle_focus(bool backwards) {
-    if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
-    else desktop_focus = (desktop_focus + (backwards ? 3 : 1)) % 4;
+    /* Sidebar controls first, then the two dock launchers. */
+    static const struct { int control; const char *marker; } order[] = {
+        {0, "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n"},
+        {1, "DOOR_DESKTOP_FOCUS_SYSTEM\r\n"},
+        {DOOR_FOCUS_FILES, "DOOR_DESKTOP_FOCUS_FILES\r\n"},
+        {2, "DOOR_DESKTOP_FOCUS_TERMINAL\r\n"},
+        {3, "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n"},
+    };
+    const unsigned count = sizeof order / sizeof order[0];
+    unsigned index = 0;
+    while (index < count && order[index].control != desktop_focus) ++index;
+    if (index == count) index = backwards ? count - 1 : 0;
+    else index = (index + (backwards ? count - 1 : 1)) % count;
+    desktop_focus = order[index].control;
     desktop_refresh();
-    serial_write(desktop_focus == 3 ? "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n" :
-                 desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
-                 desktop_focus == 1 ? "DOOR_DESKTOP_FOCUS_SYSTEM\r\n" :
-                                      "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
+    serial_write(order[index].marker);
 }
 
 static void desktop_raise(enum DoorApp app) {
@@ -1054,7 +1063,10 @@ static int console_read(void) {
         }
         if (key == 'm' || key == 'M') desktop_toggle_start();
         else if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
-        else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
+        else if (key == '\r' && desktop_focus >= 0) {
+            if (desktop_focus == DOOR_FOCUS_FILES) files_toggle();
+            else desktop_action(desktop_focus);
+        }
         else if (key == 'c' || key == 'C') desktop_action(3);
         else if (key == 't' || key == 'T') desktop_action(2);
         else if (key == 's' || key == 'S') desktop_action(1);

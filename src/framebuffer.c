@@ -495,13 +495,15 @@ void door_frame_pointer_show(const DoorFrame *f, unsigned x, unsigned y) {
 
 /* Keyboard focus is distinct from the currently displayed page. */
 void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
-    if (control > 3) return;
+    if (control > 3 && control != DOOR_FOCUS_FILES) return;
     const unsigned x = (f->width - 768) / 2;
     const unsigned y = (f->height - 472) / 2;
+    const bool files = control == DOOR_FOCUS_FILES;
+    const bool dock = control == 2 || control == 3;
     const unsigned left = x + (control == 3 ? 522 : control == 2 ? 352 : 8);
-    const unsigned top = y + (control >= 2 ? 430 : control == 1 ? 156 : 113);
-    const unsigned width = control >= 2 ? 161 : 148;
-    const unsigned height = control >= 2 ? 37 : 42;
+    const unsigned top = y + (files ? 311 : dock ? 430 : control == 1 ? 156 : 113);
+    const unsigned width = dock ? 161 : 148;
+    const unsigned height = files ? 40 : dock ? 37 : 42;
     const unsigned right = left + width, bottom = top + height;
     const uint32_t ring = 0x00c8ff;
     fill(f, (Rect){left+3,top,right-3,top+2}, ring);

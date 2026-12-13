@@ -602,7 +602,7 @@ def send_key(channel, key):
 
 
 def check_focus(channel, serial, transcript, path):
-    for marker in (b"OVERVIEW", b"SYSTEM", b"TERMINAL", b"CALCULATOR", b"OVERVIEW"):
+    for marker in (b"OVERVIEW", b"SYSTEM", b"FILES", b"TERMINAL", b"CALCULATOR", b"OVERVIEW"):
         send_key(channel, "tab")
         await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
     for marker in (b"CALCULATOR", b"TERMINAL"):
@@ -622,6 +622,22 @@ def check_focus(channel, serial, transcript, path):
         assert frame.getpixel((x+420, y+430)) == (0x00, 0xc8, 0xff)
         assert frame.getpixel((x+70, y+113)) == (0x11, 0x1e, 0x37)
         assert frame.getpixel((x+17, y+183)) == (0x24, 0x48, 0x78)
+    execute(channel, "input-send-event", {"events": [
+        {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+        for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
+    ]})
+    await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_FILES\r\n", 5)
+    send_key(channel, "ret")
+    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
+    send_key(channel, "esc")
+    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+    restored = path.with_name("door-focus-files.png")
+    execute(channel, "screendump", {"filename": str(restored), "format": "png"})
+    with Image.open(restored) as capture:
+        frame = capture.convert("RGB")
+        x, y = (frame.width-768)//2, (frame.height-472)//2
+        assert frame.getpixel((x+40, y+311)) == (0x00, 0xc8, 0xff)
+        assert frame.getpixel((x+420, y+430)) != (0x00, 0xc8, 0xff)
     print("Door desktop focus: Tab, Shift+Tab, Enter, and restored focus verified in QEMU.")
 
 
