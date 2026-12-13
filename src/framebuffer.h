@@ -29,7 +29,7 @@ enum {
     DOOR_FILES_SORT_NAME_X = 32, DOOR_FILES_SORT_NAME_W = 90,
     DOOR_FILES_SORT_DATE_X = 368, DOOR_FILES_SORT_DATE_W = 125,
     DOOR_FILES_SORT_SIZE_X = 504, DOOR_FILES_SORT_SIZE_W = 94,
-    DOOR_FILES_ROOT_X = 512, DOOR_FILES_ROOT_Y = 64,
+    DOOR_FILES_PATH_X = 55, DOOR_FILES_ROOT_X = 512, DOOR_FILES_ROOT_Y = 64,
     DOOR_FILES_ROOT_W = 72, DOOR_FILES_ROOT_H = 24,
     DOOR_FILES_PREV_X = 470, DOOR_FILES_NEXT_X = 573,
     DOOR_FILES_TRACK_X = 646, DOOR_FILES_TRACK_Y = 120,
@@ -58,6 +58,7 @@ typedef struct {
     bool more_text;
     bool ready, readable, limited;
 } DoorFilesView;
+unsigned door_frame_files_ancestor(const DoorFilesView *, unsigned x);
 void door_frame_files_entry(const DoorFrame *);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
 void door_frame_files_body_damage(const DoorFrame *, DoorFrame *);

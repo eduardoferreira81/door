@@ -255,6 +255,26 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         await_serial(serial, transcript, b"DOOR_FILES_LAST\r\n", 5)
         send_key(channel, "ret")
         await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        # Open a third level, then jump over SUBPASTA to ARQUIVO via the
+        # first highlighted component. The child must be selected again.
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
+        crumb = (left+62, top+67)
+        deep = out / "door-files-breadcrumbs.png"
+        execute(channel, "screendump", {"filename": str(deep), "format": "png"})
+        with Image.open(deep) as frame:
+            assert frame.convert("RGB").getpixel(crumb) == (0x23, 0x48, 0x79)
+        click_at(channel, last_page, crumb)
+        await_serial(serial, transcript, b"DOOR_FILES_ANCESTOR\r\n", 5)
+        move_at(channel, crumb, last_page)
+        ancestor = out / "door-files-ancestor.png"
+        execute(channel, "screendump", {"filename": str(ancestor), "format": "png"})
+        with Image.open(ancestor) as frame:
+            rgb = frame.convert("RGB")
+            assert rgb.getpixel((left+28, top+160)) == (0, 0xc8, 0xff)
+            assert rgb.getpixel(crumb) == (0x20, 0x36, 0x5a)  # Current name is not a link.
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
         send_key(channel, "slash")
         await_serial(serial, transcript, b"DOOR_FILES_TO_ROOT\r\n", 5)
         root_jump = out / "door-files-root-jump.png"
@@ -1477,6 +1497,7 @@ def main():
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO"], check=True)
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::ARQUIVO/ANTIGO.TXT"], check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA"], check=True)
+            subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA/FINAL"], check=True)
             files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]

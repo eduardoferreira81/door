@@ -1160,6 +1160,36 @@ void door_frame_files_body_damage(const DoorFrame *f, DoorFrame *draw) {
     draw->clip_y1 = y+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H;
 }
 
+/* Shared by rendering and mouse hit testing. The final name is not a button. */
+static unsigned files_path_breadcrumbs(const DoorFrame *f, const DoorFilesView *v,
+                                       unsigned x, unsigned y, unsigned point) {
+    const char *path = v->path;
+    for (unsigned i = 0, start = 0, level = 1; i < sizeof v->path; ++i) {
+        if (path[i] && path[i] != '/') continue;
+        const bool link = path[i] == '/';
+        const unsigned left = DOOR_FILES_PATH_X + start*6;
+        const unsigned width = (i-start)*6;
+        if (link && !f && point >= left-2 && point < left+width+1) return level;
+        if (f) {
+            char name[sizeof v->path];
+            for (unsigned n = 0; n < i-start; ++n) name[n] = path[start+n];
+            name[i-start] = 0;
+            if (link) round_box(f, x+left-2, y+DOOR_FILES_ROOT_Y, width+3,
+                                DOOR_FILES_ROOT_H, 4, 0x234879);
+            file_text(f, x+left, y+71, name, 1, link ? 0x79dcff : 0xf3efff);
+            if (link) file_text(f, x+left+width, y+71, "/", 1, 0xa9badb);
+        }
+        if (!link) break;
+        start = i+1;
+        ++level;
+    }
+    return 0;
+}
+
+unsigned door_frame_files_ancestor(const DoorFilesView *v, unsigned x) {
+    return files_path_breadcrumbs(NULL, v, 0, 0, x);
+}
+
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
     window_shadow(f, x, y, DOOR_FILES_WIDTH, DOOR_FILES_HEIGHT);
@@ -1172,7 +1202,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     round_box(f, x+24, y+59, 648, 34, 8, 0x20365a);
     if (v->preview != FILES_LIST) { files_preview(f, v, x, y); return; }
     file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
-    file_text(f, x+55, y+71, v->path, 1, 0xf3efff);
+    files_path_breadcrumbs(f, v, x, y, 0);
     if (v->path[0]) {
         round_box(f, x+DOOR_FILES_ROOT_X, y+DOOR_FILES_ROOT_Y,
                   DOOR_FILES_ROOT_W, DOOR_FILES_ROOT_H, 6, 0x234879);

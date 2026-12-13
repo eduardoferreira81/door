@@ -574,9 +574,9 @@ static void files_change_order(enum DoorFilesOrder order) {
                  order == FILES_DATE_ORDER ? "DOOR_FILES_SORT_DATE\r\n" : "DOOR_FILES_SORT_DISK\r\n");
 }
 
-enum DoorFilesDestination { FILES_ENTER, FILES_PARENT, FILES_ROOT };
+enum DoorFilesDestination { FILES_ENTER, FILES_PARENT, FILES_ROOT, FILES_ANCESTOR };
 
-static void files_navigate(enum DoorFilesDestination destination) {
+static void files_navigate(enum DoorFilesDestination destination, unsigned ancestor) {
     const bool up = destination != FILES_ENTER;
     unsigned end = 0, level = 0;
     char *path = files_view.path;
@@ -585,9 +585,17 @@ static void files_navigate(enum DoorFilesDestination destination) {
     if (up) {
         if (!end) return;
         unsigned start = end;
-        if (destination == FILES_ROOT) {
-            // Retain the original root folder and viewport without listing intermediates.
-            level = start = end = 0;
+        if (destination == FILES_ROOT || destination == FILES_ANCESTOR) {
+            // Read just the chosen parent; retain the child and its viewport.
+            const unsigned target = destination == FILES_ROOT ? 0 : ancestor;
+            if (destination == FILES_ANCESTOR && (!target || target > level)) return;
+            level = start = 0;
+            while (level < target) {
+                while (path[start] != '/') ++start;
+                ++start;
+                ++level;
+            }
+            end = start;
             while (path[end] && path[end] != '/') ++end;
         } else {
             while (start && path[start-1] != '/') --start;
@@ -628,6 +636,7 @@ static void files_navigate(enum DoorFilesDestination destination) {
     }
     desktop_refresh();
     serial_write(destination == FILES_ROOT ? "DOOR_FILES_TO_ROOT\r\n" :
+                 destination == FILES_ANCESTOR ? "DOOR_FILES_ANCESTOR\r\n" :
                  up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
 }
 
@@ -718,7 +727,7 @@ static void files_scroll_preview(int key) {
 static void files_open_selected(void) {
     if (files_view.selected >= files_view.count) return;
     const DoorFileRow *row = files_view.rows + files_view.selected;
-    if (row->directory) { files_navigate(FILES_ENTER); return; }
+    if (row->directory) { files_navigate(FILES_ENTER, 0); return; }
     unsigned len = 0;
     while (row->name[len]) ++len;
     files_view.copied = 0;
@@ -759,10 +768,15 @@ static int desktop_click(unsigned x, unsigned y) {
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
         else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_ROOT_X &&
                  x < left+DOOR_FILES_ROOT_X+DOOR_FILES_ROOT_W && y >= top+DOOR_FILES_ROOT_Y &&
-                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) files_navigate(FILES_ROOT);
+                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) files_navigate(FILES_ROOT, 0);
         else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
             if (files_view.preview != FILES_LIST) files_back_from_preview();
-            else files_navigate(FILES_PARENT);
+            else files_navigate(FILES_PARENT, 0);
+        } else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_PATH_X-2 &&
+                   x < left+DOOR_FILES_ROOT_X && y >= top+DOOR_FILES_ROOT_Y &&
+                   y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) {
+            const unsigned ancestor = door_frame_files_ancestor(&files_view, x-left);
+            if (ancestor) files_navigate(FILES_ANCESTOR, ancestor);
         } else if (files_view.preview == FILES_LIST && y >= top+DOOR_FILES_SORT_Y &&
                    y < top+DOOR_FILES_SORT_Y+DOOR_FILES_SORT_H) {
             if (x >= left+DOOR_FILES_SORT_NAME_X && x < left+DOOR_FILES_SORT_NAME_X+DOOR_FILES_SORT_NAME_W)
@@ -894,8 +908,8 @@ static int console_read(void) {
                 return -1;
             }
             if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
-            else if (key == 8) files_navigate(FILES_PARENT);
-            else if (key == '/') files_navigate(FILES_ROOT);
+            else if (key == 8) files_navigate(FILES_PARENT, 0);
+            else if (key == '/') files_navigate(FILES_ROOT, 0);
             else if (key == DOOR_KEY_F10) files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : (enum DoorFilesOrder)(files_view.order+1));
             else if (key == '\r') files_open_selected();
             else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
