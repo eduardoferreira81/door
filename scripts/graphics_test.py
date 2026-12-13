@@ -460,7 +460,9 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                     for px in range(5):
                         expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x1b,0x31,0x54)
                         assert rgb.getpixel((left+68+px*2, top+127+row*2)) == expected
-                assert rgb.getpixel((left+28,top+120+2*30+10)) == (0,0xc8,0xff)
+                # The mixed-case fixture is smaller than NOTAS, but larger than BAD.
+                selected_row = 2 if by_name else 1
+                assert rgb.getpixel((left+28,top+120+selected_row*30+10)) == (0,0xc8,0xff)
         send_key(channel, "ret")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
         send_key(channel, "backspace")
@@ -471,7 +473,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         execute(channel, "screendump", {"filename": str(recent), "format": "png"})
         with Image.open(recent) as frame:
             rgb = frame.convert("RGB")
-            # UTF8.TXT has the latest date and stays selected after moving from row 3 to row 1.
+            # UTF8.TXT has the latest date and stays selected after moving from row 2 to row 1.
             assert rgb.getpixel((left+28,top+130)) == (0,0xc8,0xff)
             for row, bits in enumerate((17,17,17,17,17,17,14)):  # U
                 for px in range(5):
