@@ -35,6 +35,8 @@ typedef struct { uint32 cb; unsigned char tail[100]; } StartupInfo;
 _Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
 __declspec(dllimport) int AreFileApisANSI(void);
 __declspec(dllimport) int IsThreadAFiber(void);
+__declspec(dllimport) uint32 GetUserDefaultLCID(void);
+__declspec(dllimport) int GetLocaleInfoW(uint32, uint32, unsigned short *, int);
 __declspec(dllimport) void GetStartupInfoW(StartupInfo *);
 typedef struct {
     unsigned short architecture, reserved;
@@ -338,6 +340,27 @@ void win_print(void) {
         GetExitCodeProcess(GetCurrentProcess(), 0) || GetLastError() != 87) ExitProcess(82);
     SetLastError(715);
     if (AreFileApisANSI() != 1 || IsThreadAFiber() || GetLastError() != 715) ExitProcess(85);
+    struct { unsigned short left, text[6], right; } regional = {0xbeef, {9,9,9,9,9,9}, 0xcafe};
+    const uint32 default_lcid = GetUserDefaultLCID();
+    if (default_lcid != 0x0409 || GetLocaleInfoW(default_lcid, 0x5c, (unsigned short *)1, 0) != 6 ||
+        GetLocaleInfoW(0x0400, 0x8000005cu, regional.text, 6) != 6 ||
+        regional.left != 0xbeef || regional.right != 0xcafe ||
+        regional.text[0] != 'e' || regional.text[1] != 'n' || regional.text[2] != '-' ||
+        regional.text[3] != 'U' || regional.text[4] != 'S' || regional.text[5] || GetLastError() != 715) ExitProcess(95);
+    uint32 number = 0;
+    if (GetLocaleInfoW(0x0800, 0x20001004, 0, 0) != 2 ||
+        GetLocaleInfoW(default_lcid, 0x20001004, (unsigned short *)&number, 2) != 2 || number != GetACP() ||
+        GetLocaleInfoW(default_lcid, 0x20000001, (unsigned short *)&number, 2) != 2 || number != default_lcid ||
+        GetLocaleInfoW(default_lcid, 0x000e, regional.text, 2) != 2 || regional.text[0] != '.' || regional.text[1] ||
+        GetLocaleInfoW(default_lcid, 0x000f, regional.text, 2) != 2 || regional.text[0] != ',' ||
+        GetLastError() != 715) ExitProcess(96);
+    if (GetLocaleInfoW(default_lcid, 0x5c, regional.text, 5) || GetLastError() != 122 ||
+        regional.text[0] != ',' || regional.text[1] || regional.right != 0xcafe ||
+        GetLocaleInfoW(default_lcid, 0x5c, 0, 6) || GetLastError() != 122 ||
+        GetLocaleInfoW(default_lcid, 0x5c, regional.text, -1) || GetLastError() != 87 ||
+        GetLocaleInfoW(0x0416, 0x5c, regional.text, 6) || GetLastError() != 87 ||
+        GetLocaleInfoW(default_lcid, 0x2000005c, regional.text, 6) || GetLastError() != 1004) ExitProcess(97);
+    SetLastError(715);
     StartupInfo startup;
     volatile unsigned char *bytes = (volatile unsigned char *)&startup;
     for (unsigned i = 0; i < sizeof startup; ++i) bytes[i] = 0xff;

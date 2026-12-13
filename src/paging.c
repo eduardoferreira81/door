@@ -406,6 +406,7 @@ extern const unsigned char door_win_module_handle_w[], door_win_is_valid_codepag
 extern const unsigned char door_win_file_attr_ex_w[], door_win_file_open[], door_win_file_close[], door_win_file_read[];
 extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_file_time[], door_win_full_path_w[];
 extern const unsigned char door_win_file_apis_ansi[], door_win_is_thread_fiber[];
+extern const unsigned char door_win_user_lcid[], door_win_locale_info_w[];
 extern const unsigned char door_win_filetime_to_system[], door_win_system_to_filetime[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
 extern const unsigned char door_win_find_first[], door_win_find_first_ex[], door_win_find_next[], door_win_find_close[];
@@ -693,7 +694,9 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FILETIME_TO_SYSTEM] = door_win_filetime_to_system,
         [DOOR_WIN_SYSTEM_TO_FILETIME] = door_win_system_to_filetime,
         [DOOR_WIN_FILE_APIS_ANSI] = door_win_file_apis_ansi,
-        [DOOR_WIN_IS_THREAD_FIBER] = door_win_is_thread_fiber
+        [DOOR_WIN_IS_THREAD_FIBER] = door_win_is_thread_fiber,
+        [DOOR_WIN_USER_LCID] = door_win_user_lcid,
+        [DOOR_WIN_LOCALE_INFO_W] = door_win_locale_info_w
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||

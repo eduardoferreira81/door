@@ -67,6 +67,12 @@ GetCurrentThreadId:
     .globl AreFileApisANSI
 AreFileApisANSI:
     ud2
+    .globl GetUserDefaultLCID
+GetUserDefaultLCID:
+    ud2
+    .globl GetLocaleInfoW
+GetLocaleInfoW:
+    ud2
     .globl IsThreadAFiber
 IsThreadAFiber:
     ud2

@@ -1261,6 +1261,104 @@ door_win_is_thread_fiber:
     /* The single Win64 thread is never converted to a fiber. */
     xorl %eax, %eax
     ret
+    .globl door_win_user_lcid
+door_win_user_lcid:
+    movl $DOOR_WIN_LAB_LCID, %eax
+    ret
+
+    .globl door_win_locale_info_w
+door_win_locale_info_w:
+    /* Fixed guest locale, no host settings or user overrides. Limit types
+       to values actually supplied, and write a bounded length in ring 3. */
+    testl %r9d, %r9d
+    js .Llocale_param
+    cmpl $DOOR_WIN_LAB_LCID, %ecx
+    je .Llocale_flags
+    cmpl $0x0400, %ecx             /* LOCALE_USER_DEFAULT */
+    je .Llocale_flags
+    cmpl $0x0800, %ecx             /* LOCALE_SYSTEM_DEFAULT */
+    jne .Llocale_param
+.Llocale_flags:
+    movl %edx, %r11d
+    andl $0x7fffffff, %edx         /* LOCALE_NOUSEROVERRIDE: already fixed. */
+    testl $0x5fff0000, %edx        /* Only LOCALE_RETURN_NUMBER is accepted. */
+    jnz .Llocale_bad_flags
+    andl $0xffff, %edx
+    cmpl $0x0001, %edx             /* LOCALE_ILANGUAGE */
+    je .Llocale_lang
+    cmpl $0x1004, %edx             /* LOCALE_IDEFAULTANSICODEPAGE */
+    je .Llocale_acp
+    testl $0x20000000, %r11d
+    jnz .Llocale_bad_flags
+    cmpl $0x005c, %edx             /* LOCALE_SNAME */
+    jne 1f
+    leaq .Llocale_name(%rip), %r10
+    movl $6, %eax
+    jmp .Llocale_string
+1:  movl $2, %eax
+    cmpl $0x000e, %edx             /* LOCALE_SDECIMAL */
+    jne 2f
+    leaq .Llocale_dot(%rip), %r10
+    jmp .Llocale_string
+2:  cmpl $0x000f, %edx             /* LOCALE_STHOUSAND */
+    jne .Llocale_bad_flags
+    leaq .Llocale_comma(%rip), %r10
+    jmp .Llocale_string
+.Llocale_lang:
+    leaq .Llocale_langstr(%rip), %r10
+    movl $DOOR_WIN_LAB_LCID, %ecx
+    movl $5, %eax
+    jmp .Llocale_kind
+.Llocale_acp:
+    leaq .Llocale_utf8(%rip), %r10
+    movl $DOOR_WIN_CP_UTF8, %ecx
+    movl $6, %eax
+.Llocale_kind:
+    testl $0x20000000, %r11d
+    jz .Llocale_string
+    movl $2, %eax                 /* DWORD fits in two WCHAR slots. */
+    testl %r9d, %r9d
+    jz .Llocale_return
+    testq %r8, %r8
+    jz .Llocale_short
+    cmpl %eax, %r9d
+    jb .Llocale_short
+    movl %ecx, (%r8)
+    ret
+.Llocale_string:
+    testl %r9d, %r9d
+    jz .Llocale_return
+    testq %r8, %r8
+    jz .Llocale_short
+    cmpl %eax, %r9d
+    jb .Llocale_short
+    xorl %ecx, %ecx
+.Llocale_copy:
+    movzwl (%r10,%rcx,2), %edx
+    movw %dx, (%r8,%rcx,2)
+    incl %ecx
+    cmpl %eax, %ecx
+    jb .Llocale_copy
+.Llocale_return:
+    ret
+.Llocale_param:
+    door_last_error DOOR_WIN_ERROR_PARAM
+    xorl %eax, %eax
+    ret
+.Llocale_short:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+.Llocale_bad_flags:
+    door_last_error 1004           /* ERROR_INVALID_FLAGS */
+    xorl %eax, %eax
+    ret
+.Llocale_name:    .short 'e', 'n', '-', 'U', 'S', 0
+.Llocale_dot:     .short '.', 0
+.Llocale_comma:   .short ',', 0
+.Llocale_langstr: .short '0', '4', '0', '9', 0
+.Llocale_utf8:    .short '6', '5', '0', '0', '1', 0
+
     .globl door_win_startup
 door_win_startup:
     /* The one laboratory process has no inherited startup options. */
