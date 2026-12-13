@@ -1358,6 +1358,9 @@ def check_shortcuts(channel, serial, transcript, out, cursor, w, h):
     left, top = (w-548)//2, (h-322)//2
     assert overlay.getpixel((left+250, top)) == (0x4d, 0x86, 0xff)
     assert overlay.getpixel((left+400, top+65)) == (0x11, 0x1e, 0x37)
+    # Verify the plus in ALT+TAB is not the unknown-character glyph.
+    plus = (left+20+8+3*6, top+86+4*31+10)
+    assert [overlay.getpixel((plus[0]+i, plus[1]+3)) for i in range(5)] == [(0x79, 0xdc, 0xff)]*5
     assert (0x79, 0xdc, 0xff) in set(overlay.crop((left+20,top+86,left+268,top+272)).getdata())
     assert (0xf3, 0xef, 0xff) in set(overlay.crop((left+20,top+22,left+266,top+50)).getdata())
     send_key(channel, "x")   # Must not reach the Terminal behind the guide.

@@ -647,6 +647,7 @@ static unsigned glyph_bits(char c, unsigned y) {
     switch (c) {
     case ' ': return 0;
     case '-': return y == 3 ? 31 : 0;
+    case '+': return y == 3 ? 31 : y >= 1 && y <= 5 ? 4 : 0;
     case '_': return y == 6 ? 31 : 0;
     case '.': return y >= 5 ? 4 : 0;
     case ':': return y == 2 || y == 5 ? 4 : 0;
