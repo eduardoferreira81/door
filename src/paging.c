@@ -408,7 +408,7 @@ extern const unsigned char door_win_file_size[], door_win_file_seek[], door_win_
 extern const unsigned char door_win_module_handle_ex_w[];
 extern const unsigned char door_win_file_apis_ansi[], door_win_is_thread_fiber[];
 extern const unsigned char door_win_user_lcid[], door_win_locale_info_w[];
-extern const unsigned char door_win_filetime_to_system[], door_win_system_to_filetime[];
+extern const unsigned char door_win_filetime_to_system[], door_win_system_to_filetime[], door_win_compare_file_time[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
 extern const unsigned char door_win_find_first[], door_win_find_first_ex[], door_win_find_next[], door_win_find_close[];
 extern const unsigned char door_win_drive_type[], door_win_drives[], door_win_drive_strings[];
@@ -695,6 +695,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_FIND_CLOSE] = door_win_find_close,
         [DOOR_WIN_FILETIME_TO_SYSTEM] = door_win_filetime_to_system,
         [DOOR_WIN_SYSTEM_TO_FILETIME] = door_win_system_to_filetime,
+        [DOOR_WIN_COMPARE_FILE_TIME] = door_win_compare_file_time,
         [DOOR_WIN_FILE_APIS_ANSI] = door_win_file_apis_ansi,
         [DOOR_WIN_IS_THREAD_FIBER] = door_win_is_thread_fiber,
         [DOOR_WIN_USER_LCID] = door_win_user_lcid,

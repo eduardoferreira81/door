@@ -2332,6 +2332,22 @@ door_win_file_time:
     movq 16(%r10), %r11
     movq %r11, (%r9)
     jmp .Lwin_file_u64_done
+    /* Compare the full unsigned count, with caller memory read in ring 3. */
+    .globl door_win_compare_file_time
+door_win_compare_file_time:
+    testq %rcx, %rcx
+    jz .Lwin_read_param
+    testq %rdx, %rdx
+    jz .Lwin_read_param
+    xorl %eax, %eax
+    movq (%rcx), %r10
+    cmpq (%rdx), %r10
+    je .Lwin_compare_file_time_done
+    movl $1, %eax
+    jnc .Lwin_compare_file_time_done
+    negl %eax
+.Lwin_compare_file_time_done:
+    ret
     /* FILETIME is 100 ns since 1601-01-01 (Monday). The conversion
        touches guest pointers in ring 3 only and does not access a clock. */
     .globl door_win_filetime_to_system

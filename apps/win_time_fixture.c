@@ -4,6 +4,7 @@ typedef struct { U32 low, high; } FileTime;
 typedef struct {
     unsigned short year, month, week, day, hour, minute, second, millisecond;
 } SystemTime;
+__declspec(dllimport) long CompareFileTime(const FileTime *, const FileTime *);
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
 __declspec(dllimport) void *CreateFileW(const unsigned short *, U32, U32, void *, U32, U32, void *);
@@ -73,5 +74,19 @@ void win_time(void) {
     sys.second = 60;
     if (SystemTimeToFileTime(&sys, &back) || SystemTimeToFileTime(0, &back) ||
         SystemTimeToFileTime(&sys, 0) || ticks(back) || GetLastError() != 87) ExitProcess(111);
+    const FileTime before_carry = filetime(0x00000001ffffffffULL);
+    const FileTime after_carry = filetime(0x0000000200000000ULL);
+    const FileTime one_tick_later = filetime(0x0000000200000001ULL);
+    const FileTime same_time = filetime(ticks(after_carry));
+    SetLastError(719);
+    if (CompareFileTime(&creation, &creation) != 0 ||
+        CompareFileTime(&write, &access) != -1 ||
+        CompareFileTime(&access, &write) != 1 ||
+        CompareFileTime(&before_carry, &after_carry) != -1 ||
+        CompareFileTime(&one_tick_later, &after_carry) != 1 ||
+        CompareFileTime(&same_time, &after_carry) != 0 ||
+        GetLastError() != 719) ExitProcess(113);
+    if (CompareFileTime(0, &access) || CompareFileTime(&access, 0) ||
+        GetLastError() != 87) ExitProcess(114);
     ExitProcess(104);
 }
