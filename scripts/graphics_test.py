@@ -456,15 +456,19 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             with Image.open(capture) as seen, Image.open(expected) as wanted:
                 assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
             cursor = target
-        outside_top = (left+620, top+104)
+        outside_top = (left+620, top+94)
         drag_at(channel, cursor, cursor, outside_top)
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
         clean = (left+24, top+111, left+646, top+329)
+        # Keep the software cursor outside the text crop, and prove that
+        # hovering over the track after release does not scroll it back.
+        released = (left+656, top+319)
+        move_at(channel, outside_top, released)
         capture = out / "door-files-preview-mouse-track-drag.png"
         execute(channel, "screendump", {"filename": str(capture), "format": "png"})
         with Image.open(capture) as seen, Image.open(text_preview) as wanted:
             assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
-        move_at(channel, outside_top, next_page)
+        move_at(channel, released, next_page)
         send_key(channel, "left")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"
