@@ -25,6 +25,9 @@ enum {
     DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
     DOOR_FILES_TEXT_ROWS = 11, DOOR_FILES_TEXT_COLS = 50,
     DOOR_FILES_WIDTH = 696, DOOR_FILES_HEIGHT = 376,
+    DOOR_FILES_SORT_Y = 98, DOOR_FILES_SORT_H = 22,
+    DOOR_FILES_SORT_NAME_X = 32, DOOR_FILES_SORT_NAME_W = 90,
+    DOOR_FILES_SORT_SIZE_X = 504, DOOR_FILES_SORT_SIZE_W = 94,
     DOOR_FILES_ROOT_X = 512, DOOR_FILES_ROOT_Y = 64,
     DOOR_FILES_ROOT_W = 72, DOOR_FILES_ROOT_H = 24,
     DOOR_FILES_PREV_X = 470, DOOR_FILES_NEXT_X = 573,
@@ -32,18 +35,21 @@ enum {
     DOOR_FILES_TRACK_W = 16, DOOR_FILES_TRACK_H = 200,
     DOOR_FILES_PAGE_Y = 342, DOOR_FILES_PAGE_W = 99, DOOR_FILES_PAGE_H = 25,
 };
+enum DoorFilesOrder { FILES_DISK_ORDER, FILES_NAME_ORDER, FILES_SIZE_ORDER };
 enum DoorFilesPreview { FILES_LIST, FILES_TEXT, FILES_UNSUPPORTED, FILES_READ_ERROR };
 typedef struct {
     char name[13];
     uint32_t bytes;
     uint16_t modified_date;
     bool directory;
+    unsigned media_order;
 } DoorFileRow;
 typedef struct {
     char path[52];
     DoorFileRow rows[DOOR_FILES_CAP];
     unsigned count, selected, offset;
     enum DoorFilesPreview preview;
+    enum DoorFilesOrder order;
     unsigned char prefix[DOOR_FILES_PREFIX];
     size_t copied, preview_start;
     unsigned preview_top, preview_lines;

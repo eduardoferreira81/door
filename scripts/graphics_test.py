@@ -364,6 +364,34 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             assert p.getpixel((x+24+4,y-2)) == (0x20,0x36,0x5a)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        # In the subfolder BAD.TXT sorts first alphabetically, while
+        # NOTAS.TXT is largest. UTF8.TXT remains selected in both orders.
+        size_head = (left+552, top+109)
+        for by_name, glyph, marker, filename in (
+            (True, [30,17,17,30,17,17,30], b"NAME", "door-files-sort-name.png"),
+            (False, [17,25,21,19,17,17,17], b"SIZE", "door-files-sort-size.png"),
+        ):
+            if by_name:
+                send_key(channel, "f10")
+            else:
+                click_at(channel, next_page, size_head)
+            await_serial(serial, transcript, b"DOOR_FILES_SORT_"+marker+b"\r\n", 5)
+            sorted_frame = out / filename
+            execute(channel, "screendump", {"filename": str(sorted_frame), "format": "png"})
+            with Image.open(sorted_frame) as frame:
+                rgb = frame.convert("RGB")
+                for row, bits in enumerate(glyph):
+                    for px in range(5):
+                        expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x1b,0x31,0x54)
+                        assert rgb.getpixel((left+68+px*2, top+127+row*2)) == expected
+                assert rgb.getpixel((left+28,top+120+2*30+10)) == (0,0xc8,0xff)
+        send_key(channel, "ret")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        send_key(channel, "backspace")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        send_key(channel, "f10")
+        await_serial(serial, transcript, b"DOOR_FILES_SORT_DISK\r\n", 5)
+        move_at(channel, size_head, next_page)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
         print("Door Files: UTF-8 BOM and Portuguese accents rendered; controls still rejected.")

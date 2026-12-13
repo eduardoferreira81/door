@@ -1172,9 +1172,11 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         round_box(f, x+592, y+64, 72, 24, 6, 0x234879);
         file_text(f, x+607, y+72, "VOLTAR", 1, 0xf3efff);
     }
-    file_text(f, x+38, y+104, "NOME", 1, 0xa9badb);
+    file_text(f, x+38, y+104, v->order == FILES_NAME_ORDER ? "NOME A-Z" : "NOME",
+              1, v->order == FILES_NAME_ORDER ? 0x79dcff : 0xa9badb);
     file_text(f, x+376, y+104, "MODIFICADO", 1, 0xa9badb);
-    file_text(f, x+511, y+104, "TAMANHO", 1, 0xa9badb);
+    file_text(f, x+511, y+104, v->order == FILES_SIZE_ORDER ? "MAIOR TAMANHO" : "TAMANHO",
+              1, v->order == FILES_SIZE_ORDER ? 0x79dcff : 0xa9badb);
     if (!v->ready || !v->readable || !v->count) {
         const char *notice = !v->ready ? "SEM VOLUME FAT16 VIRTUAL" :
                              !v->readable ? "NAO FOI POSSIVEL LER A PASTA" : "PASTA VAZIA";
@@ -1215,6 +1217,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
         };
         file_text(f, x+610, y+104, range, 1, 0x79dcff);
         file_text(f, x+25, y+355, "A-Z: IR AO NOME  HOME/END: EXTREMOS", 1, 0xa9badb);
+        file_text(f, x+254, y+355, "F10: ORDENAR", 1, 0xa9badb);
         const bool prev = v->selected != 0;
         const bool next = v->selected + 1 < v->count;
         files_page_controls(f, x, y, prev, next);

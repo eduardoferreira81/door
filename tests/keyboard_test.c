@@ -32,6 +32,8 @@ int main(void) {
     assert(door_keyboard_decode(&kb, 0xdc) == -1);
     assert(door_keyboard_decode(&kb, 0x41) == DOOR_KEY_F7);
     assert(door_keyboard_decode(&kb, 0x42) == DOOR_KEY_F8);
+    assert(door_keyboard_decode(&kb, 0x44) == DOOR_KEY_F10);
+    assert(door_keyboard_decode(&kb, 0xc4) == -1);
     assert(door_keyboard_decode(&kb, 0xc2) == -1);
     assert(door_keyboard_decode(&kb, 0xc1) == -1);
     assert(door_keyboard_decode(&kb, 0x38) == -1); /* left Alt make */
