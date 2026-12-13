@@ -384,6 +384,8 @@ door_user_syscall_entry:
     je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_PE_FIND_CLOSE, %rax
     je .Ldoor_pe_file_attr
+    cmpq $DOOR_SYSCALL_PE_FILE_BASIC, %rax
+    je .Ldoor_pe_file_attr
     cmpq $DOOR_SYSCALL_OUT_BYTE, %rax
     je .Ldoor_output_byte
     cmpq $DOOR_SYSCALL_OUT_SCALAR, %rax
@@ -2697,6 +2699,8 @@ door_win_file_size_legacy:
     ret
     .globl door_win_file_info
 door_win_file_info:
+    cmpl $DOOR_WIN_FILE_BASIC_CLASS, %edx
+    je .Lwin_file_info_basic
     cmpl $DOOR_WIN_FILE_STANDARD_CLASS, %edx
     jne .Lwin_file_info_class
     cmpl $DOOR_WIN_FILE_STANDARD_BYTES, %r9d
@@ -2713,6 +2717,25 @@ door_win_file_info:
     movq 16(%r10), %r11
     movdqu %xmm0, (%r8)
     movq %r11, 16(%r8)
+    movl $1, %eax
+    ret
+.Lwin_file_info_basic:
+    cmpl $DOOR_WIN_FILE_BASIC_BYTES, %r9d
+    jb .Lwin_file_info_buffer
+    testq %r8, %r8
+    jz .Lwin_read_param
+    movabsq $DOOR_USER_PE_FILE_PATH, %r10
+    movl $DOOR_SYSCALL_PE_FILE_BASIC, %eax
+    int $DOOR_USER_SYSCALL_VECTOR
+    testl %eax, %eax
+    js .Lwin_read_error
+    /* Caller memory is written only in ring 3; exactly 40 bytes. */
+    movdqu (%r10), %xmm0
+    movdqu 16(%r10), %xmm1
+    movq 32(%r10), %r11
+    movdqu %xmm0, (%r8)
+    movdqu %xmm1, 16(%r8)
+    movq %r11, 32(%r8)
     movl $1, %eax
     ret
 .Lwin_file_info_class:

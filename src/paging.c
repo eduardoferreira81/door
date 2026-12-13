@@ -811,7 +811,7 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         if (pe->imports[j] == DOOR_WIN_FILE_SEEK) *modes |= 64u;
         if (pe->imports[j] == DOOR_WIN_FILE_TYPE) *modes |= 128u;
         if (pe->imports[j] == DOOR_WIN_FILE_TIME) *modes |= 256u;
-        if (pe->imports[j] == DOOR_WIN_FILE_INFO) *modes |= 512u;
+        if (pe->imports[j] == DOOR_WIN_FILE_INFO) *modes |= (1u << 9) | (1u << 14);
         if (pe->imports[j] == DOOR_WIN_FILE_IDENTITY) *modes |= 1024u;
         if (pe->imports[j] == DOOR_WIN_FIND_FIRST ||
             pe->imports[j] == DOOR_WIN_FIND_FIRST_EX) *modes |= 1u << 11;
@@ -932,7 +932,7 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
             return failure | DOOR_WIN_ERROR_HANDLE;
         return DOOR_WIN_FILE_TYPE_DISK;
     }
-    if (!stat_mailbox || !stat_volume || mode > 13 || !(stat_modes & (1u << mode)))
+    if (!stat_mailbox || !stat_volume || mode > 14 || !(stat_modes & (1u << mode)))
         return failure | NOT_SUPPORTED;
     if (mode == 13) {
         if (!find_token || handle != find_token) return failure | DOOR_WIN_ERROR_HANDLE;
@@ -965,6 +965,16 @@ uint32_t door_win_stat_dispatch(unsigned mode, uint64_t handle) {
         out[10] = 1;
         out[11] = (uint32_t)(open_file.file_id >> 32);
         out[12] = (uint32_t)open_file.file_id;
+        return 0;
+    }
+    if (mode == 14) {
+        if (!open_token || handle != open_token) return failure | DOOR_WIN_ERROR_HANDLE;
+        volatile uint32_t *out = (volatile uint32_t *)stat_mailbox;
+        stat_store_times(out, &open_file.meta);
+        /* FAT16 has no independent metadata-change timestamp. */
+        stat_store_time(out + 6, 0);
+        out[8] = open_file.meta.attributes ? open_file.meta.attributes : FILE_ATTRIBUTE_NORMAL;
+        out[9] = 0;
         return 0;
     }
     if (mode == 9) {

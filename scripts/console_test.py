@@ -164,7 +164,7 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             info = command(b"runpe APPS/FILEINFO.EXE\r")
             assert b"Codigo de saida: 128\r\n" in info, info
-        print("Door Win64 FileStandardInfo: FAT allocation, EOF, empty files and error bounds verified.")
+        print("Door Win64 FileBasicInfo and FileStandardInfo: dates, attributes, FAT allocation, EOF and error bounds verified.")
         for _ in range(2):
             identity = command(b"runpe APPS/IDENTITY.EXE\r")
             assert b"Codigo de saida: 136\r\n" in identity, identity
