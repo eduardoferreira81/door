@@ -1135,9 +1135,11 @@ static void files_preview(const DoorFrame *f, const DoorFilesView *v, unsigned x
     round_box(f, x+24, y+111, 648, 218, 8, 0x20365a);
     if (v->preview != FILES_TEXT || !v->preview_lines) {
         const char *note = v->preview == FILES_READ_ERROR ? "NAO FOI POSSIVEL LER O ARQUIVO" :
-                           v->preview == FILES_UNSUPPORTED ? "PREVIA DISPONIVEL PARA TXT UTF-8" :
+                           v->preview == FILES_UNSUPPORTED ? "SEM PREVIA PARA ESTE FORMATO OU CONTEUDO" :
                            "ARQUIVO VAZIO";
         file_text(f, x+38, y+127, note, 2, 0xf3efff);
+        if (v->preview == FILES_UNSUPPORTED)
+            file_text(f, x+38, y+151, "TEXTO UTF-8: TXT, LOG, MD, CSV, INI", 1, 0xa9badb);
     } else {
         size_t pos = v->preview_start;
         for (unsigned row = 0; row < v->preview_top && pos < v->copied; ++row)

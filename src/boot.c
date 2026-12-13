@@ -724,6 +724,21 @@ static void files_scroll_preview(int key) {
     files_set_preview_top(next);
 }
 
+/* FAT16 exposes canonical short names here. Only explicit text types
+   are eligible; the UTF-8 and control-character checks still apply. */
+static bool files_preview_name(const char *name, unsigned len) {
+    static const char types[][4] = {"TXT", "LOG", "MD", "CSV", "INI"};
+    for (unsigned type = 0; type < sizeof types / sizeof types[0]; ++type) {
+        const char *extension = types[type];
+        const unsigned width = extension[2] ? 3 : 2;
+        if (len <= width + 1 || name[len-width-1] != '.') continue;
+        unsigned i = 0;
+        while (i < width && name[len-width+i] == extension[i]) ++i;
+        if (i == width) return true;
+    }
+    return false;
+}
+
 static void files_open_selected(void) {
     if (files_view.selected >= files_view.count) return;
     const DoorFileRow *row = files_view.rows + files_view.selected;
@@ -734,8 +749,7 @@ static void files_open_selected(void) {
     files_view.preview_top = files_view.preview_lines = 0;
     files_view.more_text = false;
     files_view.preview = FILES_UNSUPPORTED;
-    if (len > 4 && row->name[len-4] == '.' && row->name[len-3] == 'T' &&
-        row->name[len-2] == 'X' && row->name[len-1] == 'T') {
+    if (files_preview_name(row->name, len)) {
         char path[sizeof files_view.path + sizeof row->name + 1];
         unsigned n = 0;
         while (files_view.path[n]) { path[n] = files_view.path[n]; ++n; }

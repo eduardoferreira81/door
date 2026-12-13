@@ -182,7 +182,12 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             rgb = seen.convert("RGB")
             assert rgb.getpixel((left+28, top+160)) == (0, 0xc8, 0xff)
             assert rgb.getpixel((left+434, top+70)) == (0x23, 0x48, 0x79)
-        click_at(channel, file_row, folder_row)
+        # The original TXT still opens and returns to the same row.
+        click_at(channel, file_row, open_button)
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        send_key(channel, "left")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        click_at(channel, open_button, folder_row)
         await_serial(serial, transcript, b"DOOR_FILES_MOUSE_SELECTED\r\n", 5)
         click_at(channel, folder_row, open_button)
         await_serial(serial, transcript, b"DOOR_FILES_DIRECTORY\r\n", 5)
@@ -440,8 +445,8 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             assert p.getpixel((x+72+4,y+14)) == (0xf3,0xef,0xff)
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
-        # In the subfolder BAD.TXT sorts first alphabetically, while
-        # NOTAS.TXT is largest. UTF8.TXT remains selected in both orders.
+        # In the subfolder BAD.CSV sorts first alphabetically, while
+        # NOTAS.LOG is largest. UTF8.MD remains selected in both orders.
         size_head = (left+552, top+109)
         for by_name, glyph, marker, filename in (
             (True, [30,17,17,30,17,17,30], b"NAME", "door-files-sort-name.png"),
@@ -473,7 +478,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         execute(channel, "screendump", {"filename": str(recent), "format": "png"})
         with Image.open(recent) as frame:
             rgb = frame.convert("RGB")
-            # UTF8.TXT has the latest date and stays selected after moving from row 2 to row 1.
+            # UTF8.MD has the latest date and stays selected after moving from row 2 to row 1.
             assert rgb.getpixel((left+28,top+130)) == (0,0xc8,0xff)
             for row, bits in enumerate((17,17,17,17,17,17,14)):  # U
                 for px in range(5):
@@ -495,7 +500,7 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         print("Door Files: date ordering by header and F10 preserves the selected file.")
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
-        print("Door Files: UTF-8 BOM and Portuguese accents rendered; controls still rejected.")
+        print("Door Files: LOG and Markdown rendered as plain UTF-8; binary CSV still rejected.")
         print("Door Files: read-only FAT16 root, file sizes and dates, letter jump, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
@@ -1506,17 +1511,17 @@ def main():
             notes.write_bytes(b"Door preview\r\nBounded scroll\ttext\n" +
                               b"Context\n"*9 + b"Zoom to the last screen\r\n" + b"More context\n"*10)
             os.utime(notes, (1709208000, 1709208000))  # 2024-02-29 12:00 UTC
-            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.TXT"],
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(notes), "::PROJETOS/NOTAS.LOG"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             binary = directory / "binary.dat"
             binary.write_bytes(b"Not plain text\x00!")
             os.utime(binary, (1709294400, 1709294400))
-            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.TXT"],
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(binary), "::PROJETOS/BAD.CSV"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             accents = directory / "accents.txt"
             accents.write_bytes("\ufeffAÇÃO ação\r\n".encode("utf-8"))
             os.utime(accents, (1709380800, 1709380800))
-            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.TXT"],
+            subprocess.run(["mcopy", "-m", "-i", str(files_disk), str(accents), "::PROJETOS/UTF8.MD"],
                            check=True, env={**os.environ, "TZ": "UTC"})
             for index in range(9):
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
