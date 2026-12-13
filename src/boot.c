@@ -97,7 +97,7 @@ static PagePool *files_pool;
 static unsigned files_reads;
 enum { DOOR_FILES_DEPTH = 4 };
 static unsigned files_parent_offsets[DOOR_FILES_DEPTH];
-static bool files_open;
+static bool files_open, files_scroll_drag;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
 static enum DoorApp front_app, reveal_previous;
 static unsigned reveal_mask;
@@ -533,6 +533,7 @@ static void files_list(void) {
 }
 
 static void files_toggle(void) {
+    files_scroll_drag = false;
     if (files_open) {
         files_open = false;
         desktop_refresh();
@@ -780,6 +781,30 @@ static void files_open_selected(void) {
                                                           "DOOR_FILES_PREVIEW_UNSUPPORTED\r\n");
 }
 
+static bool files_track_hit(unsigned x, unsigned y, unsigned left, unsigned top) {
+    const bool scrollable = files_view.preview == FILES_LIST
+        ? files_view.count > DOOR_FILES_ROWS
+        : files_view.preview == FILES_TEXT &&
+          files_view.preview_lines > door_files_preview_rows(&files_view);
+    return scrollable && x >= left+DOOR_FILES_TRACK_X &&
+        x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W &&
+        y >= top+DOOR_FILES_TRACK_Y && y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H;
+}
+
+static void files_track_seek(unsigned y, bool click) {
+    const unsigned start = (boot_frame.height-DOOR_FILES_HEIGHT)/2+DOOR_FILES_TRACK_Y;
+    const unsigned span = DOOR_FILES_TRACK_H-1;
+    const unsigned pixel = y < start ? 0 : y - start > span ? span : y - start;
+    if (files_view.preview == FILES_LIST) files_seek(pixel);
+    else if (files_view.preview == FILES_TEXT) {
+        const unsigned rows = door_files_preview_rows(&files_view);
+        if (files_view.preview_lines <= rows) return;
+        const unsigned last = files_view.preview_lines - rows;
+        const unsigned next = (pixel * last + span / 2) / span;
+        if (click || next != files_view.preview_top) files_set_preview_top(next);
+    }
+}
+
 static void desktop_start_activate(unsigned item) {
     if (item == DOOR_START_FILES) files_toggle();
     else if (item < DOOR_START_ITEMS) desktop_action(1 + (int)item);
@@ -825,23 +850,11 @@ static int desktop_click(unsigned x, unsigned y) {
                 else if (door_files_preview_can_page(&files_view, next))
                     files_scroll_preview(next ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP);
             }
-        } else if (files_view.preview != FILES_LIST) {
-            const unsigned rows = door_files_preview_rows(&files_view);
-            if (files_view.preview == FILES_TEXT && files_view.preview_lines > rows &&
-                x >= left+DOOR_FILES_TRACK_X && x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W &&
-                y >= top+DOOR_FILES_TRACK_Y && y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H) {
-                const unsigned last = files_view.preview_lines - rows;
-                const unsigned span = DOOR_FILES_TRACK_H-1;
-                const unsigned pixel = y-top-DOOR_FILES_TRACK_Y;
-                files_set_preview_top((pixel * last + span / 2) / span);
-            }
-            return -1;
-        }
-        else if (files_view.count > DOOR_FILES_ROWS && x >= left+DOOR_FILES_TRACK_X &&
-                 x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W && y >= top+DOOR_FILES_TRACK_Y &&
-                 y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H) {
-            files_seek(y-top-DOOR_FILES_TRACK_Y);
-        } else if (x >= left+24 &&
+        } else if (files_track_hit(x, y, left, top)) {
+            files_scroll_drag = true;
+            files_track_seek(y, true);
+        } else if (files_view.preview != FILES_LIST) return -1;
+        else if (x >= left+24 &&
                    x < left+(files_view.count > DOOR_FILES_ROWS ? DOOR_FILES_TRACK_X-8 : 672) &&
                    y >= top+120 && y < top+330) {
             const unsigned row = files_view.offset + (y-top-120)/30;
@@ -905,7 +918,11 @@ static int console_read(void) {
         pointer_y = y;
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
-        if (dragging) {
+        if (files_open && files_scroll_drag) {
+            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (!mouse.left) files_scroll_drag = false;
+            else if (new_position) files_track_seek(y, false);
+        } else if (dragging) {
             DoorWindow *win = desktop_window(front_app);
             if (desktop_position(win, (int)x - drag_x, (int)y - drag_y, false)) {
                 drag_moved = true;
@@ -936,6 +953,7 @@ static int console_read(void) {
         if (keyboard_move) { desktop_keyboard_move(key); return -1; }
         if (key == DOOR_KEY_F9) { files_toggle(); return -1; }
         if (files_open) {
+            files_scroll_drag = false;
             if (files_view.preview != FILES_LIST) {
                 if (key == DOOR_KEY_ALT_F4) files_toggle();
                 else if (key == 27 || key == 8 || key == DOOR_KEY_LEFT) files_back_from_preview();

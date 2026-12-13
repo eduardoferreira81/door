@@ -229,6 +229,21 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         execute(channel, "screendump", {"filename": str(restored), "format": "png"})
         with Image.open(root) as before, Image.open(restored) as after:
             assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        # Drag from the track, leave it, and clamp to the list end. A
+        # subsequent hover without the button must not continue scrolling.
+        outside_bottom = (left+620, top+338)
+        drag_at(channel, last_page, first, outside_bottom)
+        await_serial(serial, transcript, b"DOOR_FILES_LIST_SCROLL\r\n", 5)
+        move_at(channel, outside_bottom, first)
+        move_at(channel, first, last_page)
+        dragged = out / "door-files-list-scroll-drag.png"
+        execute(channel, "screendump", {"filename": str(dragged), "format": "png"})
+        with Image.open(dragged) as frame:
+            rgb = frame.convert("RGB")
+            assert rgb.getpixel(thumb) == cyan
+            assert rgb.getpixel((left+42, top+313)) == cyan
+        send_key(channel, "home")
+        await_serial(serial, transcript, b"DOOR_FILES_FIRST\r\n", 5)
         # E starts at EX00.TXT, then cycles to EX01.TXT. Z has no match
         # and must leave the selected row and viewport exactly as they were.
         area = (left+20, top+110, left+670, top+328)
@@ -441,7 +456,15 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
             with Image.open(capture) as seen, Image.open(expected) as wanted:
                 assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
             cursor = target
-        move_at(channel, cursor, next_page)
+        outside_top = (left+620, top+104)
+        drag_at(channel, cursor, cursor, outside_top)
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_SCROLL\r\n", 5)
+        clean = (left+24, top+111, left+646, top+329)
+        capture = out / "door-files-preview-mouse-track-drag.png"
+        execute(channel, "screendump", {"filename": str(capture), "format": "png"})
+        with Image.open(capture) as seen, Image.open(text_preview) as wanted:
+            assert seen.convert("RGB").crop(clean).tobytes() == wanted.convert("RGB").crop(clean).tobytes()
+        move_at(channel, outside_top, next_page)
         send_key(channel, "left")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
         preview_closed = out / "door-files-preview-closed.png"
