@@ -1,4 +1,5 @@
 /* Copy the current OVMF translations into Door-owned paging structures. */
+#include "task_journal.h"
 #include "page_pool.h"
 #include "paging.h"
 #include "user_layout.h"
@@ -1160,7 +1161,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
     output->exit_status = 0;
-    output->dispatched = false;
+    bool dispatched = false;
     const bool win = pe && pe->import_count;
     /* The Win64 namespace advertises only its already-mounted launch volume. */
     if (win && (!volume || !volume->read)) return DOOR_PROBE_FAILED;
@@ -1201,7 +1202,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         close_lab_file();
         close_lab_search();
         find_calls = 0;
-        result = dispatch_task(&image, &context, root, true, &output->dispatched);
+        result = dispatch_task(&image, &context, root, true, &dispatched);
         close_lab_search();
         close_lab_file();
         stat_mailbox = NULL;
@@ -1230,6 +1231,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     for (size_t i = 0; i < DOOR_APP_OUTPUT_MAX; ++i) door_app_output[i] = 0;
     door_app_output_count = 0;
     door_app_exit_status = 0;
+    if (dispatched) door_task_record(pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB,
+                                     result, output->exit_status);
     return result;
 }
 #endif

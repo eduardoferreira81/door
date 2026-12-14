@@ -25,6 +25,7 @@ rm -f "$out/esp.img" "$out/door.iso"
 flags=(--target=x86_64-pc-windows-msvc -std=c11 -O2 -ffreestanding
        -fno-builtin -fno-stack-protector -mno-red-zone -Wall -Wextra -Werror)
 clang "${flags[@]}" "${fault[@]}" -c src/boot.c -o "$out/boot.obj"
+clang "${flags[@]}" -c src/task_journal.c -o "$out/task_journal.obj"
 clang "${flags[@]}" -c src/page_pool.c -o "$out/page_pool.obj"
 clang "${flags[@]}" -c src/memory_map.c -o "$out/memory_map.obj"
 clang --target=x86_64-pc-windows-msvc "${fault[@]}" -c src/kernel_entry.S -o "$out/kernel_entry.obj"
@@ -48,7 +49,7 @@ clang "${flags[@]}" -c src/initramfs.c -o "$out/initramfs.obj"
 python3 scripts/mkinitramfs.py "$out/initramfs_data.h"
 clang "${flags[@]}" -I "$out" -c src/boot_files.c -o "$out/boot_files.obj"
 lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib \
-  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj" "$out/console.obj" "$out/initramfs.obj" "$out/boot_files.obj" "$out/pci.obj" "$out/virtio_blk.obj" "$out/fat16.obj" "$out/framebuffer.obj" "$out/runtime-artwork.obj" "$out/keyboard.obj" "$out/user_file.obj" "$out/pe_info.obj"
+  /machine:x64 /out:"$out/BOOTX64.EFI" "$out/boot.obj" "$out/task_journal.obj" "$out/page_pool.obj" "$out/memory_map.obj" "$out/kernel_entry.obj" "$out/interrupts.obj" "$out/timer.obj" "$out/paging.obj" "$out/segments.obj" "$out/console.obj" "$out/initramfs.obj" "$out/boot_files.obj" "$out/pci.obj" "$out/virtio_blk.obj" "$out/fat16.obj" "$out/framebuffer.obj" "$out/runtime-artwork.obj" "$out/keyboard.obj" "$out/user_file.obj" "$out/pe_info.obj"
 truncate -s 16M "$out/esp.img"
 mkfs.vfat -n DOOR_EFI "$out/esp.img" >/dev/null
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT

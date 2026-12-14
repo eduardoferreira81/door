@@ -64,22 +64,22 @@ def exercise(client, transcript, fat, user_file):
     client.settimeout(5)
     until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
     until(PROMPT)
+    baseline = command(b"tasks\r")
+    assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline
     if user_file:
         assert b"Paginas no alocador de RAM: 2048\r\n" in command(b"mem\r")
         assert b"Teste VM: run" in command(b"help\r")
-        empty = command(b"tasks\r")
-        assert b"Nenhuma execucao observada.\r\n" in empty, empty
         assert b"Formato DOORAPP invalido." in command(b"run APPS/BAD.APP\r")
         assert b"Programa nao encontrado." in command(b"run APPS/MISSING.APP\r")
-        assert b"Nenhuma execucao observada." in command(b"tasks\r")
+        assert command(b"tasks\r") == baseline
         assert b"DOOR_APP_EXIT programa concluiu." in command(b"run apps/ok.app\r")
         fault = command(b"run APPS/FAULT.APP\r")
         assert b"DOOR_APP_FAULT programa encerrado." in fault and b"~" not in fault
         spin = command(b"run APPS/SPIN.APP\r")
         assert b"DOOR_APP_TIMEOUT programa encerrado." in spin and b"~" not in spin
         trace = command(b"tasks\r")
-        assert b"1 Door saida=" in trace, trace
-        assert b"2 Door falha\r\n3 Door tempo limite\r\n" in trace, trace
+        assert b"2 Door saida=" in trace, trace
+        assert b"3 Door falha\r\n4 Door tempo limite\r\n" in trace, trace
         assert b"APPS/" not in trace, trace
         for _ in range(2):
             data = command(b"run APPS/DATA.APP\r")
@@ -97,8 +97,8 @@ def exercise(client, transcript, fat, user_file):
             assert b"DOOR_APP_EXIT" in command(b"run APPS/OK.APP\r")
         bounded = command(b"tasks\r")
         rows = [line for line in bounded.splitlines() if b" Door " in line]
-        assert [int(line.split()[0]) for line in rows] == list(range(3, 11)), bounded
-        assert b"7 Door saida=42\r\n8 Door saida=42\r\n" in bounded, bounded
+        assert [int(line.split()[0]) for line in rows] == list(range(4, 12)), bounded
+        assert b"8 Door saida=42\r\n9 Door saida=42\r\n" in bounded, bounded
         inspected = command(b"peinfo APPS/DOORPE.EXE\r")
         assert b"PE32+ x86-64\r\n" in inspected and b"Entrada RVA: 0x00010002\r\n" in inspected
         for _ in range(2):
@@ -106,7 +106,7 @@ def exercise(client, transcript, fat, user_file):
             assert b"PE DE TESTE NO DOOR\r\n" in pe_app, pe_app
             assert b"Codigo de saida: 73\r\n" in pe_app, pe_app
         pe_trace = command(b"tasks\r")
-        assert b"11 PE32+ saida=73\r\n12 PE32+ saida=73\r\n" in pe_trace, pe_trace
+        assert b"12 PE32+ saida=73\r\n13 PE32+ saida=73\r\n" in pe_trace, pe_trace
         listing = command(b"peimports APPS/WINEXIT.EXE\r")
         assert b"KERNEL32.dll!ExitProcess" in listing, listing
         for _ in range(2):

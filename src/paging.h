@@ -24,7 +24,6 @@ bool door_preemption_selftest(PagePool *pool);
 typedef struct {
     size_t count;
     uint32_t exit_status;
-    bool dispatched;
     char text[DOOR_APP_OUTPUT_MAX];
 } DoorAppOutput;
 unsigned door_run_user_file(PagePool *, const DoorApp *, const DoorPeLab *,
