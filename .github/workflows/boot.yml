@@ -212,6 +212,24 @@ jobs:
             tail -n 60 out/vm_user_file/console-serial.log out/vm_user_file/console-qemu.log
             exit 1
           fi
+      - name: Verify graphical session counts after real ring-3 lab outcomes
+        timeout-minutes: 2
+        run: |
+          DOOR_CASE=vm_desktop_lab bash scripts/build.sh
+          if ! /usr/bin/python3 scripts/graphics_test.py --desktop-lab; then
+            tail -n 60 out/vm_desktop_lab/graphics-serial.log out/vm_desktop_lab/graphics-qemu.log
+            exit 1
+          fi
+      - name: Upload graphical journal test evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: door-desktop-journal-lab-evidence
+          path: |
+            out/vm_desktop_lab/door-system.png
+            out/vm_desktop_lab/door-system-after-lab.png
+            out/vm_desktop_lab/graphics-serial.log
+          if-no-files-found: error
+          retention-days: 30
       - name: Build and validate the UEFI USB image
         id: usb
         timeout-minutes: 2

@@ -1587,7 +1587,7 @@ def check_desktop_wallpaper(frame, top, bottom, dock):
     print(f"Door desktop wallpaper: full-HD source and 24-bit crop verified ({len(colors)} sampled colors).")
 
 
-def check_session_numbers(frame, x, y, pages, pool, paging):
+def check_session_numbers(frame, x, y, pages, pool, paging, recent=1):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
@@ -1627,9 +1627,8 @@ def check_session_numbers(frame, x, y, pages, pool, paging):
     number(frame.height, sign + 24, y + 216)
 
     paper = (0x1b, 0x2f, 0x51)
-    # The real desktop boot recorded one verified probe in the shared journal.
     label("task_recent", x + 607, y + 376, muted, paper=paper)
-    number(1, x + 706, y + 372, paper=paper)
+    number(recent, x + 706, y + 372, paper=paper)
     label("pool_capacity", x + 229, y + 292, muted, paper=paper)
     label("paging_frames", x + 529, y + 292, muted, paper=paper)
     for value, left in ((pool, x + 229), (paging, x + 529)):
@@ -1753,11 +1752,12 @@ def main():
     group.add_argument("--keyboard", action="store_true")
     group.add_argument("--desktop", action="store_true")
     group.add_argument("--desktop-fhd", action="store_true")
+    group.add_argument("--desktop-lab", action="store_true")
     group.add_argument("--desktop-no-ps2", action="store_true")
     opts = parser.parse_args()
-    opts.desktop = opts.desktop or opts.desktop_fhd or opts.desktop_no_ps2
+    opts.desktop = opts.desktop or opts.desktop_fhd or opts.desktop_no_ps2 or opts.desktop_lab
     keyboard = opts.keyboard or opts.desktop
-    profile = ("vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
+    profile = ("vm_desktop_lab" if opts.desktop_lab else "vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
                else "vm_keyboard" if keyboard else "")
     out = ROOT / "out" / profile
     if opts.desktop_no_ps2:
@@ -1829,6 +1829,12 @@ def main():
             subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::ARQUIVO/ANTIGO.TXT"], check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA"], check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA/FINAL"], check=True)
+            if opts.desktop_lab:
+                subprocess.run(["mmd", "-i", str(files_disk), "::APPS"], check=True)
+                for name in ("OK.APP", "FAULT.APP", "SPIN.APP"):
+                    source = ROOT / "out" / "vm_user_file" / "apps" / name
+                    subprocess.run(["mcopy", "-i", str(files_disk), str(source), f"::APPS/{name}"],
+                                   check=True)
             files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
@@ -1872,7 +1878,28 @@ def main():
                                     check_input_status(frame, (0xff, 0xbf, 0x79))
                                 print("Door input diagnostics: both PS/2 failures visible without using input in QEMU.")
                                 return
-                            if opts.desktop:
+                            if opts.desktop_lab:
+                                def frame_of_system(path, recent):
+                                    send_key(channel, "s")
+                                    await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+                                    execute(channel, "screendump", {"filename": str(path), "format": "png"})
+                                    with Image.open(path) as frame:
+                                        x, y = (frame.width-768)//2, (frame.height-472)//2
+                                        check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging, recent)
+                                    send_key(channel, "i")
+                                    await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
+
+                                frame_of_system(system, 1)
+                                for name, marker in (("OK", b"DOOR_APP_EXIT"), ("FAULT", b"DOOR_APP_FAULT"),
+                                                     ("SPIN", b"DOOR_APP_TIMEOUT")):
+                                    serial.sendall(f"run APPS/{name}.APP\r".encode("ascii"))
+                                    assert marker in await_serial(serial, transcript, b"door> ", 5), name
+                                serial.sendall(b"tasks\r")
+                                events = await_serial(serial, transcript, b"door> ", 5)
+                                assert b"2 Door saida=" in events, events
+                                assert b"3 Door falha\r\n4 Door tempo limite\r\n" in events, events
+                                frame_of_system(out / "door-system-after-lab.png", 4)
+                            elif opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),
                                         ("i", b"DOOR_DESKTOP_OVERVIEW\r\n", restored)):
@@ -1887,14 +1914,14 @@ def main():
                                     check_files(channel, serial, transcript, out, w, h, False)
                                 send_key(channel, "t")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_TERMINAL\r\n", 5)
-                            if keyboard:
+                            if keyboard and not opts.desktop_lab:
                                 check_keyboard(channel, serial, transcript)
                                 execute(channel, "screendump", {
                                     "filename": str(terminal), "format": "png",
                                 })
                             if opts.desktop_fhd:
                                 check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h)
-                            if opts.desktop and not opts.desktop_fhd:
+                            if opts.desktop and not (opts.desktop_fhd or opts.desktop_lab):
                                 send_key(channel, "x")
                                 await_serial(serial, transcript, b"x", 5)
                                 send_key(channel, "esc")
@@ -1924,11 +1951,13 @@ def main():
                                 check_terminal_scrollback(channel, serial, transcript, out, w, h)
                                 check_shortcuts(channel, serial, transcript, out, cursor, w, h)
                                 check_files(channel, serial, transcript, out, w, h, True, cursor)
-                if opts.desktop:
+                if opts.desktop_lab:
+                    print("System count changed from 1 to 4 after three observed lab outcomes.")
+                elif opts.desktop:
                     check_desktop_pixels(capture, system, restored, pages, pool, paging)
                 else:
                     check_pixels(capture)
-                if keyboard:
+                if keyboard and not opts.desktop_lab:
                     check_terminal_pixels(terminal, opts.desktop)
             finally:
                 qemu.terminate()
