@@ -27,7 +27,7 @@ O Door não usa Linux nem Windows como kernel principal. Backends auxiliares só
 | ![Calculadora à frente do Terminal com ambas as janelas abertas](docs/screenshots/door-two-windows.webp) | ![Painel Arquivos com prévia de texto e barra de rolagem](docs/screenshots/door-files-text-preview.webp) |
 | Tela inteira em 1280 × 800. | Detalhe recortado para leitura: volume FAT16 e prévia somente leitura. |
 
-A imagem principal veio da execução [Full HD no QEMU](https://github.com/eduardoferreira81/door/actions/runs/49305817331/artifacts/16762840720) da `main` em `722a7ca`. As capturas de detalhe vieram da execução [em 1280 × 800](https://github.com/eduardoferreira81/door/actions/runs/49282565332/artifacts/16748559605) em `41d4743`. Nenhuma foi feita em hardware físico.
+As capturas foram feitas no QEMU a partir da `main` em `179cad6`: [Full HD (1920 × 1080)](https://github.com/eduardoferreira81/door/actions/runs/49381022422/artifacts/16804761176) e [desktop padrão (1280 × 800)](https://github.com/eduardoferreira81/door/actions/runs/49381022422/artifacts/16802488986). Nenhuma foi feita em hardware físico.
 
 ## Identidade visual
 
@@ -40,7 +40,7 @@ A prévia é para experimentar em QEMU, não para instalar no computador princip
 | Área | Estado da prévia |
 | --- | --- |
 | **Kernel** | Inicializa em UEFI no QEMU e já executa tarefas de teste isoladas. |
-| **Desktop** | A prévia nativa tem o wallpaper Nexus Flow, menu Iniciar, Terminal e Calculadora em janelas móveis, teclado e mouse. A tela Sistema exibe a memória convencional, a capacidade do alocador, os quadros de paginação no boot, a resolução e o diagnóstico ring 3. |
+| **Desktop** | A prévia nativa tem o wallpaper Nexus Flow, menu Iniciar, Terminal e Calculadora em janelas móveis, teclado e mouse. A tela Sistema exibe a memória convencional, a capacidade do alocador, os quadros de paginação no boot, a resolução, o diagnóstico ring 3 e a origem e o resultado do último registro da sessão. Esse histórico é limitado e mantido em RAM, não é uma lista de processos ativos. |
 | **Arquivos** | Navega em um volume FAT16 virtual somente leitura, com metadados, ordenação e prévia de texto. Não acessa o disco do host. |
 | **Win64** | O laboratório roda `.exe` próprios de teste e consulta atributos da unidade FAT16 virtual. O [SQLite CLI oficial](docs/windows-reference.md) ainda não roda no Door. |
 
