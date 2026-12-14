@@ -215,3 +215,7 @@ GetTimeZoneInformation:
     .globl CompareFileTime
 CompareFileTime:
     ud2
+    /* Linker-only export: the loader binds the real guest implementation. */
+    .globl GetDateFormatW
+GetDateFormatW:
+    ud2
