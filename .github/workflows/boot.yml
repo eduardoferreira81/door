@@ -24,6 +24,11 @@ jobs:
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
           sudo apt-get "${apt_options[@]}" update
           sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang lld binutils xorriso dosfstools mtools gdisk qemu-system-x86 ovmf python3-pil
+      - name: Test boot evidence and bounded task journal on host
+        run: |
+          mkdir -p out
+          clang -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined src/task_journal.c tests/task_journal_test.c -o out/task_journal_test
+          ./out/task_journal_test
       - name: Test page allocator on host
         run: |
           mkdir -p out

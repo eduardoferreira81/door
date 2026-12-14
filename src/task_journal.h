@@ -18,5 +18,7 @@ void door_task_record(DoorTaskSource source, unsigned result, uint32_t exit_stat
 unsigned door_task_count(void);
 /* Index zero is the oldest retained record; copy out instead of lending a slot. */
 int door_task_get(unsigned index, DoorTaskRecord *out);
+/* Current boot evidence survives recent-history eviction, in RAM only. */
+int door_task_get_boot_probe(DoorTaskRecord *out);
 
 #endif
