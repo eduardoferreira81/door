@@ -6,11 +6,15 @@
 
 **Your system. Your rules.**
 
-**Um sistema operacional com kernel próprio. Sem kernel Linux.**
+**Um sistema operacional com kernel principal próprio.**
 
 O Door é um projeto experimental para PCs x86-64 com UEFI. A ideia é construir uma área de trabalho com identidade própria: limpa, fácil de navegar e com mais controle sobre o que roda no computador e trafega na rede.
 
 [**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pulls) · [Roadmap](ROADMAP.md) · [Como testar no QEMU](docs/testar-door.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
+
+[Constituição 1.0](CONSTITUTION.md) · [Auditoria inicial e matriz de compatibilidade](docs/auditoria-constitucional-1.0.md)
+
+O Door não usa Linux nem Windows como kernel principal. Backends auxiliares só serão considerados com isolamento, controle pelo Door e licenciamento verificado.
 
 ## Prévia do desktop
 

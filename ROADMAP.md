@@ -1,6 +1,20 @@
-# Door: roadmap inicial
+# Door: roadmap
 
-**Decisão:** sistema próprio com kernel x86-64, sem kernel Linux. O sistema de compilação e o runner podem usar Linux; o código que inicializa na ISO não depende dele.
+**Decisão:** o kernel principal é próprio, x86-64. O Door não é uma distribuição Linux nem requer Windows como hospedeiro. O host de build pode usar Linux; um futuro componente auxiliar depende dos critérios de isolamento, observabilidade e licenciamento previstos na [Constituição](CONSTITUTION.md). Nenhum auxiliar foi incorporado nesta etapa.
+
+## Ordem dos próximos incrementos
+
+A [auditoria inicial](docs/auditoria-constitucional-1.0.md) fixa o ponto de partida. As frentes abaixo podem avançar em paralelo; os critérios de aceite são pré-condições para anunciar cada capacidade, não prazos ou percentuais.
+
+| Frente | Próxima entrega pequena | Não avançar sem |
+| --- | --- | --- |
+| Fundação e recuperação | Inventariar estados e eventos de tarefas reais, demonstrar saída, falha e recuperação com recursos contabilizados. | Teste de integração repetível, falha isolada e liberação de recursos verificada. |
+| Experiência e Central | Evoluir a tela Sistema para mostrar dados observados, fonte e limitações; depois vincular eventos de tarefas, navegação por teclado e detalhes. | Captura e interação QEMU; não introduzir métricas fictícias nem botões que aparentem controlar. |
+| Compatibilidade | Preservar fixtures e avançar para o SQLite oficial em memória; investigar DOS/Win16 separadamente. | Prova por binário e versão, saída e código reais; modelos auxiliares não podem enfraquecer proteções nem introduzir distribuição sem direitos. |
+| Infraestrutura e controle | Projetar inventário de apps, eventos locais, dispositivo virtual e atribuição. Prever parada, cotas e rede sem habilitar bloqueios automáticos. | Identidade, privilégios, efeito verificável e recuperação. Diferenciar cota aplicada de capacidade divulgada. |
+| Distribuição e consolidação | Inventário versionado de licenças, builds, teste de VM/hardware e projeto de instalação reversível. | Não gravar disco físico sem autorização. Não liberar sem assinatura/integridade, falhas de atualização e rollback em ambiente descartável. |
+
+## Marcos e histórico técnico
 
 [Guia de compilação e testes em QEMU](docs/testar-door.md)
 
