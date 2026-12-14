@@ -313,6 +313,12 @@ static void desktop_keyboard_move(int key) {
         y = (int)(boot_frame.height - win->h) / 2;
         if (desktop_position(win, x, y, false)) serial_write("DOOR_KEY_MOVE_CENTERED\r\n");
         return;
+    case DOOR_KEY_PAGE_UP: case DOOR_KEY_PAGE_DOWN:
+        /* Use the same bounds as pointer and arrow movement. */
+        y = key == DOOR_KEY_PAGE_UP ? 0 : (int)boot_frame.height;
+        if (desktop_position(win, x, y, false))
+            serial_write(key == DOOR_KEY_PAGE_UP ? "DOOR_KEY_MOVE_TOP\r\n" : "DOOR_KEY_MOVE_BOTTOM\r\n");
+        return;
     case 27: desktop_end_keyboard_move(true); return;
     case '\r': case DOOR_KEY_F7: desktop_end_keyboard_move(false); return;
     default: return; /* Do not edit the foreground application while moving it. */

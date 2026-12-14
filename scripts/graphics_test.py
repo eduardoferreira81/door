@@ -1140,6 +1140,26 @@ def check_arrange(channel, serial, transcript, out, mouse, w, h):
             if end_key == "esc":
                 with Image.open(centered_before) as before:
                     assert frame.tobytes() == before.convert("RGB").tobytes()
+    # Page keys preserve x while snapping the full window inside the frame.
+    # Cancel after both jumps; prior geometry, active border and pixels return.
+    send_key(channel, "f7")
+    wait(b"DOOR_KEY_MOVE_STARTED\r\n")
+    for key, marker, snapped_y in (("pgup", b"DOOR_KEY_MOVE_TOP", 8),
+                                    ("pgdn", b"DOOR_KEY_MOVE_BOTTOM", h-368-16)):
+        send_key(channel, key)
+        wait(marker+b"\r\n")
+        snap_path = out/("door-window-edge-"+key+".png")
+        execute(channel, "screendump", {"filename": str(snap_path), "format": "png"})
+        with Image.open(snap_path) as image:
+            frame = image.convert("RGB")
+            assert frame.getpixel((centered_x+190, snapped_y)) == (0x00, 0xc8, 0xff)
+            assert frame.getpixel((centered_x+190, snapped_y+367)) == (0x4d, 0x86, 0xff)
+    send_key(channel, "esc")
+    wait(b"DOOR_KEY_MOVE_CANCELLED\r\n")
+    snap_restored = out/"door-window-edge-restored.png"
+    execute(channel, "screendump", {"filename": str(snap_restored), "format": "png"})
+    with Image.open(snap_restored) as actual, Image.open(out/"door-window-centered-ret.png") as previous:
+        assert actual.convert("RGB").tobytes() == previous.convert("RGB").tobytes()
     # Displace the calculator and exercise the actual dock button to restore alignment.
     send_key(channel, "f7")
     wait(b"DOOR_KEY_MOVE_STARTED\r\n")

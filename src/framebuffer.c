@@ -1008,7 +1008,7 @@ void door_frame_shortcuts_panel(const DoorFrame *f, bool files) {
     static const char *const action[2][6] = {
         {"ABRIR INICIAR", "NAVEGAR E ABRIR", "ABRIR ARQUIVOS", "TERMINAL / CALCULADORA",
          "TROCAR DE JANELA", "FECHAR JANELA ATIVA"},
-        {"MINIMIZAR", "MOSTRAR A AREA", "MOVER; HOME CENTRALIZA", "COLOCAR LADO A LADO",
+        {"MINIMIZAR", "MOSTRAR A AREA", "MOVER JANELA", "COLOCAR LADO A LADO",
          "TERMINAL: ROLAR", "TERMINAL: EXTREMOS"},
     };
     static const char *const files_key[2][6] = {
@@ -1453,9 +1453,10 @@ static void app_chrome(const DoorFrame *f, unsigned x, unsigned y, unsigned w, u
 void door_frame_window_move_hint(const DoorFrame *f, const DoorWindow *win) {
     const unsigned x = win->x + win->w - 204, y = win->y;
     fill(f, (Rect){win->x+20,y,win->x+win->w-20,y+2}, 0x00c8ff);
-    round_box(f, x, y+11, 110, 26, 7, 0x194466);
+    round_box(f, x, y+8, 110, 37, 7, 0x194466);
     file_text(f, x+8, y+15, "HOME: CENTRAR", 1, 0x79dcff);
-    file_text(f, x+8, y+25, "ENTER / ESC", 1, 0xf3efff);
+    file_text(f, x+8, y+25, "PGUP/DN: BORDA", 1, 0x79dcff);
+    file_text(f, x+8, y+35, "ENTER / ESC", 1, 0xf3efff);
 }
 
 static Rect terminal_box(const DoorWindow *win) {
