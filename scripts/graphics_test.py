@@ -602,10 +602,10 @@ def send_key(channel, key):
 
 
 def check_focus(channel, serial, transcript, path):
-    for marker in (b"OVERVIEW", b"SYSTEM", b"FILES", b"TERMINAL", b"CALCULATOR", b"OVERVIEW"):
+    for marker in (b"OVERVIEW", b"SYSTEM", b"FILES", b"TERMINAL", b"CALCULATOR", b"SHORTCUTS", b"OVERVIEW"):
         send_key(channel, "tab")
         await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_" + marker + b"\r\n", 5)
-    for marker in (b"CALCULATOR", b"TERMINAL"):
+    for marker in (b"SHORTCUTS", b"CALCULATOR", b"TERMINAL"):
         execute(channel, "input-send-event", {"events": [
             {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
             for key, down in (("shift", True), ("tab", True), ("tab", False), ("shift", False))
