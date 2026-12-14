@@ -19,6 +19,18 @@ GetProcessHeap:
     .globl HeapAlloc
 HeapAlloc:
     ud2
+    .globl HeapReAlloc
+HeapReAlloc:
+    ud2
+    .globl HeapCompact
+HeapCompact:
+    ud2
+    .globl HeapValidate
+HeapValidate:
+    ud2
+    .globl HeapSize
+HeapSize:
+    ud2
     .globl HeapFree
 HeapFree:
     ud2
@@ -40,6 +52,9 @@ WriteConsoleW:
     .globl GetCurrentProcess
 GetCurrentProcess:
     ud2
+    .globl GetExitCodeProcess
+GetExitCodeProcess:
+    ud2
     .globl GetCurrentProcessId
 GetCurrentProcessId:
     ud2
@@ -49,12 +64,33 @@ GetCurrentThread:
     .globl GetCurrentThreadId
 GetCurrentThreadId:
     ud2
+    .globl AreFileApisANSI
+AreFileApisANSI:
+    ud2
+    .globl GetUserDefaultLCID
+GetUserDefaultLCID:
+    ud2
+    .globl IsValidLocale
+IsValidLocale:
+    ud2
+    .globl GetLocaleInfoW
+GetLocaleInfoW:
+    ud2
+    .globl IsThreadAFiber
+IsThreadAFiber:
+    ud2
     .globl GetStartupInfoW
 GetStartupInfoW:
     ud2
     .globl GetSystemInfo
 GetSystemInfo:
     ud2
+    .globl GetConsoleOutputCP
+GetConsoleOutputCP:
+    ret
+    .globl IsValidCodePage
+IsValidCodePage:
+    ret
     .globl GetACP
 GetACP:
     ud2
@@ -82,11 +118,77 @@ FreeEnvironmentStringsW:
     .globl GetCurrentDirectoryW
 GetCurrentDirectoryW:
     ud2
+    .globl GetModuleHandleW
+GetModuleHandleW:
+    ud2
+    .globl GetModuleHandleExW
+GetModuleHandleExW:
+    ud2
     .globl GetModuleFileNameW
 GetModuleFileNameW:
     ud2
     .globl GetFileAttributesW
 GetFileAttributesW:
+    ud2
+    .globl GetFileAttributesExW
+GetFileAttributesExW:
+    ud2
+    .globl CreateFileW
+CreateFileW:
+    ud2
+    .globl CloseHandle
+CloseHandle:
+    ud2
+    .globl ReadFile
+ReadFile:
+    ud2
+    .globl GetFileSizeEx
+GetFileSizeEx:
+    ud2
+    .globl SetFilePointerEx
+SetFilePointerEx:
+    ud2
+    .globl GetFileTime
+GetFileTime:
+    ud2
+    .globl FileTimeToSystemTime
+FileTimeToSystemTime:
+    ud2
+    .globl SystemTimeToFileTime
+SystemTimeToFileTime:
+    ud2
+    .globl GetFullPathNameW
+GetFullPathNameW:
+    ud2
+    .globl GetFileSize
+GetFileSize:
+    ud2
+    .globl GetFileInformationByHandleEx
+GetFileInformationByHandleEx:
+    ud2
+    .globl GetFileInformationByHandle
+GetFileInformationByHandle:
+    ud2
+    .globl GetDriveTypeW
+GetDriveTypeW:
+    ud2
+    .globl GetLogicalDrives
+GetLogicalDrives:
+    ud2
+    .globl GetLogicalDriveStringsW
+GetLogicalDriveStringsW:
+    ud2
+    .globl FindFirstFileW
+FindFirstFileW:
+    ud2
+    .globl FindFirstFileExW
+FindFirstFileExW:
+    ud2
+    .globl FindNextFileW
+FindNextFileW:
+    ud2
+    .globl FindClose
+FindClose:
     ud2
 #else
     .globl win_probe
@@ -103,3 +205,23 @@ win_probe:
 .Lwin_bad_entry:
     ud2
 #endif
+
+    .globl SystemTimeToTzSpecificLocalTime
+SystemTimeToTzSpecificLocalTime:
+    ud2
+    .globl GetTimeZoneInformation
+GetTimeZoneInformation:
+    ud2
+    .globl CompareFileTime
+CompareFileTime:
+    ud2
+    /* Linker-only export: the loader binds the real guest implementation. */
+    .globl GetDateFormatW
+GetDateFormatW:
+    ud2
+    .globl IsProcessorFeaturePresent
+IsProcessorFeaturePresent:
+    ud2
+    .globl GetTimeFormatW
+GetTimeFormatW:
+    ud2

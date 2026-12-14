@@ -11,6 +11,8 @@
 #include "framebuffer.h"
 #ifdef DOOR_VM_DESKTOP
 #include "desktop_calculator.h"
+#include "fat16.h"
+#include "virtio_blk.h"
 #endif
 #ifdef DOOR_VM_KEYBOARD
 #include "keyboard.h"
@@ -22,6 +24,7 @@ typedef uint64_t Uintn;
 typedef Status (*AllocatePages)(uint32_t, uint32_t, Uintn, uint64_t *);
 typedef Status (*GetMemoryMap)(Uintn *, void *, Uintn *, Uintn *, uint32_t *);
 typedef Status (*ExitBootServices)(Handle, Uintn);
+typedef Status (*FreePool)(void *);
 typedef struct {
     uint32_t a;
     uint16_t b, c;
@@ -36,17 +39,24 @@ typedef struct {
     const GopInfo *info;
     Uintn info_size, base, frame_size;
 } GopMode;
-typedef struct {
-    void *query_mode, *set_mode, *blt;
+typedef struct Gop Gop;
+typedef Status (*GopQueryMode)(Gop *, uint32_t, Uintn *, GopInfo **);
+typedef Status (*GopSetMode)(Gop *, uint32_t);
+struct Gop {
+    GopQueryMode query_mode;
+    GopSetMode set_mode;
+    void *blt;
     const GopMode *mode;
-} Gop;
+};
 typedef struct {
     unsigned char header[24];
     void *raise_tpl, *restore_tpl;
     AllocatePages allocate_pages;
     void *free_pages;
     GetMemoryMap get_memory_map;
-    void *other_services[21];
+    void *allocate_pool;
+    FreePool free_pool;
+    void *other_services[19];
     ExitBootServices exit_boot_services;
     void *following_services[10];
     LocateProtocol locate_protocol;
@@ -57,6 +67,7 @@ typedef struct {
 } SystemTable;
 _Static_assert(offsetof(BootServices, allocate_pages) == 40, "UEFI layout");
 _Static_assert(offsetof(BootServices, get_memory_map) == 56, "UEFI layout");
+_Static_assert(offsetof(BootServices, free_pool) == 72, "UEFI layout");
 _Static_assert(offsetof(BootServices, exit_boot_services) == 232, "UEFI layout");
 _Static_assert(offsetof(BootServices, locate_protocol) == 320, "UEFI layout");
 _Static_assert(offsetof(Gop, mode) == 24 && offsetof(GopMode, base) == 24 &&
@@ -80,17 +91,68 @@ static bool desktop_active, terminal_open, calc_open, start_open;
 static unsigned start_selected;
 static bool terminal_hidden, calc_hidden;
 static DoorCalculator calculator;
+static DoorFilesView files_view;
+static DoorFat16 files_volume;
+static PagePool *files_pool;
+static unsigned files_reads;
+enum { DOOR_FILES_DEPTH = 4 };
+static unsigned files_parent_offsets[DOOR_FILES_DEPTH];
+static bool files_open, files_scroll_drag, shortcuts_open;
 enum DoorApp { APP_NONE, APP_TERMINAL, APP_CALC };
 static enum DoorApp front_app, reveal_previous;
 static unsigned reveal_mask;
 static DoorWindow terminal_window, calc_window;
 static bool dragging, drag_moved;
 static int drag_x, drag_y;
+static bool keyboard_move;
+static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
 static uint64_t desktop_conventional_pages;
 static int desktop_focus = -1;
-static bool pointer_ready, pointer_left;
+static bool keyboard_ready, pointer_ready, pointer_left;
 #endif
+#endif
+
+static bool read_gop_frame(const Gop *gop) {
+    const GopMode *mode = gop->mode;
+    if (!mode || mode->current >= mode->max_mode || !mode->info ||
+        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return false;
+    boot_frame.base = mode->base;
+    boot_frame.bytes = mode->frame_size;
+    boot_frame.width = mode->info->width;
+    boot_frame.height = mode->info->height;
+    boot_frame.stride = mode->info->stride;
+    boot_frame.format = mode->info->format;
+    uint64_t span;
+    return door_frame_span(&boot_frame, &span);
+}
+
+#ifdef DOOR_DESKTOP_FHD
+enum { FHD_WIDTH = 1920, FHD_HEIGHT = 1080, GOP_MODE_SCAN_LIMIT = 256 };
+
+static void prefer_full_hd(BootServices *boot, Gop *gop) {
+    if (!gop->mode || !gop->query_mode || !gop->set_mode || !boot->free_pool) return;
+    const uint32_t previous = gop->mode->current, count = gop->mode->max_mode;
+    const bool previous_valid = read_gop_frame(gop);
+    if (previous_valid && boot_frame.width == FHD_WIDTH && boot_frame.height == FHD_HEIGHT) return;
+    for (uint32_t index = 0; index < count && index < GOP_MODE_SCAN_LIMIT; ++index) {
+        if (index == previous) continue;
+        Uintn size = 0;
+        GopInfo *info = NULL;
+        if (gop->query_mode(gop, index, &size, &info) || !info) continue;
+        const bool direct = size >= sizeof(*info) && !info->version &&
+            info->width == FHD_WIDTH && info->height == FHD_HEIGHT &&
+            info->format <= DOOR_PIXEL_BGR && info->stride >= FHD_WIDTH && info->stride <= 8192;
+        if (boot->free_pool(info)) return;
+        if (!direct) continue;
+        const Status change = gop->set_mode(gop, index);
+        if (!change && read_gop_frame(gop) &&
+            boot_frame.width == FHD_WIDTH && boot_frame.height == FHD_HEIGHT) return;
+        if (previous_valid && gop->mode && gop->mode->current != previous)
+            (void)gop->set_mode(gop, previous);
+        return;
+    }
+}
 #endif
 
 static void capture_frame(BootServices *boot) {
@@ -98,15 +160,11 @@ static void capture_frame(BootServices *boot) {
                                  {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}};
     void *interface = NULL;
     if (boot->locate_protocol(&guid, NULL, &interface) || !interface) return;
-    const GopMode *mode = ((const Gop *)interface)->mode;
-    if (!mode || mode->current >= mode->max_mode || !mode->info ||
-        mode->info_size < sizeof(GopInfo) || mode->info->version != 0) return;
-    boot_frame.base = mode->base;
-    boot_frame.bytes = mode->frame_size;
-    boot_frame.width = mode->info->width;
-    boot_frame.height = mode->info->height;
-    boot_frame.stride = mode->info->stride;
-    boot_frame.format = mode->info->format;
+    Gop *gop = interface;
+#ifdef DOOR_DESKTOP_FHD
+    prefer_full_hd(boot, gop);
+#endif
+    if (!read_gop_frame(gop)) boot_frame.base = 0;
 }
 #endif
 
@@ -155,16 +213,40 @@ static void desktop_paint_app(const DoorFrame *draw, enum DoorApp app, bool acti
     }
 }
 
+enum { ARRANGE_GAP = 24, ARRANGE_MARGIN = 8 };
+static bool desktop_can_arrange(void) {
+    return !start_open && terminal_open && !terminal_hidden && calc_open && !calc_hidden &&
+           boot_frame.width >= terminal_window.w + calc_window.w + ARRANGE_GAP + 2 * ARRANGE_MARGIN;
+}
+
+static enum DoorApp desktop_hit_app(unsigned x, unsigned y);
+
+static int desktop_dock_hint(void) {
+    if (!pointer_ready || start_open || files_open || shortcuts_open || dragging || keyboard_move ||
+        desktop_hit_app(pointer_x, pointer_y) != APP_NONE) return -1;
+    const int task = door_frame_desktop_task_hit(&boot_frame, pointer_x, pointer_y);
+    return task == 5 || task == 6 ? task : -1;
+}
+
 static void desktop_paint(const DoorFrame *draw) {
-    door_frame_desktop(draw, desktop_page, desktop_conventional_pages);
+    door_frame_desktop(draw, desktop_page, desktop_conventional_pages, keyboard_ready, pointer_ready);
+    door_frame_files_entry(draw);
+    door_frame_shortcuts_button(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
     if (reveal_mask) door_frame_desktop_reveal(draw, true);
+    if (desktop_can_arrange()) door_frame_desktop_arrange(draw, true);
     if (terminal_open) door_frame_desktop_task(draw, 2, front_app == APP_TERMINAL && !start_open, terminal_hidden);
     if (calc_open) door_frame_desktop_task(draw, 3, front_app == APP_CALC && !start_open, calc_hidden);
+    const int hint = desktop_dock_hint();
+    if (hint >= 0) door_frame_desktop_hint(draw, (unsigned)hint,
+                                           hint == 5 ? reveal_mask != 0 : desktop_can_arrange());
     if (terminal_open && !terminal_hidden && front_app != APP_TERMINAL) desktop_paint_app(draw, APP_TERMINAL, false);
     if (calc_open && !calc_hidden && front_app != APP_CALC) desktop_paint_app(draw, APP_CALC, false);
     desktop_paint_app(draw, front_app, !start_open);
+    if (keyboard_move) door_frame_window_move_hint(draw, desktop_window(front_app));
     if (start_open) door_frame_start_menu(draw, start_selected);
+    if (files_open) door_frame_files(draw, &files_view);
+    if (shortcuts_open) door_frame_shortcuts_panel(draw, files_open);
 }
 
 static void desktop_refresh_frame(const DoorFrame *draw) {
@@ -175,14 +257,93 @@ static void desktop_refresh_frame(const DoorFrame *draw) {
 
 static void desktop_refresh(void) { desktop_refresh_frame(&boot_frame); }
 
+static void desktop_refresh_dock_hint(void) {
+    DoorFrame dirty;
+    door_frame_desktop_hint_damage(&boot_frame, &dirty);
+    desktop_refresh_frame(&dirty);
+}
+
+static void desktop_arrange(void) {
+    if (!desktop_can_arrange() || dragging) {
+        serial_write("DOOR_WINDOWS_ARRANGE_UNAVAILABLE\r\n");
+        return;
+    }
+    const unsigned total = terminal_window.w + calc_window.w + ARRANGE_GAP;
+    const unsigned tall = terminal_window.h > calc_window.h ? terminal_window.h : calc_window.h;
+    const int x = (int)(boot_frame.width - total) / 2, y = (int)(boot_frame.height - tall) / 2;
+    /* Update both geometries before painting. Neither focus nor app content changes. */
+    const bool left = door_frame_window_move(&boot_frame, &terminal_window, x, y);
+    const bool right = door_frame_window_move(&boot_frame, &calc_window,
+                                               x + (int)terminal_window.w + ARRANGE_GAP, y);
+    if (left || right) desktop_refresh();
+    serial_write("DOOR_WINDOWS_ARRANGED\r\n");
+}
+
+static bool desktop_position(DoorWindow *win, int x, int y, bool repaint) {
+    const DoorWindow before = *win;
+    const bool moved = door_frame_window_move(&boot_frame, win, x, y);
+    if (repaint || moved) {
+        DoorFrame dirty;
+        door_frame_window_damage(&boot_frame, &dirty, &before, win);
+        desktop_refresh_frame(&dirty);
+    }
+    return moved;
+}
+
+static void desktop_end_keyboard_move(bool cancel) {
+    DoorWindow *win = desktop_window(front_app);
+    keyboard_move = false;
+    desktop_position(win, cancel ? move_origin_x : (int)win->x,
+                     cancel ? move_origin_y : (int)win->y, true);
+    if (desktop_dock_hint() >= 0) desktop_refresh_dock_hint();
+    serial_write(cancel ? "DOOR_KEY_MOVE_CANCELLED\r\n" : "DOOR_KEY_MOVE_CONFIRMED\r\n");
+}
+
+static void desktop_keyboard_move(int key) {
+    enum { STEP = 24 };
+    DoorWindow *win = desktop_window(front_app);
+    int x = (int)win->x, y = (int)win->y;
+    switch (key) {
+    case DOOR_KEY_UP: y -= STEP; break;
+    case DOOR_KEY_DOWN: y += STEP; break;
+    case DOOR_KEY_LEFT: x -= STEP; break;
+    case DOOR_KEY_RIGHT: x += STEP; break;
+    case DOOR_KEY_HOME:
+        x = (int)(boot_frame.width - win->w) / 2;
+        y = (int)(boot_frame.height - win->h) / 2;
+        if (desktop_position(win, x, y, false)) serial_write("DOOR_KEY_MOVE_CENTERED\r\n");
+        return;
+    case DOOR_KEY_PAGE_UP: case DOOR_KEY_PAGE_DOWN:
+        /* Use the same bounds as pointer and arrow movement. */
+        y = key == DOOR_KEY_PAGE_UP ? 0 : (int)boot_frame.height;
+        if (desktop_position(win, x, y, false))
+            serial_write(key == DOOR_KEY_PAGE_UP ? "DOOR_KEY_MOVE_TOP\r\n" : "DOOR_KEY_MOVE_BOTTOM\r\n");
+        return;
+    case 27: desktop_end_keyboard_move(true); return;
+    case '\r': case DOOR_KEY_F7: desktop_end_keyboard_move(false); return;
+    default: return; /* Do not edit the foreground application while moving it. */
+    }
+    if (desktop_position(win, x, y, false)) serial_write("DOOR_KEY_MOVE_STEP\r\n");
+}
+
 static void desktop_cycle_focus(bool backwards) {
-    if (desktop_focus < 0) desktop_focus = backwards ? 3 : 0;
-    else desktop_focus = (desktop_focus + (backwards ? 3 : 1)) % 4;
+    /* Sidebar controls, dock launchers and the shortcut guide. */
+    static const struct { int control; const char *marker; } order[] = {
+        {0, "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n"},
+        {1, "DOOR_DESKTOP_FOCUS_SYSTEM\r\n"},
+        {DOOR_FOCUS_FILES, "DOOR_DESKTOP_FOCUS_FILES\r\n"},
+        {2, "DOOR_DESKTOP_FOCUS_TERMINAL\r\n"},
+        {3, "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n"},
+        {DOOR_FOCUS_SHORTCUTS, "DOOR_DESKTOP_FOCUS_SHORTCUTS\r\n"},
+    };
+    const unsigned count = sizeof order / sizeof order[0];
+    unsigned index = 0;
+    while (index < count && order[index].control != desktop_focus) ++index;
+    if (index == count) index = backwards ? count - 1 : 0;
+    else index = (index + (backwards ? count - 1 : 1)) % count;
+    desktop_focus = order[index].control;
     desktop_refresh();
-    serial_write(desktop_focus == 3 ? "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n" :
-                 desktop_focus == 2 ? "DOOR_DESKTOP_FOCUS_TERMINAL\r\n" :
-                 desktop_focus == 1 ? "DOOR_DESKTOP_FOCUS_SYSTEM\r\n" :
-                                      "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n");
+    serial_write(order[index].marker);
 }
 
 static void desktop_raise(enum DoorApp app) {
@@ -225,6 +386,13 @@ static void desktop_toggle_start(void) {
     serial_write(start_open ? "DOOR_START_OPEN\r\n" : "DOOR_START_CLOSED\r\n");
 }
 
+static void desktop_start_select(unsigned item) {
+    if (start_selected == item) return;
+    start_selected = item;
+    desktop_refresh();
+    serial_write("DOOR_START_FOCUS\r\n");
+}
+
 static void desktop_action(int action) {
     if (action == 4) { desktop_toggle_start(); return; }
     if (action < 0 || action > 3) return;
@@ -259,6 +427,14 @@ static void desktop_action(int action) {
         desktop_refresh();
         serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
     }
+}
+
+static void desktop_switch_open_app(void) {
+    enum DoorApp target = APP_NONE;
+    if (reveal_mask) target = reveal_previous;
+    else if (calc_open && front_app != APP_CALC) target = APP_CALC;
+    else if (terminal_open && front_app != APP_TERMINAL) target = APP_TERMINAL;
+    if (target != APP_NONE) desktop_action(target == APP_TERMINAL ? 2 : 3);
 }
 
 static int desktop_close_terminal(void) {
@@ -320,17 +496,433 @@ static void desktop_reveal(void) {
     }
 }
 
+static bool files_read_sector(void *context, uint32_t lba, unsigned char *out) {
+    if (!files_reads) return false;
+    --files_reads;
+    return door_block_read(context, lba, out) == DOOR_BLOCK_OK;
+}
+
+static bool files_before(const DoorFileRow *a, const DoorFileRow *b) {
+    if (files_view.order == FILES_DISK_ORDER) return a->media_order < b->media_order;
+    if (a->directory != b->directory) return a->directory;
+    if (files_view.order == FILES_SIZE_ORDER && !a->directory && a->bytes != b->bytes)
+        return a->bytes > b->bytes;
+    if (files_view.order == FILES_DATE_ORDER && a->modified_date != b->modified_date)
+        return a->modified_date > b->modified_date;
+    for (unsigned i = 0; i < sizeof a->name; ++i) {
+        if (a->name[i] != b->name[i])
+            return (unsigned char)a->name[i] < (unsigned char)b->name[i];
+        if (!a->name[i]) break;
+    }
+    return a->media_order < b->media_order;
+}
+
+static void files_sort_rows(void) {
+    /* Insertion sort over at most 48 local rows. No additional FAT reads. */
+    for (unsigned i = 1; i < files_view.count; ++i) {
+        const DoorFileRow row = files_view.rows[i];
+        unsigned j = i;
+        while (j && files_before(&row, &files_view.rows[j-1])) {
+            files_view.rows[j] = files_view.rows[j-1];
+            --j;
+        }
+        files_view.rows[j] = row;
+    }
+}
+
+static void files_list(void) {
+    files_view.count = files_view.offset = files_view.selected = 0;
+    files_view.limited = false;
+    files_view.readable = false;
+    if (!files_view.ready) return;
+    files_reads = 160;
+    DoorFatDirectory dir;
+    DoorFatStatus status = door_fat_directory_open(&files_volume, files_view.path, &dir);
+    if (status != DOOR_FAT_OK) return;
+    DoorFatDirEntry entry;
+    while ((status = door_fat_directory_next(&dir, &entry)) == DOOR_FAT_OK) {
+        if (files_view.count == DOOR_FILES_CAP) { files_view.limited = true; break; }
+        DoorFileRow *row = files_view.rows + files_view.count++;
+        row->media_order = files_view.count - 1;
+        for (unsigned i = 0; i < sizeof row->name; ++i) row->name[i] = entry.name[i];
+        row->directory = (entry.meta.attributes & DOOR_FAT_ATTR_DIRECTORY) != 0;
+        row->bytes = entry.meta.size;
+        row->modified_date = door_frame_files_date_valid(entry.meta.modified_date)
+            ? entry.meta.modified_date : 0;
+    }
+    files_view.readable = files_view.limited || status == DOOR_FAT_MISSING;
+    if (!files_view.readable) files_view.count = 0;
+    if (files_view.order != FILES_DISK_ORDER) files_sort_rows();
+}
+
+static void files_toggle(void) {
+    files_scroll_drag = false;
+    if (files_open) {
+        files_open = false;
+        desktop_refresh();
+        serial_write("DOOR_FILES_CLOSED\r\n");
+        return;
+    }
+    if (dragging || keyboard_move || !files_pool) return;
+    start_open = false;
+    files_open = true;
+    files_view.path[0] = 0;
+    files_view.preview = FILES_LIST;
+    files_view.order = FILES_DISK_ORDER;
+    files_reads = 160;
+    files_view.ready = door_fat_mount(&files_volume, files_read_sector, files_pool) == DOOR_FAT_OK;
+    files_list();
+    desktop_refresh();
+    serial_write(files_view.ready ? "DOOR_FILES_ROOT\r\n" : "DOOR_FILES_NO_VOLUME\r\n");
+}
+
+static void files_focus(unsigned row) {
+    files_view.selected = row;
+    if (row < files_view.offset) files_view.offset = row;
+    else if (row >= files_view.offset + DOOR_FILES_ROWS) files_view.offset = row + 1 - DOOR_FILES_ROWS;
+}
+
+static void files_change_order(enum DoorFilesOrder order) {
+    if (!files_view.count || order == files_view.order) return;
+    const unsigned identity = files_view.rows[files_view.selected].media_order;
+    files_view.order = order;
+    files_sort_rows();
+    const unsigned max_offset = files_view.count > DOOR_FILES_ROWS
+        ? files_view.count - DOOR_FILES_ROWS : 0;
+    if (files_view.offset > max_offset) files_view.offset = max_offset;
+    for (unsigned i = 0; i < files_view.count; ++i)
+        if (files_view.rows[i].media_order == identity) { files_focus(i); break; }
+    desktop_refresh();
+    serial_write(order == FILES_NAME_ORDER ? "DOOR_FILES_SORT_NAME\r\n" :
+                 order == FILES_SIZE_ORDER ? "DOOR_FILES_SORT_SIZE\r\n" :
+                 order == FILES_DATE_ORDER ? "DOOR_FILES_SORT_DATE\r\n" : "DOOR_FILES_SORT_DISK\r\n");
+}
+
+enum DoorFilesDestination { FILES_ENTER, FILES_PARENT, FILES_ROOT, FILES_ANCESTOR };
+
+static void files_navigate(enum DoorFilesDestination destination, unsigned ancestor) {
+    const bool up = destination != FILES_ENTER;
+    unsigned end = 0, level = 0;
+    char *path = files_view.path;
+    while (path[end]) { if (path[end] == '/') ++level; ++end; }
+    char child[sizeof files_view.rows[0].name];
+    if (up) {
+        if (!end) return;
+        unsigned start = end;
+        if (destination == FILES_ROOT || destination == FILES_ANCESTOR) {
+            // Read just the chosen parent; retain the child and its viewport.
+            const unsigned target = destination == FILES_ROOT ? 0 : ancestor;
+            if (destination == FILES_ANCESTOR && (!target || target > level)) return;
+            level = start = 0;
+            while (level < target) {
+                while (path[start] != '/') ++start;
+                ++start;
+                ++level;
+            }
+            end = start;
+            while (path[end] && path[end] != '/') ++end;
+        } else {
+            while (start && path[start-1] != '/') --start;
+        }
+        if (end - start >= sizeof child || level >= DOOR_FILES_DEPTH) return;
+        for (unsigned i = 0; i < end - start; ++i) child[i] = path[start+i];
+        child[end-start] = 0;
+        path[start ? start-1 : 0] = 0;
+    } else {
+        if (files_view.selected >= files_view.count) return;
+        const DoorFileRow *row = files_view.rows + files_view.selected;
+        const unsigned depth = end ? level + 1 : 0;
+        if (!row->directory || depth >= DOOR_FILES_DEPTH) return;
+        unsigned len = 0;
+        while (row->name[len]) ++len;
+        if (end + (end != 0) + len >= sizeof files_view.path) return;
+        files_parent_offsets[depth] = files_view.offset;
+        if (end) path[end++] = '/';
+        for (unsigned i = 0; i <= len; ++i) path[end+i] = row->name[i];
+    }
+    files_list();
+    if (up) {
+        // A failed/limited read may not contain the child. Keep the default
+        // first row in that case; never restore a stale row index.
+        for (unsigned i = 0; i < files_view.count; ++i) {
+            const DoorFileRow *row = files_view.rows + i;
+            if (!row->directory) continue;
+            unsigned j = 0;
+            while (child[j] && child[j] == row->name[j]) ++j;
+            if (child[j] || row->name[j]) continue;
+            const unsigned max_offset = files_view.count > DOOR_FILES_ROWS
+                ? files_view.count - DOOR_FILES_ROWS : 0;
+            const unsigned previous = files_parent_offsets[level];
+            files_view.offset = previous < max_offset ? previous : max_offset;
+            files_focus(i);
+            break;
+        }
+    }
+    desktop_refresh();
+    serial_write(destination == FILES_ROOT ? "DOOR_FILES_TO_ROOT\r\n" :
+                 destination == FILES_ANCESTOR ? "DOOR_FILES_ANCESTOR\r\n" :
+                 up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
+}
+
+static void files_refresh_body(void) {
+    DoorFrame region;
+    door_frame_files_body_damage(&boot_frame, &region);
+    door_frame_pointer_hide(&boot_frame);
+    door_frame_files(&region, &files_view);
+    if (pointer_ready) door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
+}
+
+static void files_select(unsigned row) {
+    if (row == files_view.selected) return;
+    files_focus(row);
+    files_refresh_body();
+}
+
+static void files_page(bool down) {
+    if (!files_view.count) return;
+    const unsigned current = files_view.selected, last = files_view.count - 1;
+    const unsigned next = down
+        ? (last - current < DOOR_FILES_ROWS ? last : current + DOOR_FILES_ROWS)
+        : (current < DOOR_FILES_ROWS ? 0 : current - DOOR_FILES_ROWS);
+    if (next != current) files_select(next);
+    serial_write(down ? "DOOR_FILES_PAGE_DOWN\r\n" : "DOOR_FILES_PAGE_UP\r\n");
+}
+
+static void files_seek(unsigned pixel) {
+    if (files_view.count <= DOOR_FILES_ROWS) return;
+    const unsigned last = files_view.count - DOOR_FILES_ROWS;
+    const unsigned span = DOOR_FILES_TRACK_H - 1;
+    const unsigned next = (pixel * last + span / 2) / span;
+    if (next == files_view.offset) return;
+    files_view.offset = next;
+    if (files_view.selected < next) files_view.selected = next;
+    else if (files_view.selected >= next + DOOR_FILES_ROWS)
+        files_view.selected = next + DOOR_FILES_ROWS - 1;
+    files_refresh_body();
+    serial_write("DOOR_FILES_LIST_SCROLL\r\n");
+}
+
+// Cycle through the visible directory model, not the underlying disk.
+static void files_jump_to_letter(int key) {
+    unsigned row = files_view.selected;
+    const unsigned count = files_view.count;
+    if (!count || row >= count) return;
+    const int letter = key >= 'a' && key <= 'z' ? key - 'a' + 'A' : key;
+    for (unsigned seen = 0; seen < count; ++seen) {
+        if (++row == count) row = 0;
+        if (files_view.rows[row].name[0] != letter) continue;
+        if (row != files_view.selected) files_select(row);
+        serial_write("DOOR_FILES_LETTER_MATCH\r\n");
+        return;
+    }
+    serial_write("DOOR_FILES_LETTER_MISS\r\n");
+}
+
+static void files_back_from_preview(void) {
+    files_view.preview = FILES_LIST;
+    desktop_refresh();
+    serial_write("DOOR_FILES_PREVIEW_CLOSED\r\n");
+}
+
+static void files_set_preview_top(unsigned next) {
+    if (next != files_view.preview_top) {
+        files_view.preview_top = next;
+        files_refresh_body();
+    }
+    serial_write("DOOR_FILES_PREVIEW_SCROLL\r\n");
+}
+
+static void files_zoom_preview(void) {
+    if (files_view.preview != FILES_TEXT || !files_view.preview_lines) return;
+    door_files_toggle_text_zoom(&files_view);
+    desktop_refresh();
+    serial_write(files_view.large_text ? "DOOR_FILES_ZOOM_LARGE\r\n" : "DOOR_FILES_ZOOM_NORMAL\r\n");
+}
+
+static void files_scroll_preview(int key) {
+    const unsigned rows = door_files_preview_rows(&files_view);
+    if (files_view.preview != FILES_TEXT || files_view.preview_lines <= rows) return;
+    const unsigned last = files_view.preview_lines - rows, old = files_view.preview_top;
+    unsigned next = old;
+    if (key == DOOR_KEY_HOME) next = 0;
+    else if (key == DOOR_KEY_END) next = last;
+    else if (key == DOOR_KEY_UP || key == DOOR_KEY_PAGE_UP) {
+        const unsigned step = key == DOOR_KEY_UP ? 1 : rows;
+        next = old < step ? 0 : old - step;
+    } else if (key == DOOR_KEY_DOWN || key == DOOR_KEY_PAGE_DOWN) {
+        const unsigned step = key == DOOR_KEY_DOWN ? 1 : rows;
+        next = last - old < step ? last : old + step;
+    } else return;
+    files_set_preview_top(next);
+}
+
+/* FAT16 exposes canonical short names here. Only explicit text types
+   are eligible; the UTF-8 and control-character checks still apply. */
+static bool files_preview_name(const char *name, unsigned len) {
+    static const char types[][4] = {"TXT", "LOG", "MD", "CSV", "INI"};
+    for (unsigned type = 0; type < sizeof types / sizeof types[0]; ++type) {
+        const char *extension = types[type];
+        const unsigned width = extension[2] ? 3 : 2;
+        if (len <= width + 1 || name[len-width-1] != '.') continue;
+        unsigned i = 0;
+        while (i < width && name[len-width+i] == extension[i]) ++i;
+        if (i == width) return true;
+    }
+    return false;
+}
+
+static void files_open_selected(void) {
+    if (files_view.selected >= files_view.count) return;
+    const DoorFileRow *row = files_view.rows + files_view.selected;
+    if (row->directory) { files_navigate(FILES_ENTER, 0); return; }
+    unsigned len = 0;
+    while (row->name[len]) ++len;
+    files_view.copied = 0;
+    files_view.preview_top = files_view.preview_lines = 0;
+    files_view.more_text = false;
+    /* Keep the accessibility preference in RAM across documents. Only
+       the reading position and contents belong to the previous file. */
+    files_view.preview = FILES_UNSUPPORTED;
+    if (files_preview_name(row->name, len)) {
+        char path[sizeof files_view.path + sizeof row->name + 1];
+        unsigned n = 0;
+        while (files_view.path[n]) { path[n] = files_view.path[n]; ++n; }
+        if (n) path[n++] = '/';
+        for (unsigned i = 0; i <= len; ++i) path[n+i] = row->name[i];
+        files_reads = 160;
+        uint32_t bytes = 0;
+        size_t copied = 0;
+        if (door_fat_prefix(&files_volume, path, files_view.prefix, sizeof files_view.prefix,
+                            &copied, &bytes) == DOOR_FAT_OK) {
+            if (door_files_prepare_text(&files_view, copied, bytes))
+                files_view.preview = FILES_TEXT;
+        } else files_view.preview = FILES_READ_ERROR;
+    }
+    desktop_refresh();
+    serial_write(files_view.preview == FILES_TEXT ? "DOOR_FILES_PREVIEW_TEXT\r\n" :
+                 files_view.preview == FILES_READ_ERROR ? "DOOR_FILES_PREVIEW_ERROR\r\n" :
+                                                          "DOOR_FILES_PREVIEW_UNSUPPORTED\r\n");
+}
+
+static bool files_track_hit(unsigned x, unsigned y, unsigned left, unsigned top) {
+    const bool scrollable = files_view.preview == FILES_LIST
+        ? files_view.count > DOOR_FILES_ROWS
+        : files_view.preview == FILES_TEXT &&
+          files_view.preview_lines > door_files_preview_rows(&files_view);
+    return scrollable && x >= left+DOOR_FILES_TRACK_X &&
+        x < left+DOOR_FILES_TRACK_X+DOOR_FILES_TRACK_W &&
+        y >= top+DOOR_FILES_TRACK_Y && y < top+DOOR_FILES_TRACK_Y+DOOR_FILES_TRACK_H;
+}
+
+static void files_track_seek(unsigned y, bool click) {
+    const unsigned start = (boot_frame.height-DOOR_FILES_HEIGHT)/2+DOOR_FILES_TRACK_Y;
+    const unsigned span = DOOR_FILES_TRACK_H-1;
+    const unsigned pixel = y < start ? 0 : y - start > span ? span : y - start;
+    if (files_view.preview == FILES_LIST) files_seek(pixel);
+    else if (files_view.preview == FILES_TEXT) {
+        const unsigned rows = door_files_preview_rows(&files_view);
+        if (files_view.preview_lines <= rows) return;
+        const unsigned last = files_view.preview_lines - rows;
+        const unsigned next = (pixel * last + span / 2) / span;
+        if (click || next != files_view.preview_top) files_set_preview_top(next);
+    }
+}
+
+static void desktop_start_activate(unsigned item) {
+    if (item == DOOR_START_FILES) files_toggle();
+    else if (item < DOOR_START_ITEMS) desktop_action(1 + (int)item);
+}
+
+static void desktop_toggle_shortcuts(void) {
+    if (!shortcuts_open && (start_open || dragging || keyboard_move)) return;
+    files_scroll_drag = false;
+    shortcuts_open = !shortcuts_open;
+    desktop_refresh();
+    serial_write(shortcuts_open ? "DOOR_SHORTCUTS_OPEN\r\n" : "DOOR_SHORTCUTS_CLOSED\r\n");
+}
+
 static int desktop_click(unsigned x, unsigned y) {
+    if (shortcuts_open) {
+        if (door_frame_shortcuts_hit(&boot_frame, true, x, y)) desktop_toggle_shortcuts();
+        return -1;
+    }
+    if (files_open) {
+        const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
+        const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
+        if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (door_frame_files_help_hit(&boot_frame, x, y)) desktop_toggle_shortcuts();
+        else if (files_view.preview == FILES_TEXT && x >= left+DOOR_FILES_ZOOM_X &&
+                 x < left+DOOR_FILES_ZOOM_X+DOOR_FILES_ZOOM_W && y >= top+DOOR_FILES_ROOT_Y &&
+                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)
+            files_zoom_preview();
+        else if (files_view.preview == FILES_LIST && files_view.count &&
+                 x >= left+DOOR_FILES_OPEN_X && x < left+DOOR_FILES_OPEN_X+DOOR_FILES_OPEN_W &&
+                 y >= top+DOOR_FILES_ROOT_Y && y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)
+            files_open_selected();
+        else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_ROOT_X &&
+                 x < left+DOOR_FILES_ROOT_X+DOOR_FILES_ROOT_W && y >= top+DOOR_FILES_ROOT_Y &&
+                 y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) files_navigate(FILES_ROOT, 0);
+        else if (x >= left+592 && x < left+664 && y >= top+64 && y < top+88) {
+            if (files_view.preview != FILES_LIST) files_back_from_preview();
+            else files_navigate(FILES_PARENT, 0);
+        } else if (files_view.preview == FILES_LIST && x >= left+DOOR_FILES_PATH_X-2 &&
+                   x < left+DOOR_FILES_ROOT_X && y >= top+DOOR_FILES_ROOT_Y &&
+                   y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H) {
+            const unsigned ancestor = door_frame_files_ancestor(&files_view, x-left);
+            if (ancestor) files_navigate(FILES_ANCESTOR, ancestor);
+        } else if (files_view.preview == FILES_LIST && y >= top+DOOR_FILES_SORT_Y &&
+                   y < top+DOOR_FILES_SORT_Y+DOOR_FILES_SORT_H) {
+            if (x >= left+DOOR_FILES_SORT_NAME_X && x < left+DOOR_FILES_SORT_NAME_X+DOOR_FILES_SORT_NAME_W)
+                files_change_order(files_view.order == FILES_NAME_ORDER ? FILES_DISK_ORDER : FILES_NAME_ORDER);
+            else if (x >= left+DOOR_FILES_SORT_DATE_X && x < left+DOOR_FILES_SORT_DATE_X+DOOR_FILES_SORT_DATE_W)
+                files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : FILES_DATE_ORDER);
+            else if (x >= left+DOOR_FILES_SORT_SIZE_X && x < left+DOOR_FILES_SORT_SIZE_X+DOOR_FILES_SORT_SIZE_W)
+                files_change_order(files_view.order == FILES_SIZE_ORDER ? FILES_DISK_ORDER : FILES_SIZE_ORDER);
+        } else if (y >= top+DOOR_FILES_PAGE_Y && y < top+DOOR_FILES_PAGE_Y+DOOR_FILES_PAGE_H) {
+            const bool prev = x >= left+DOOR_FILES_PREV_X && x < left+DOOR_FILES_PREV_X+DOOR_FILES_PAGE_W;
+            const bool next = x >= left+DOOR_FILES_NEXT_X && x < left+DOOR_FILES_NEXT_X+DOOR_FILES_PAGE_W;
+            if (prev || next) {
+                if (files_view.preview == FILES_LIST) files_page(next);
+                else if (door_files_preview_can_page(&files_view, next))
+                    files_scroll_preview(next ? DOOR_KEY_PAGE_DOWN : DOOR_KEY_PAGE_UP);
+            }
+        } else if (files_track_hit(x, y, left, top)) {
+            files_scroll_drag = true;
+            files_track_seek(y, true);
+        } else if (files_view.preview != FILES_LIST) return -1;
+        else if (x >= left+24 &&
+                   x < left+(files_view.count > DOOR_FILES_ROWS ? DOOR_FILES_TRACK_X-8 : 672) &&
+                   y >= top+120 && y < top+330) {
+            const unsigned row = files_view.offset + (y-top-120)/30;
+            /* Ignore the gap between rendered rows. A click changes
+               focus only; activation uses the explicit Open command. */
+            if (row < files_view.count && (y-top-120)%30 < 27) {
+                files_select(row);
+                serial_write("DOOR_FILES_MOUSE_SELECTED\r\n");
+            }
+        }
+        return -1;
+    }
     if (start_open) {
         const int item = door_frame_start_hit(&boot_frame, x, y);
-        if (item >= 0) desktop_action(item);
+        if (item >= 0) desktop_start_activate((unsigned)item);
         else desktop_toggle_start();
         return -1;
     }
     const enum DoorApp app = desktop_hit_app(x, y);
     if (app == APP_NONE) {
+        if (door_frame_shortcuts_hit(&boot_frame, false, x, y)) {
+            desktop_toggle_shortcuts();
+            return -1;
+        }
+        const unsigned left = (boot_frame.width-768)/2, top = (boot_frame.height-472)/2;
+        if (x >= left+12 && x < left+152 && y >= top+314 && y < top+348) {
+            files_toggle();
+            return -1;
+        }
         const int task = door_frame_desktop_task_hit(&boot_frame, x, y);
-        if (task == 5) desktop_reveal();
+        if (task == 6) desktop_arrange();
+        else if (task == 5) desktop_reveal();
         else if ((task == 2 && front_app == APP_TERMINAL) ||
                  (task == 3 && front_app == APP_CALC)) desktop_minimize();
         else desktop_action(door_frame_desktop_hit(&boot_frame, x, y));
@@ -361,32 +953,102 @@ static int console_read(void) {
         const unsigned x = pointer_clamp((int)pointer_x + mouse.dx, boot_frame.width);
         const unsigned y = pointer_clamp((int)pointer_y + mouse.dy, boot_frame.height);
         const bool new_position = x != pointer_x || y != pointer_y;
+        const int previous_hint = desktop_dock_hint();
         pointer_x = x;
         pointer_y = y;
         const bool click = mouse.left && !pointer_left;
         pointer_left = mouse.left;
-        if (dragging) {
+        if (files_open && files_scroll_drag) {
+            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
+            if (!mouse.left) files_scroll_drag = false;
+            else if (new_position) files_track_seek(y, false);
+        } else if (dragging) {
             DoorWindow *win = desktop_window(front_app);
-            const DoorWindow before = *win;
-            if (door_frame_window_move(&boot_frame, win, (int)x - drag_x, (int)y - drag_y)) {
-                DoorFrame dirty;
-                door_frame_window_damage(&boot_frame, &dirty, &before, win);
+            if (desktop_position(win, (int)x - drag_x, (int)y - drag_y, false)) {
                 drag_moved = true;
-                desktop_refresh_frame(&dirty);
             } else if (new_position) door_frame_pointer_show(&boot_frame, x, y);
             if (!mouse.left) {
                 dragging = false;
+                if (desktop_dock_hint() >= 0) desktop_refresh_dock_hint();
                 if (drag_moved) serial_write("DOOR_WINDOW_MOVED\r\n");
             }
         } else {
-            if (new_position) door_frame_pointer_show(&boot_frame, x, y);
-            if (click) {
+            if (new_position && previous_hint != desktop_dock_hint()) {
+                desktop_refresh_dock_hint();
+            } else if (new_position) {
+                const int item = start_open ? door_frame_start_hit(&boot_frame, x, y) : -1;
+                if (item >= 0 && (unsigned)item != start_selected)
+                    desktop_start_select((unsigned)item);
+                else door_frame_pointer_show(&boot_frame, x, y);
+            }
+            if (click && keyboard_move) {
+                desktop_end_keyboard_move(true);
+            } else if (click) {
                 int event = desktop_click(x, y);
                 if (event >= 0) return event;
             }
         }
     }
     if (desktop_active && key >= 0) {
+        if (keyboard_move) { desktop_keyboard_move(key); return -1; }
+        if (shortcuts_open || key == DOOR_KEY_F11) {
+            if (key == DOOR_KEY_F11 || key == 27) desktop_toggle_shortcuts();
+            return -1;
+        }
+        if (key == DOOR_KEY_F9) { files_toggle(); return -1; }
+        if (files_open) {
+            files_scroll_drag = false;
+            if (files_view.preview != FILES_LIST) {
+                if (key == DOOR_KEY_ALT_F4) files_toggle();
+                else if (key == 27 || key == 8 || key == DOOR_KEY_LEFT) files_back_from_preview();
+                else if (key == DOOR_KEY_F8) files_zoom_preview();
+                else files_scroll_preview(key);
+                return -1;
+            }
+            if (key == 27 || key == DOOR_KEY_ALT_F4) files_toggle();
+            else if (key == 8 || key == DOOR_KEY_LEFT) files_navigate(FILES_PARENT, 0);
+            else if (key == '/') files_navigate(FILES_ROOT, 0);
+            else if (key == DOOR_KEY_F10) files_change_order(files_view.order == FILES_DATE_ORDER ? FILES_DISK_ORDER : (enum DoorFilesOrder)(files_view.order+1));
+            else if (key == '\r' || key == DOOR_KEY_RIGHT) files_open_selected();
+            else if (files_view.count && (key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
+                const bool last = key == DOOR_KEY_END;
+                files_select(last ? files_view.count-1 : 0);
+                serial_write(last ? "DOOR_FILES_LAST\r\n" : "DOOR_FILES_FIRST\r\n");
+            } else if (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN)
+                files_page(key == DOOR_KEY_PAGE_DOWN);
+            else if (key == DOOR_KEY_UP && files_view.selected > 0)
+                files_select(files_view.selected-1);
+            else if (key == DOOR_KEY_DOWN && files_view.selected + 1 < files_view.count)
+                files_select(files_view.selected+1);
+            else if ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'))
+                files_jump_to_letter(key);
+            return -1;
+        }
+        if (key == DOOR_KEY_ALT_TAB || key == DOOR_KEY_ALT_F4) {
+            if (start_open || dragging) return -1;
+            if (key == DOOR_KEY_ALT_TAB) desktop_switch_open_app();
+            else if (front_app == APP_TERMINAL) return desktop_close_terminal();
+            else if (front_app == APP_CALC) desktop_calc_key(27);
+            return -1;
+        }
+        if (key == DOOR_KEY_F1 || key == DOOR_KEY_SUPER) {
+            if (!dragging) desktop_toggle_start();
+            return -1;
+        }
+        if (key == DOOR_KEY_F7) {
+            if (!start_open && !dragging && front_app != APP_NONE) {
+                DoorWindow *win = desktop_window(front_app);
+                move_origin_x = (int)win->x;
+                move_origin_y = (int)win->y;
+                const bool had_hint = desktop_dock_hint() >= 0;
+                keyboard_move = true;
+                desktop_position(win, move_origin_x, move_origin_y, true);
+                if (had_hint) desktop_refresh_dock_hint();
+                serial_write("DOOR_KEY_MOVE_STARTED\r\n");
+            }
+            return -1;
+        }
+        if (key == DOOR_KEY_F8) { desktop_arrange(); return -1; }
         if (key == DOOR_KEY_F2 || key == DOOR_KEY_F3) {
             desktop_action(key == DOOR_KEY_F2 ? 2 : 3);
             return -1;
@@ -400,14 +1062,44 @@ static int console_read(void) {
         }
         if (start_open) {
             if (key == 27 || key == 'm' || key == 'M') desktop_toggle_start();
-            else if (key == '\r') desktop_action(1 + (int)start_selected);
-            else if (key == '\t' || key == DOOR_KEY_BACKTAB) {
-                start_selected = (start_selected + (key == DOOR_KEY_BACKTAB ? 2 : 1)) % 3;
+            else if (key == '\r') desktop_start_activate(start_selected);
+            else if (key == '\t' || key == DOOR_KEY_DOWN)
+                desktop_start_select((start_selected + 1) % DOOR_START_ITEMS);
+            else if (key == DOOR_KEY_BACKTAB || key == DOOR_KEY_UP)
+                desktop_start_select((start_selected + DOOR_START_ITEMS - 1) % DOOR_START_ITEMS);
+            return -1;
+        }
+        if (key == DOOR_KEY_PAGE_UP || key == DOOR_KEY_PAGE_DOWN) return -1;
+        if (key == DOOR_KEY_SCROLL_FIRST || key == DOOR_KEY_SCROLL_LIVE) {
+            const bool oldest = key == DOOR_KEY_SCROLL_FIRST;
+            if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll_edge(oldest)) {
                 desktop_refresh();
-                serial_write("DOOR_START_FOCUS\r\n");
+                serial_write(oldest ? "DOOR_TERMINAL_SCROLL_FIRST\r\n" :
+                                      "DOOR_TERMINAL_SCROLL_LIVE\r\n");
             }
             return -1;
         }
+        if (key == DOOR_KEY_SCROLL_UP || key == DOOR_KEY_SCROLL_DOWN) {
+            const bool older = key == DOOR_KEY_SCROLL_UP;
+            if (front_app == APP_TERMINAL && !dragging && door_frame_terminal_scroll(older)) {
+                desktop_refresh();
+                serial_write(older ? "DOOR_TERMINAL_SCROLL_UP\r\n" : "DOOR_TERMINAL_SCROLL_DOWN\r\n");
+            }
+            return -1;
+        }
+        if (front_app == APP_TERMINAL) {
+            switch (key) {
+            case DOOR_KEY_UP: return DOOR_CONSOLE_HISTORY_PREVIOUS;
+            case DOOR_KEY_DOWN: return DOOR_CONSOLE_HISTORY_NEXT;
+            case DOOR_KEY_LEFT: return DOOR_CONSOLE_LEFT;
+            case DOOR_KEY_RIGHT: return DOOR_CONSOLE_RIGHT;
+            case DOOR_KEY_HOME: return DOOR_CONSOLE_HOME;
+            case DOOR_KEY_END: return DOOR_CONSOLE_END;
+            case DOOR_KEY_DELETE: return DOOR_CONSOLE_DELETE;
+            }
+        }
+        if ((key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) ||
+            (key >= DOOR_KEY_HOME && key <= DOOR_KEY_DELETE)) return -1;
         if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
         if (front_app == APP_TERMINAL) {
             if (key == 27) return desktop_close_terminal();
@@ -415,7 +1107,11 @@ static int console_read(void) {
         }
         if (key == 'm' || key == 'M') desktop_toggle_start();
         else if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
-        else if (key == '\r' && desktop_focus >= 0) desktop_action(desktop_focus);
+        else if (key == '\r' && desktop_focus >= 0) {
+            if (desktop_focus == DOOR_FOCUS_FILES) files_toggle();
+            else if (desktop_focus == DOOR_FOCUS_SHORTCUTS) desktop_toggle_shortcuts();
+            else desktop_action(desktop_focus);
+        }
         else if (key == 'c' || key == 'C') desktop_action(3);
         else if (key == 't' || key == 'T') desktop_action(2);
         else if (key == 's' || key == 'S') desktop_action(1);
@@ -444,7 +1140,7 @@ static void serial_write(const char *s) {
 #if !defined(DOOR_FAULT_VECTOR) && !defined(DOOR_USER_TEST)
 static void console_write(const char *s) {
 #ifdef DOOR_VM_DESKTOP
-    if (terminal_open && (front_app != APP_TERMINAL || start_open)) {
+    if (terminal_open && (front_app != APP_TERMINAL || start_open || files_open || shortcuts_open)) {
         /* The serial channel shares the shell model, not foreground pixels. */
         door_frame_console_store(s);
         if (!terminal_hidden) desktop_refresh();
@@ -686,20 +1382,29 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
                                   conventional_pool.pages, door_boot_archive,
                                   &conventional_pool};
 #ifdef DOOR_VM_KEYBOARD
-    if (door_keyboard_vm_init()) serial_write("DOOR_KBD_READY translated PS/2\r\n");
-    else serial_write("DOOR_KBD_SKIPPED controller unavailable or unexpected mode\r\n");
+    const bool ps2_keyboard = door_keyboard_vm_init();
+    if (ps2_keyboard) serial_write("DOOR_KBD_READY translated PS/2\r\n");
+    else serial_write("DOOR_KBD_SKIPPED PS/2 controller or keyboard handshake failed\r\n");
 #ifdef DOOR_VM_DESKTOP
+    keyboard_ready = ps2_keyboard;
+    files_pool = &conventional_pool;
     desktop_conventional_pages = memory.conventional_pages;
-    if (boot_frame_visible)
-        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages);
+    if (boot_frame_visible && boot_frame.width >= 800 && boot_frame.height >= 560) {
+        pointer_ready = door_mouse_vm_init();
+        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages,
+                                            keyboard_ready, pointer_ready);
+        if (desktop_active) {
+            door_frame_files_entry(&boot_frame);
+            door_frame_shortcuts_button(&boot_frame);
+        }
+    }
     if (desktop_active) serial_write("DOOR_DESKTOP_READY\r\n");
-    if (desktop_active && door_mouse_vm_init()) {
-        pointer_ready = true;
+    if (desktop_active && pointer_ready) {
         pointer_x = boot_frame.width / 2;
         pointer_y = boot_frame.height / 2;
         door_frame_pointer_show(&boot_frame, pointer_x, pointer_y);
         serial_write("DOOR_POINTER_READY translated PS/2\r\n");
-    }
+    } else if (desktop_active) serial_write("DOOR_POINTER_SKIPPED PS/2 mouse handshake failed\r\n");
 #endif
 #endif
     door_console_run(&info, console_read, console_write);

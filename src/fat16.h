@@ -22,6 +22,7 @@ typedef struct {
     uint32_t fat, root, data, clusters;
     uint16_t root_entries;
     uint8_t per_cluster;
+    uint32_t serial; /* Extended FAT16 BPB volume ID, or zero if absent. */
 } DoorFat16;
 
 /* Read-only FAT16 at sector zero, 512-byte sectors, up to four short-name path components. */
@@ -37,6 +38,38 @@ typedef struct {
     uint16_t created_date, created_time, accessed_date, modified_date, modified_time;
     uint8_t attributes, created_fraction;
 } DoorFatMeta;
+/* Caller-owned reader for the immutable mounted volume; one 512-byte cache.
+ * Open a directory path (NULL or empty denotes root). On next, MISSING means
+ * end. End and read/format/budget errors stay latched until reopened.
+ * Output is untouched unless next succeeds. Names are canonical ASCII 8.3. */
+#define DOOR_FAT_DIR_SECTORS 64u
+typedef struct {
+    const DoorFat16 *fs;
+    DoorFatStatus status;
+    unsigned sector_index, sectors, slot, visited;
+    uint32_t lba;
+    uint16_t chain[DOOR_FAT_DIR_SECTORS], cluster;
+    unsigned char sector[DOOR_FAT_SECTOR];
+} DoorFatDirectory;
+typedef struct {
+    char name[13];
+    DoorFatMeta meta;
+    uint64_t file_id;
+} DoorFatDirEntry;
+DoorFatStatus door_fat_directory_open(const DoorFat16 *, const char *, DoorFatDirectory *);
+DoorFatStatus door_fat_directory_next(DoorFatDirectory *, DoorFatDirEntry *);
+
+/* Bounded search for canonical short names. Only the final component may
+ * contain wildcards: '*' matches any run (including a dot); '?' matches one
+ * non-dot character. '*.*' matches all names, including extensionless ones.
+ * ASCII case-insensitive, no DOS-specific wildcard extensions or long names. */
+typedef struct {
+    DoorFatDirectory cursor;
+    char pattern[13];
+} DoorFatSearch;
+DoorFatStatus door_fat_search_open(const DoorFat16 *, const char *, DoorFatSearch *);
+DoorFatStatus door_fat_search_next(DoorFatSearch *, DoorFatDirEntry *);
+
 /* Root is NULL or empty. FAT timestamps are raw local values (zero if absent),
  * with creation fractions in 10 ms units. This does not inspect file contents
  * or validate the full data chain. Output is unchanged on error. */
@@ -51,10 +84,14 @@ DoorFatStatus door_fat_prefix(const DoorFat16 *, const char *, unsigned char *,
 typedef struct {
     const DoorFat16 *fs;
     uint32_t size, fat_tag, data_tag;
+    uint64_t file_id; /* Directory slot within the mounted read-only volume. */
+    DoorFatMeta meta; /* Captured from the same directory entry on open. */
     unsigned indexed;
     uint16_t chain[DOOR_FAT_RANGE_CLUSTERS];
     unsigned char seen[8192], fat_sector[DOOR_FAT_SECTOR], data_sector[DOOR_FAT_SECTOR];
 } DoorFatFile;
 DoorFatStatus door_fat_open(const DoorFat16 *, const char *, DoorFatFile *);
+/* Validate the exact bounded chain using FAT sectors only. Leave output on error. */
+DoorFatStatus door_fat_allocation(DoorFatFile *, uint64_t *bytes);
 DoorFatStatus door_fat_read_at(DoorFatFile *, uint32_t offset, unsigned char *, size_t);
 #endif

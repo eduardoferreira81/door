@@ -12,8 +12,14 @@ typedef struct {
     PagePool *pool;
 } DoorConsoleInfo;
 
-enum { DOOR_CONSOLE_CANCEL_LINE = 256 };
-/* read_byte returns -1 with no input, or CANCEL_LINE when its view is closed. */
+enum {
+    DOOR_CONSOLE_CANCEL_LINE = 256,
+    DOOR_CONSOLE_HISTORY_PREVIOUS = 512,
+    DOOR_CONSOLE_HISTORY_NEXT,
+    DOOR_CONSOLE_LEFT, DOOR_CONSOLE_RIGHT, DOOR_CONSOLE_HOME,
+    DOOR_CONSOLE_END, DOOR_CONSOLE_DELETE
+};
+/* The graphical view translates editing keys before passing events to this console. */
 _Noreturn void door_console_run(const DoorConsoleInfo *info,
                                 int (*read_byte)(void), void (*write)(const char *));
 #endif
