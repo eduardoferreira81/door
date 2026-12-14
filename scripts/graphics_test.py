@@ -1380,8 +1380,8 @@ def check_shortcuts(channel, serial, transcript, out, cursor, w, h):
     click_at(channel, button, close)
     wait(b"DOOR_SHORTCUTS_CLOSED")
     move_at(channel, close, cursor)
-    send_key(channel, "esc")
-    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED")
+    send_key(channel, "f5")
+    wait(b"DOOR_WORKSPACE_REVEALED")
     # A previous action may have focused any desktop tile.
     focused = False
     for _ in range(6):
@@ -1399,6 +1399,8 @@ def check_shortcuts(channel, serial, transcript, out, cursor, w, h):
     send_key(channel, "esc")
     wait(b"DOOR_SHORTCUTS_CLOSED")
     assert frame.tobytes() == capture("door-shortcuts-focus-restored").tobytes()
+    send_key(channel, "f5")
+    wait(b"DOOR_WORKSPACE_RESTORED")
     print("Door shortcut guide: keyboard and pointer, modal input, exact restore and unfinished command verified.")
 
 
