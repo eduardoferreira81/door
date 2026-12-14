@@ -1335,12 +1335,13 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     }
     serial_write("\r\n");
 #endif
-    if (door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
-        !pool_unchanged(&conventional_pool, &before_probes)) {
+    const uint64_t probe_id = door_task_begin(DOOR_TASK_BOOT_PROBE);
+    if (!probe_id || door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
+        !pool_unchanged(&conventional_pool, &before_probes) ||
+        !door_task_finish(probe_id, DOOR_TASK_BOOT_VERIFIED, 0)) {
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
     }
-    door_task_record(DOOR_TASK_BOOT_PROBE, DOOR_TASK_BOOT_VERIFIED, 0);
     serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
     serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
     serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");

@@ -32,7 +32,12 @@ typedef struct {
     DoorTaskRecord recent[DOOR_TASK_JOURNAL_LIMIT];
 } DoorTaskSnapshot;
 
-void door_task_record(DoorTaskSource source, DoorTaskOutcome outcome, uint32_t exit_status);
+/* Reserve an execution ID immediately before entering user mode. 0 means
+ * no reservation. Only one observed execution may be in flight. */
+uint64_t door_task_begin(DoorTaskSource source);
+/* Finish the matching execution only once, after recovery was checked.
+ * A begin alone does not yield a completed history record. */
+int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status);
 /* Detached copy for one render/report. Not an interrupt or SMP synchronization primitive. */
 int door_task_snapshot(DoorTaskSnapshot *out);
 

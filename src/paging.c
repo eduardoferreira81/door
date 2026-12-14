@@ -359,15 +359,16 @@ extern const unsigned char door_preempt_spin[], door_preempt_spin_end[];
 enum { USER_IF = 1 << 9 };
 
 static unsigned dispatch_task(TaskImage *image, UserContext *context,
-                              uint64_t kernel_cr3, bool timed, bool *entered) {
+                              uint64_t kernel_cr3, bool timed, DoorTaskSource source,
+                              uint64_t *journal_id) {
     door_active_context = context;
     const uint64_t cr4 = activate_task_image(image, kernel_cr3);
     unsigned result = DOOR_PROBE_FAILED;
     const bool ready = !timed || door_timer_begin_slice();
-    if (ready) result = door_enter_scheduled_user(context);
+    if (ready && journal_id) *journal_id = door_task_begin(source);
+    if (ready && (!journal_id || *journal_id)) result = door_enter_scheduled_user(context);
     if (timed) door_timer_end_slice();
     deactivate_task_image(kernel_cr3, cr4);
-    if (entered) *entered = ready;
     door_active_context = 0;
     return result;
 }
@@ -1161,7 +1162,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
     output->exit_status = 0;
-    bool dispatched = false;
+    uint64_t journal_id = 0;
     const bool win = pe && pe->import_count;
     /* The Win64 namespace advertises only its already-mounted launch volume. */
     if (win && (!volume || !volume->read)) return DOOR_PROBE_FAILED;
@@ -1202,7 +1203,8 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         close_lab_file();
         close_lab_search();
         find_calls = 0;
-        result = dispatch_task(&image, &context, root, true, &dispatched);
+        result = dispatch_task(&image, &context, root, true,
+                               pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB, &journal_id);
         close_lab_search();
         close_lab_file();
         stat_mailbox = NULL;
@@ -1232,15 +1234,15 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     for (size_t i = 0; i < DOOR_APP_OUTPUT_MAX; ++i) door_app_output[i] = 0;
     door_app_output_count = 0;
     door_app_exit_status = 0;
-    if (dispatched) {
+    if (journal_id) {
         DoorTaskOutcome outcome = DOOR_TASK_UNCONFIRMED;
         if (!cleanup_verified) outcome = DOOR_TASK_CLEANUP_UNVERIFIED;
         else if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) outcome = DOOR_TASK_EXITED;
         else if (result == DOOR_PROBE_FAULT) outcome = DOOR_TASK_FAULTED;
         else if (result == DOOR_PROBE_PREEMPTED) outcome = DOOR_TASK_TIMED_OUT;
         else if (result == DOOR_PROBE_YIELDED) outcome = DOOR_TASK_YIELDED;
-        door_task_record(pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB,
-                         outcome, output->exit_status);
+        if (!door_task_finish(journal_id, outcome, output->exit_status))
+            return DOOR_PROBE_FAILED;
     }
     return result;
 }
@@ -1421,7 +1423,7 @@ static bool test_task_pair(PagePool *pool, PairMode mode) {
             if (!budget--) goto done;
             const bool busy = mode == PAIR_MIXED && i == 0;
             const unsigned result = dispatch_task(&image[i], &scheduled_context[i],
-                                                  kernel_cr3, busy && !preempted, NULL);
+                                                  kernel_cr3, busy && !preempted, DOOR_TASK_NATIVE_LAB, NULL);
             if (result < DOOR_PROBE_OK || result > DOOR_PROBE_PREEMPTED) goto done;
             trace = (trace << 5) | ((uint64_t)(i + 1) << 3) | result;
             if (result == DOOR_PROBE_PREEMPTED) {
@@ -1471,12 +1473,12 @@ bool door_preemption_selftest(PagePool *pool) {
         scheduled_context[i].rflags |= USER_IF;
     }
     for (unsigned i = 0; i < 2; ++i)
-        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, true, NULL) !=
+        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, true, DOOR_TASK_NATIVE_LAB, NULL) !=
                 DOOR_PROBE_PREEMPTED || !in_preempt_loop(&scheduled_context[i]))
             goto done;
     for (unsigned i = 0; i < 2; ++i) {
         let_preempted_task_finish(&image[i], &scheduled_context[i]);
-        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, false, NULL) != DOOR_PROBE_OK)
+        if (dispatch_task(&image[i], &scheduled_context[i], kernel_cr3, false, DOOR_TASK_NATIVE_LAB, NULL) != DOOR_PROBE_OK)
             goto done;
     }
     success = true;
