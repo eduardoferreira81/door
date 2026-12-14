@@ -1179,9 +1179,9 @@ def check_arrange(channel, serial, transcript, out, mouse, w, h):
 
 
 def check_dock_hints(channel, serial, transcript, out, mouse, w, h):
-    x, y = (w-768)//2, (h-472)//2
-    neutral, arrange, reveal = (x+689, y+412), (x+707, y+449), (x+731, y+449)
-    crop = (x+350, y+479, x+768, y+507)
+    x, dock = (w-768)//2, expected_dock_top(h)
+    neutral, arrange, reveal = (x+689, dock-14), (x+707, dock+23), (x+731, dock+23)
+    crop = (x+350, dock+53, x+768, dock+81)
 
     def capture(name):
         path = out/name
@@ -1561,7 +1561,11 @@ def click_system_with_mouse(channel, serial, transcript, overview, capture):
     return target, (w, h)
 
 
-def check_desktop_wallpaper(frame, top, bottom):
+def expected_dock_top(height):
+    return height - 100 if height >= 900 else (height - 472)//2 + 426
+
+
+def check_desktop_wallpaper(frame, top, bottom, dock):
     source = ROOT / "assets" / "branding" / "wallpapers" / "nexus-flow-fhd.jpg"
     w, h = frame.size
     sw = max(w, (h * 16 + 8) // 9)
@@ -1572,6 +1576,8 @@ def check_desktop_wallpaper(frame, top, bottom):
     rows = (*range(4, top - 2, 7), *range(bottom + 3, h - 3, 7))
     colors = set()
     for y in rows:
+        if dock <= y < dock + 46:
+            continue
         for x in range(4, w - 3, 13):
             ref = sample_rgb(expected, x + dx, y + dy, sw, sh)
             got = frame.getpixel((x, y))
@@ -1640,7 +1646,12 @@ def check_desktop_pixels(home, system, restored, pages, pool, paging):
         a, b, c = (im.convert("RGB") for im in (overview, details, back))
         assert a.tobytes() == c.tobytes()
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
-        check_desktop_wallpaper(a, y, y + 472)
+        dock = expected_dock_top(a.height)
+        check_desktop_wallpaper(a, y, y + 472, dock)
+        assert a.getpixel((x+752, dock+12)) == (0x11, 0x1e, 0x37)
+        if a.height >= 900:
+            assert a.getpixel((x+752, y+438)) != (0x11, 0x1e, 0x37)
+            assert dock == a.height - 100
         # Sample the same fractional coverage in the four mirrored header corners.
         # 10 of 16 subpixels inside the radius become 9 out of 15 alpha levels.
         ink = (0x11, 0x1e, 0x37)
@@ -1709,6 +1720,19 @@ def check_fhd_drag(channel, serial, transcript, directory, out, mouse, w, h):
     full = capture(directory/"fhd-full-repaint.png")
     assert moved.tobytes() == full.tobytes(), "Full HD dirty paint differs from full paint"
     print("Door Full HD direct copy: window drag and whole-frame repaint are pixel-identical in QEMU.")
+    dock = expected_dock_top(h)
+    launch = (w-768)//2 + 452, dock + 22
+    end = title[0]+dx, title[1]+dy
+    dark, active = (0x8b, 0x9e, 0xbd), (0x00, 0xc8, 0xff)
+    indicator = (w-768)//2 + 486, dock + 37
+    click_at(channel, end, launch)
+    await_serial(serial, transcript, b"DOOR_APP_MINIMIZED_TERMINAL\r\n", 5)
+    assert capture(out/"door-fhd-dock-minimized.png").getpixel(indicator) == dark
+    click_at(channel, launch, launch)
+    await_serial(serial, transcript, b"DOOR_APP_FOCUS_TERMINAL\r\n", 5)
+    assert capture(out/"door-fhd-dock-restored.png").getpixel(indicator) == active
+    check_dock_hints(channel, serial, transcript, out, launch, w, h)
+    print("Door Full HD dock: relocated pointer targets, indicators and hint erasure verified in QEMU.")
 
 
 def check_input_status(frame, indicator):

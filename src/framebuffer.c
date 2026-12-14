@@ -376,6 +376,17 @@ static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned 
 
 /* A native framebuffer preview. Every input and repaint runs under Door,
  * but this is not yet a compositor or a window manager. */
+enum { DESKTOP_WIDTH = 768, DESKTOP_HEIGHT = 472, DOCK_HEIGHT = 46,
+       DOCK_TALL_VIEW = 900, DOCK_BOTTOM_GUTTER = 54,
+       DOCK_HINT_TOP = 53, DOCK_HINT_HEIGHT = 28 };
+
+/* Preserve the compact layout; use the extra height to separate the dock
+ * from the workspace without changing the size of controls or text. */
+static unsigned desktop_dock_top(const DoorFrame *f) {
+    return f->height >= DOCK_TALL_VIEW ? f->height - DOCK_HEIGHT - DOCK_BOTTOM_GUTTER
+         : (f->height - DESKTOP_HEIGHT) / 2 + DESKTOP_HEIGHT - DOCK_HEIGHT;
+}
+
 bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *boot,
                         bool keyboard_ready, bool pointer_ready) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
@@ -447,22 +458,23 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
         desktop_boot_diagnostic(f, left, y + 368);
     }
 
-    round_box(f, x, y + 426, 768, 46, 15, 0x111e37);
-    round_box(f, x + 15, y + 436, 24, 26, 7, 0x21446f);
-    round_box(f, x + 194, y + 436, 24, 26, 7, 0x21446f);
-    round_box(f, x + 360, y + 436, 24, 26, 7, 0x21446f);
-    desk_text(f, x + 24, y + 443, &label_key_i, light);
-    desk_text(f, x + 202, y + 443, &label_key_s, light);
-    desk_text(f, x + 368, y + 443, &label_key_t, light);
-    desk_text(f, x + 50, y + 442, &label_overview, muted);
-    desk_text(f, x + 229, y + 443, &label_system, muted);
-    desk_text(f, x + 395, y + 442, &label_terminal, muted);
-    round_box(f, x + 531, y + 436, 24, 26, 7, 0x21446f);
-    desk_text(f, x + 539, y + 443, &label_key_c, light);
-    desk_text(f, x + 567, y + 442, &label_calculator, muted);
-    app_icon(f,x+309,y+438,1);
-    app_icon(f,x+475,y+438,2);
-    app_icon(f,x+662,y+438,3);
+    const unsigned dock = desktop_dock_top(f);
+    round_box(f, x, dock, DESKTOP_WIDTH, DOCK_HEIGHT, 15, 0x111e37);
+    round_box(f, x + 15, dock + 10, 24, 26, 7, 0x21446f);
+    round_box(f, x + 194, dock + 10, 24, 26, 7, 0x21446f);
+    round_box(f, x + 360, dock + 10, 24, 26, 7, 0x21446f);
+    desk_text(f, x + 24, dock + 17, &label_key_i, light);
+    desk_text(f, x + 202, dock + 17, &label_key_s, light);
+    desk_text(f, x + 368, dock + 17, &label_key_t, light);
+    desk_text(f, x + 50, dock + 16, &label_overview, muted);
+    desk_text(f, x + 229, dock + 17, &label_system, muted);
+    desk_text(f, x + 395, dock + 16, &label_terminal, muted);
+    round_box(f, x + 531, dock + 10, 24, 26, 7, 0x21446f);
+    desk_text(f, x + 539, dock + 17, &label_key_c, light);
+    desk_text(f, x + 567, dock + 16, &label_calculator, muted);
+    app_icon(f,x+309,dock + 12,1);
+    app_icon(f,x+475,dock + 12,2);
+    app_icon(f,x+662,dock + 12,3);
     door_frame_desktop_arrange(f,false);
     door_frame_desktop_reveal(f,false);
     __asm__ volatile("sfence" ::: "memory");
@@ -528,7 +540,7 @@ void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
     const bool files = control == DOOR_FOCUS_FILES;
     const bool dock = control == 2 || control == 3;
     const unsigned left = shortcuts ? shortcut.x0-3 : x + (control == 3 ? 522 : control == 2 ? 352 : 8);
-    const unsigned top = shortcuts ? shortcut.y0-3 : y + (files ? 311 : dock ? 430 : control == 1 ? 156 : 113);
+    const unsigned top = shortcuts ? shortcut.y0-3 : (dock ? desktop_dock_top(f) + 4 : y + (files ? 311 : control == 1 ? 156 : 113));
     const unsigned width = shortcuts ? shortcut.x1-shortcut.x0+6 : dock ? 161 : 148;
     const unsigned height = shortcuts ? shortcut.y1-shortcut.y0+6 : files ? 40 : dock ? 37 : 42;
     const unsigned right = left + width, bottom = top + height;
@@ -568,7 +580,7 @@ int door_frame_start_hit(const DoorFrame *f, unsigned x, unsigned y) {
 }
 
 void door_frame_desktop_reveal(const DoorFrame *f, bool restoring) {
-    const unsigned x=(f->width-768)/2+726, y=(f->height-472)/2+433;
+    const unsigned x=(f->width-768)/2+726, y=desktop_dock_top(f)+7;
     const uint32_t background = restoring ? 0x244878 : 0x20365a;
     round_box(f,x,y,28,32,8,background);
     round_box(f,x+5,y+8,18,15,3,0x79dcff);
@@ -577,7 +589,7 @@ void door_frame_desktop_reveal(const DoorFrame *f, bool restoring) {
 }
 
 void door_frame_desktop_arrange(const DoorFrame *f, bool enabled) {
-    const unsigned x=(f->width-768)/2+693, y=(f->height-472)/2+433;
+    const unsigned x=(f->width-768)/2+693, y=desktop_dock_top(f)+7;
     const uint32_t background = enabled ? 0x20365a : 0x172843;
     const uint32_t symbol = enabled ? 0x79dcff : 0x69819f;
     round_box(f,x,y,28,32,8,background);
@@ -587,10 +599,8 @@ void door_frame_desktop_arrange(const DoorFrame *f, bool enabled) {
     fill(f,(Rect){x+17,y+10,x+21,y+21},background);
 }
 
-enum { DOCK_HINT_TOP = 479, DOCK_HINT_HEIGHT = 28 };
-
 void door_frame_desktop_hint(const DoorFrame *f, unsigned action, bool enabled) {
-    const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
+    const unsigned left = (f->width - DESKTOP_WIDTH) / 2, top = desktop_dock_top(f);
     const DeskLabel *label = action == 5 ? (enabled ? &label_dock_restore : &label_dock_show)
                                        : (enabled ? &label_dock_arrange : &label_dock_arrange_disabled);
     const unsigned width = label->width + 24, right = action == 5 ? 754 : 721;
@@ -601,18 +611,18 @@ void door_frame_desktop_hint(const DoorFrame *f, unsigned action, bool enabled) 
 }
 
 void door_frame_desktop_hint_damage(const DoorFrame *f, DoorFrame *draw) {
-    const unsigned left = (f->width - 768) / 2, top = (f->height - 472) / 2;
+    const unsigned left = (f->width - DESKTOP_WIDTH) / 2, top = desktop_dock_top(f);
     *draw = *f;
     draw->clipped = true;
     draw->clip_x0 = left + 350;
-    draw->clip_x1 = left + 768;
+    draw->clip_x1 = left + DESKTOP_WIDTH;
     draw->clip_y0 = top + DOCK_HINT_TOP;
     draw->clip_y1 = top + DOCK_HINT_TOP + DOCK_HINT_HEIGHT;
 }
 
 int door_frame_desktop_task_hit(const DoorFrame *f, unsigned x, unsigned y) {
-    const unsigned left=(f->width-768)/2, top=(f->height-472)/2;
-    if (y<top+426 || y>=top+472 || x<left) return -1;
+    const unsigned left=(f->width-DESKTOP_WIDTH)/2, top=desktop_dock_top(f);
+    if (y<top || y>=top+DOCK_HEIGHT || x<left) return -1;
     x-=left;
     if (x>=348 && x<520) return 2;
     if (x>=520 && x<690) return 3;
@@ -631,7 +641,8 @@ int door_frame_desktop_hit(const DoorFrame *f, unsigned x, unsigned y) {
         if (y >= 116 && y < 152) return 0;
         if (y >= 159 && y < 195) return 1;
     }
-    if (y >= 426 && y < 472) {
+    const unsigned dock = desktop_dock_top(f) - top;
+    if (y >= dock && y < dock + DOCK_HEIGHT) {
         if (x < 180) return 0;
         if (x < 348) return 1;
         if (x < 520) return 2;
@@ -902,7 +913,7 @@ bool door_frame_window_close_hit(const DoorWindow *win, unsigned x, unsigned y) 
 void door_frame_desktop_task(const DoorFrame *f, unsigned action, bool active, bool hidden) {
     /* A line marks a visible window; a small muted dot marks a minimized one. */
     const unsigned x = (f->width-768)/2 + (action == 2 ? 486 : 673);
-    const unsigned y = (f->height-472)/2 + 463;
+    const unsigned y = desktop_dock_top(f) + 37;
     const unsigned half = hidden ? 2 : 10;
     fill(f, (Rect){x-half,y,x+half,y+2},active ? 0x00c8ff : hidden ? 0x8b9ebd : 0x4d86ff);
 }
