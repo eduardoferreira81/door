@@ -8,11 +8,21 @@ int main(void) {
     assert(door_task_snapshot(&entry));
     assert(entry.count == 0 && entry.boot.id == 0);
 
-    door_task_record(DOOR_TASK_NATIVE_LAB, DOOR_TASK_BOOT_VERIFIED, 25);
+    assert(!door_task_begin((DoorTaskSource)99));
+    const uint64_t first = door_task_begin(DOOR_TASK_NATIVE_LAB);
+    assert(first == 1 && !door_task_begin(DOOR_TASK_PE_LAB));
+    assert(!door_task_finish(first + 1, DOOR_TASK_EXITED, 99));
+    assert(!door_task_finish(0, DOOR_TASK_EXITED, 99));
+    assert(door_task_snapshot(&entry) && entry.count == 0);
+    assert(door_task_finish(first, DOOR_TASK_BOOT_VERIFIED, 25));
+    assert(!door_task_finish(first, DOOR_TASK_EXITED, 99));
     assert(door_task_snapshot(&entry));
     assert(entry.count == 1 && entry.boot.id == 0);
     assert(entry.recent[0].outcome == DOOR_TASK_UNCONFIRMED && entry.recent[0].exit_status == 0);
-    door_task_record(DOOR_TASK_BOOT_PROBE, DOOR_TASK_BOOT_VERIFIED, 7);
+    const uint64_t boot = door_task_begin(DOOR_TASK_BOOT_PROBE);
+    assert(boot == 2 && !door_task_finish(first, DOOR_TASK_EXITED, 99));
+    assert(door_task_finish(boot, DOOR_TASK_BOOT_VERIFIED, 7));
+    assert(!door_task_begin(DOOR_TASK_BOOT_PROBE));
     assert(door_task_snapshot(&before));
     assert(before.count == 2 && before.boot.id == 2);
     assert(before.recent[1].id == 2 && before.recent[1].source == DOOR_TASK_BOOT_PROBE);
@@ -22,8 +32,11 @@ int main(void) {
         DOOR_TASK_EXITED, DOOR_TASK_FAULTED, DOOR_TASK_TIMED_OUT, DOOR_TASK_YIELDED,
         DOOR_TASK_CLEANUP_UNVERIFIED, (DoorTaskOutcome)100
     };
-    for (unsigned i = 0; i < 3 * DOOR_TASK_JOURNAL_LIMIT; ++i)
-        door_task_record(i % 2 ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB, outcomes[i % 6], i + 100);
+    for (unsigned i = 0; i < 3 * DOOR_TASK_JOURNAL_LIMIT; ++i) {
+        const uint64_t id = door_task_begin(i % 2 ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB);
+        assert(id == i + 3);
+        assert(door_task_finish(id, outcomes[i % 6], i + 100));
+    }
 
     assert(door_task_snapshot(&entry));
     assert(entry.count == DOOR_TASK_JOURNAL_LIMIT);
