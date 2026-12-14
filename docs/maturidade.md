@@ -1,0 +1,22 @@
+# Maturidade por subsistema
+
+Estado inicial pós-integração da Constituição em 14/12/2026. Refere-se ao snapshot de código integrado pelo [PR #2](https://github.com/eduardoferreira81/door/pull/2) e à [auditoria inicial](auditoria-constitucional-1.0.md); não equivale a declaração de release. Atualizar com evidência a cada mudança relevante.
+
+**Escala:** planejado (P); experimental (E); testado isoladamente (I); integrado (G); validado no cenário em VM (V); validado no cenário em hardware físico (H); estável para um escopo declarado (S); maturidade de produção (M). Registrar bloqueios à parte. A coluna indica o nível sustentado pelo cenário citado, não uma nota de qualidade. Nenhum item alcançou H, S ou M nesta auditoria.
+
+| Subsistema | Nível aferido | Evidência e limite | Próxima validação |
+| --- | --- | --- | --- |
+| Boot UEFI, alocador e mapa de memória | V | CI em QEMU/OVMF e sete suítes de host; boot USB virtual. Não valida mídia ou firmware físico. | Matriz de hardware, entrada, recuperação e memória sob carga. |
+| Ring 3, interrupções e escalonamento | V | Fixtures de falha, alternância e preempção. Não prova processos gerais, grupos ou SMP. | Lifecycle confiável, concorrência e exaustão, contagem de recursos devolvidos. |
+| IPC, serviços, inventário e auditoria | P | Chamadas de sistema e logs de teste não constituem IPC geral, serviços ou histórico. | Identidade, eventos limitados, instantâneo comum e recuperação. |
+| Desktop, Terminal, Calculadora, Arquivos | V | Capturas e interações de QEMU em resoluções padrão e Full HD; dados de boot e FAT16 são reais no convidado. | Central somente leitura usando a mesma origem, navegação e limites; acessibilidade além das ações atuais. |
+| FAT16 e disco virtual | V | Leitura limitada por VirtIO legado; nenhuma gravação. | Falha/reconexão virtual; projeto transacional antes de ampliar para escrita. |
+| DOORAPP2 / SDK mínimo | V | Fixtures executam e devolvem código e saída. | Contrato versionado com dois clientes independentes; documentação. |
+| Win64 / PE32+ parcial | V para fixtures, bloqueado para binários oficiais | Fixtures validadas; SQLite oficial apenas inspecionado, sem execução. | Contratos genéricos e casos equivalentes, aceite apenas com repetição observável. |
+| DOS / Win16 / Linux e backends auxiliares | P | Pesquisa; nenhuma entrega integrada. | Estudo comparativo em ambiente autorizado e isolamento. |
+| Hardware, drivers e periféricos | V para GOP/PS2/APIC/PCI/VirtIO de VM | VirtualBox: boot observado apenas; entrada não confirmada. Sem Dell físico, VMware ou drivers modernos confirmados. | Matriz por versão, host/convidado e dispositivo; boot de teste sem modificar disco. |
+| Segurança, rede e quotas | V no isolamento básico; P para defesa/quotas | NX, permissões de página e falha de usuário nos testes. Sem firewall, antivírus, criptografia ou contabilidade efetiva por app. | Provas separadas de isolamento, encerramento, limite imposto e capacidade apresentada. |
+| Instalação universal, atualização e recuperação persistente | P | Nenhuma execução de instalação transacional ou rollback. | Manifesto de leitura, simulação claramente marcada, depois transações reais em VM descartável. |
+| Robustez longa e produção | P | CI cobre regressões delimitadas, sem certificação. | Estresse e soak, falhas, interrupção, integridade, latência e hardware documentados. |
+
+**Referência da versão:** [CI do PR #2](https://github.com/eduardoferreira81/door/actions/runs/49228228150), [artefato desktop](https://github.com/eduardoferreira81/door/actions/runs/49228228150/artifacts/16722507095) e [roteiro de reprodução](testar-door.md).

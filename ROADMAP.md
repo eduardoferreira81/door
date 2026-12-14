@@ -4,13 +4,15 @@
 
 ## Ordem dos próximos incrementos
 
+[Diretriz de engenharia 1.1](docs/diretriz-engenharia-1.1.md) · [Estratégias de compatibilidade](docs/estrategias-compatibilidade.md) · [Maturidade e evidências](docs/maturidade.md)
+
 A [auditoria inicial](docs/auditoria-constitucional-1.0.md) fixa o ponto de partida. As frentes abaixo podem avançar em paralelo; os critérios de aceite são pré-condições para anunciar cada capacidade, não prazos ou percentuais.
 
 | Frente | Próxima entrega pequena | Não avançar sem |
 | --- | --- | --- |
 | Fundação e recuperação | Inventariar estados e eventos de tarefas reais, demonstrar saída, falha e recuperação com recursos contabilizados. | Teste de integração repetível, falha isolada e liberação de recursos verificada. |
 | Experiência e Central | Evoluir a tela Sistema para mostrar dados observados, fonte e limitações; depois vincular eventos de tarefas, navegação por teclado e detalhes. | Captura e interação QEMU; não introduzir métricas fictícias nem botões que aparentem controlar. |
-| Compatibilidade | Preservar fixtures e avançar para o SQLite oficial em memória; investigar DOS/Win16 separadamente. | Prova por binário e versão, saída e código reais; modelos auxiliares não podem enfraquecer proteções nem introduzir distribuição sem direitos. |
+| Compatibilidade | Evoluir mecanismos comuns (identidade, carregamento, memória, I/O e sincronização) com vários cenários; manter SQLite oficial em memória como prova delimitada. Comparar DOS/Win16 e backends maduros separadamente. | Prova por binário e versão, saída e código reais; modelos auxiliares não podem enfraquecer proteções nem introduzir distribuição sem direitos. |
 | Infraestrutura e controle | Projetar inventário de apps, eventos locais, dispositivo virtual e atribuição. Prever parada, cotas e rede sem habilitar bloqueios automáticos. | Identidade, privilégios, efeito verificável e recuperação. Diferenciar cota aplicada de capacidade divulgada. |
 | Distribuição e consolidação | Inventário versionado de licenças, builds, teste de VM/hardware e projeto de instalação reversível. | Não gravar disco físico sem autorização. Não liberar sem assinatura/integridade, falhas de atualização e rollback em ambiente descartável. |
 
