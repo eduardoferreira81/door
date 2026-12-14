@@ -1648,9 +1648,9 @@ def check_desktop_pixels(home, system, restored, pages, pool, paging):
         x, y = (a.width - 768) // 2, (a.height - 472) // 2
         dock = expected_dock_top(a.height)
         check_desktop_wallpaper(a, y, y + 472, dock)
-        assert a.getpixel((x+752, dock+12)) == (0x11, 0x1e, 0x37)
+        assert a.getpixel((x+340, dock+12)) == (0x11, 0x1e, 0x37)
         if a.height >= 900:
-            assert a.getpixel((x+752, y+438)) != (0x11, 0x1e, 0x37)
+            assert a.getpixel((x+340, y+438)) != (0x11, 0x1e, 0x37)
             assert dock == a.height - 100
         # Sample the same fractional coverage in the four mirrored header corners.
         # 10 of 16 subpixels inside the radius become 9 out of 15 alpha levels.
