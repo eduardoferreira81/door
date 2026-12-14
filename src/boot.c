@@ -246,7 +246,7 @@ static void desktop_paint(const DoorFrame *draw) {
     if (keyboard_move) door_frame_window_move_hint(draw, desktop_window(front_app));
     if (start_open) door_frame_start_menu(draw, start_selected);
     if (files_open) door_frame_files(draw, &files_view);
-    if (shortcuts_open) door_frame_shortcuts_panel(draw);
+    if (shortcuts_open) door_frame_shortcuts_panel(draw, files_open);
 }
 
 static void desktop_refresh_frame(const DoorFrame *draw) {
@@ -823,7 +823,8 @@ static void desktop_start_activate(unsigned item) {
 }
 
 static void desktop_toggle_shortcuts(void) {
-    if (!shortcuts_open && (start_open || files_open || dragging || keyboard_move)) return;
+    if (!shortcuts_open && (start_open || dragging || keyboard_move)) return;
+    files_scroll_drag = false;
     shortcuts_open = !shortcuts_open;
     desktop_refresh();
     serial_write(shortcuts_open ? "DOOR_SHORTCUTS_OPEN\r\n" : "DOOR_SHORTCUTS_CLOSED\r\n");
@@ -838,6 +839,7 @@ static int desktop_click(unsigned x, unsigned y) {
         const unsigned left = (boot_frame.width-DOOR_FILES_WIDTH)/2;
         const unsigned top = (boot_frame.height-DOOR_FILES_HEIGHT)/2;
         if (x >= left+616 && x < left+672 && y >= top+17 && y < top+44) files_toggle();
+        else if (door_frame_files_help_hit(&boot_frame, x, y)) desktop_toggle_shortcuts();
         else if (files_view.preview == FILES_TEXT && x >= left+DOOR_FILES_ZOOM_X &&
                  x < left+DOOR_FILES_ZOOM_X+DOOR_FILES_ZOOM_W && y >= top+DOOR_FILES_ROOT_Y &&
                  y < top+DOOR_FILES_ROOT_Y+DOOR_FILES_ROOT_H)

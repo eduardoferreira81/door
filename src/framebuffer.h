@@ -64,7 +64,8 @@ typedef struct {
 unsigned door_frame_files_ancestor(const DoorFilesView *, unsigned x);
 void door_frame_files_entry(const DoorFrame *);
 void door_frame_shortcuts_button(const DoorFrame *);
-void door_frame_shortcuts_panel(const DoorFrame *);
+void door_frame_shortcuts_panel(const DoorFrame *, bool files);
+bool door_frame_files_help_hit(const DoorFrame *, unsigned x, unsigned y);
 bool door_frame_shortcuts_hit(const DoorFrame *, bool close, unsigned x, unsigned y);
 void door_frame_files(const DoorFrame *, const DoorFilesView *);
 void door_frame_files_body_damage(const DoorFrame *, DoorFrame *);

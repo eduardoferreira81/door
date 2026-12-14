@@ -136,6 +136,26 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                     for pixel in range(5):
                         expected = (0xf3, 0xef, 0xff) if bits & (16 >> pixel) else (0x1b, 0x31, 0x54)
                         assert frame.getpixel((left+376+col*6+pixel, top+161+row)) == expected
+        send_key(channel, "f11")
+        await_serial(serial, transcript, b"DOOR_SHORTCUTS_OPEN\r\n", 5)
+        help_frame = out / "door-files-shortcuts.png"
+        execute(channel, "screendump", {"filename": str(help_frame), "format": "png"})
+        with Image.open(help_frame) as picture:
+            rgb = picture.convert("RGB")
+            x, y = (w-548)//2, (h-322)//2
+            # Exact first glyph of the list column title: L of LISTA E PASTAS.
+            for row, bits in enumerate((16,16,16,16,16,16,31)):
+                for px in range(5):
+                    assert rgb.getpixel((x+20+px,y+68+row)) == (
+                        (0x79,0xdc,0xff) if bits & (16 >> px) else (0x11,0x1e,0x37))
+        send_key(channel, "pgdn")  # Modal: cannot scroll the directory.
+        send_key(channel, "ret")   # Modal: cannot open the selected item.
+        send_key(channel, "esc")
+        await_serial(serial, transcript, b"DOOR_SHORTCUTS_CLOSED\r\n", 5)
+        restored_help = out / "door-files-shortcuts-closed.png"
+        execute(channel, "screendump", {"filename": str(restored_help), "format": "png"})
+        with Image.open(root) as before, Image.open(restored_help) as after:
+            assert before.convert("RGB").tobytes() == after.convert("RGB").tobytes()
         send_key(channel, "pgdn")
         await_serial(serial, transcript, b"DOOR_FILES_PAGE_DOWN\r\n", 5)
         paged = out / "door-files-page-down.png"
@@ -410,6 +430,20 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
                 for px in range(5):
                     expected = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x20,0x36,0x5a)
                     assert rgb.getpixel((left+38+px*3,top+127+row*3)) == expected
+        # Open the same guide from the preview with the pointer. F8, Home
+        # and Esc are owned by the guide until it closes, not by the preview.
+        help_button = (left+550, top+31)
+        click_at(channel, root_button, help_button)
+        await_serial(serial, transcript, b"DOOR_SHORTCUTS_OPEN\r\n", 5)
+        send_key(channel, "f8")
+        send_key(channel, "home")
+        send_key(channel, "esc")
+        await_serial(serial, transcript, b"DOOR_SHORTCUTS_CLOSED\r\n", 5)
+        move_at(channel, help_button, root_button)
+        preview_restored = out / "door-files-shortcuts-preview-restored.png"
+        execute(channel, "screendump", {"filename": str(preview_restored), "format": "png"})
+        with Image.open(large) as before, Image.open(preview_restored) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
         # The pointer is still on the previous root button, now over Zoom.
         click_at(channel, root_button, root_button)
         await_serial(serial, transcript, b"DOOR_FILES_ZOOM_NORMAL\r\n", 5)

@@ -145,6 +145,7 @@ jobs:
             out/vm_desktop/door-shortcuts-key-focus.png
             out/vm_desktop/door-shortcuts-focus-restored.png
             out/vm_desktop/door-files.png
+            out/vm_desktop/door-files-shortcuts.png
             out/vm_desktop/door-files-folder.png
             out/vm_desktop/door-files-text-preview.png
             out/vm_desktop/door-files-preview-scroll.png

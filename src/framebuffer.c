@@ -999,7 +999,7 @@ void door_frame_shortcuts_button(const DoorFrame *f) {
     shortcuts_action(f, false);
 }
 
-void door_frame_shortcuts_panel(const DoorFrame *f) {
+void door_frame_shortcuts_panel(const DoorFrame *f, bool files) {
     const unsigned x = (f->width-SHORTCUTS_W)/2, y = (f->height-SHORTCUTS_H)/2;
     static const char *const key[2][6] = {
         {"F1 / SUPER", "TAB / ENTER", "F9", "F2 / F3", "ALT+TAB", "ALT+F4"},
@@ -1011,18 +1011,27 @@ void door_frame_shortcuts_panel(const DoorFrame *f) {
         {"MINIMIZAR", "MOSTRAR A AREA", "MOVER COM SETAS", "COLOCAR LADO A LADO",
          "TERMINAL: ROLAR", "TERMINAL: EXTREMOS"},
     };
+    static const char *const files_key[2][6] = {
+        {"CIMA / BAIXO", "ENTER / DIR", "BACKSPACE", "PGUP / PGDN", "HOME / END", "F10"},
+        {"CIMA / BAIXO", "PGUP / PGDN", "HOME / END", "F8", "ESC", "F9"},
+    };
+    static const char *const files_action[2][6] = {
+        {"SELECIONAR ITEM", "ABRIR ITEM", "SUBIR UMA PASTA", "PAGINAR A LISTA", "PRIMEIRO / ULTIMO", "MUDAR ORDENACAO"},
+        {"ROLAR POR LINHA", "ROLAR POR PAGINA", "INICIO / FIM DO TRECHO", "MUDAR TAMANHO DO TEXTO", "VOLTAR PARA A LISTA", "FECHAR ARQUIVOS"},
+    };
     round_box(f, x, y, SHORTCUTS_W, SHORTCUTS_H, 16, 0x4d86ff);
     round_box(f, x+2, y+2, SHORTCUTS_W-4, SHORTCUTS_H-4, 14, 0x111e37);
-    file_text(f, x+22, y+27, "ATALHOS DO TECLADO", 2, 0xf3efff);
+    file_text(f, x+22, y+27, files ? "ATALHOS DE ARQUIVOS" : "ATALHOS DO TECLADO", 2, 0xf3efff);
     shortcuts_action(f, true);
     for (unsigned col=0; col<2; ++col) {
         const unsigned left=x+20+col*260;
-        file_text(f,left,y+68,col ? "JANELAS E TERMINAL" : "NAVEGACAO E APPS",1,0x79dcff);
+        file_text(f,left,y+68,files ? (col ? "PREVIA DE TEXTO" : "LISTA E PASTAS") :
+                          (col ? "JANELAS E TERMINAL" : "NAVEGACAO E APPS"),1,0x79dcff);
         for (unsigned row=0; row<6; ++row) {
             const unsigned top=y+86+row*31;
             round_box(f,left,top,248,26,6,0x17284a);
-            file_text(f,left+8,top+10,key[col][row],1,0x79dcff);
-            file_text(f,left+100,top+10,action[col][row],1,0xf3efff);
+            file_text(f,left+8,top+10,(files ? files_key : key)[col][row],1,0x79dcff);
+            file_text(f,left+100,top+10,(files ? files_action : action)[col][row],1,0xf3efff);
         }
     }
     file_text(f,x+22,y+289,"F11 OU ESC: VOLTAR SEM ALTERAR O APLICATIVO ATUAL",1,0xa9badb);
@@ -1332,6 +1341,16 @@ unsigned door_frame_files_ancestor(const DoorFilesView *v, unsigned x) {
     return files_path_breadcrumbs(NULL, v, 0, 0, x);
 }
 
+static Rect files_help_button(const DoorFrame *f) {
+    const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
+    return (Rect){x+501,y+17,x+606,y+44};
+}
+
+bool door_frame_files_help_hit(const DoorFrame *f, unsigned x, unsigned y) {
+    const Rect b = files_help_button(f);
+    return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
+}
+
 void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     const unsigned x = (f->width-DOOR_FILES_WIDTH)/2, y = (f->height-DOOR_FILES_HEIGHT)/2;
     window_shadow(f, x, y, DOOR_FILES_WIDTH, DOOR_FILES_HEIGHT);
@@ -1339,6 +1358,9 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     round_box(f, x+2, y+2, DOOR_FILES_WIDTH-4, DOOR_FILES_HEIGHT-4, 18, 0x142545);
     file_text(f, x+24, y+24, "ARQUIVOS", 2, 0xf3efff);
     file_text(f, x+162, y+28, "SO LEITURA", 1, 0x79dcff);
+    const Rect help = files_help_button(f);
+    round_box(f, help.x0, help.y0, help.x1-help.x0, help.y1-help.y0, 8, 0x20365a);
+    file_text(f, help.x0+16, help.y0+10, "F11  ATALHOS", 1, 0xf3efff);
     round_box(f, x+616, y+17, 56, 27, 8, 0x234879);
     file_text(f, x+629, y+27, "FECHAR", 1, 0xf3efff);
     round_box(f, x+24, y+59, 648, 34, 8, 0x20365a);
