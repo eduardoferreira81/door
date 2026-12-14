@@ -1268,10 +1268,58 @@ static bool test_app_data_pressure(PagePool *pool, uint64_t root, bool expect_da
     return valid;
 }
 
+enum { TEST_PE_SLOT = 16, TEST_PE_TAIL = 17 };
+static DoorPeStatus read_test_pe_section(void *context, uint32_t offset,
+                                         unsigned char *out, size_t bytes) {
+    (void)context;
+    if (!((offset == 0 && bytes == DOOR_PAGE_SIZE) ||
+          (offset == DOOR_PAGE_SIZE && bytes == TEST_PE_TAIL))) return DOOR_PE_IO;
+    for (size_t i = 0; i < bytes; ++i) out[i] = offset ? 0xa7 : 0x39;
+    return DOOR_PE_OK;
+}
+
+static bool test_pe_section_pressure(PagePool *pool, uint64_t root, bool expect_complete) {
+    TaskImage image;
+    image.allocated = 0;
+    static const DoorPeLab fixture = {.reader = read_test_pe_section};
+    PePageRun run = {0};
+    volatile unsigned char *physical[2] = {NULL, NULL};
+    bool valid = false;
+    if (prepare_task_image(&image, pool, root, door_user_blob, door_user_blob_end)) {
+        const bool mapped = map_pe_file_run(&image, pool, &fixture, TEST_PE_SLOT, 0, 0,
+                                            DOOR_PAGE_SIZE + TEST_PE_TAIL, PAGE_NX, &run);
+        const unsigned expected_pages = expect_complete ? 2 : 1;
+        valid = mapped == expect_complete && run.slot == TEST_PE_SLOT &&
+                run.mapped == expected_pages;
+        volatile uint64_t *leaf = image.frames[TABLE];
+        const uint64_t rights = PAGE_PRESENT | PAGE_USER | PAGE_NX;
+        for (unsigned p = 0; p < 2; ++p) {
+            const uint64_t mapping = leaf[TEST_PE_SLOT + p];
+            if (p >= expected_pages || (mapping & (rights | PAGE_WRITE)) != rights) {
+                if (mapping || p < expected_pages) valid = false;
+                continue;
+            }
+            physical[p] = (volatile unsigned char *)(mapping & PHYSICAL_FRAME_MASK);
+            for (unsigned i = 0; i < DOOR_PAGE_SIZE; ++i)
+                if (physical[p][i] != (p ? (i < TEST_PE_TAIL ? 0xa7 : 0) : 0x39))
+                    valid = false;
+        }
+    }
+    if (!release_pe_run(&image, pool, &run)) valid = false;
+    if (image.allocated >= FRAME_COUNT &&
+        (image.frames[TABLE][TEST_PE_SLOT] || image.frames[TABLE][TEST_PE_SLOT + 1]))
+        valid = false;
+    for (unsigned p = 0; p < 2; ++p)
+        if (physical[p])
+            for (unsigned i = 0; i < DOOR_PAGE_SIZE; ++i)
+                if (physical[p][i]) valid = false;
+    return release_task_image(&image, pool) && valid;
+}
+
 /* Only the VM lab runs this probe. It uses the real allocator and mapping
  * path; no kernel allocation policy or production memory limit is changed. */
 bool door_task_pressure_selftest(PagePool *pool) {
-    if (pool->pages <= FRAME_COUNT + 1) return false;
+    if (pool->pages <= FRAME_COUNT + 2) return false;
     PagePoolBitmap original, held_snapshot;
     pool_snapshot(pool, &original);
     for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i)
@@ -1289,7 +1337,7 @@ bool door_task_pressure_selftest(PagePool *pool) {
     }
     if (pool_alloc(pool)) return false; /* Allocator violated capacity. */
 
-    for (unsigned free_pages = 0; free_pages <= FRAME_COUNT + 1; ++free_pages) {
+    for (unsigned free_pages = 0; free_pages <= FRAME_COUNT + 2; ++free_pages) {
         const unsigned expected = free_pages == FRAME_COUNT ? DOOR_PROBE_OK : DOOR_PROBE_FAILED;
         DoorUserFault fault;
         pool_snapshot(pool, &held_snapshot);
@@ -1297,11 +1345,15 @@ bool door_task_pressure_selftest(PagePool *pool) {
             (door_run_isolated_user_probe(pool, false, &fault) != expected ||
              !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
             goto finish;
-        if (free_pages >= FRAME_COUNT &&
+        if (free_pages >= FRAME_COUNT && free_pages <= FRAME_COUNT + 1 &&
             (!test_app_data_pressure(pool, kernel_cr3, free_pages > FRAME_COUNT) ||
              !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
             goto finish;
-        if (free_pages < FRAME_COUNT + 1) {
+        if (free_pages >= FRAME_COUNT + 1 &&
+            (!test_pe_section_pressure(pool, kernel_cr3, free_pages == FRAME_COUNT + 2) ||
+             !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
+            goto finish;
+        if (free_pages < FRAME_COUNT + 2) {
             if (!pool_free(pool, pool->base + (uintptr_t)(held - 1) * DOOR_PAGE_SIZE))
                 goto finish;
             --held;

@@ -1311,6 +1311,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     }
     serial_write("DOOR_TASK_PRESSURE_OK partial allocation reclaimed; user task recovered\r\n");
     serial_write("DOOR_APP_DATA_PRESSURE_OK data mapping rolled back and page cleared\r\n");
+    serial_write("DOOR_PE_SECTION_PRESSURE_OK partial section unmapped and pages cleared\r\n");
 #endif
     serial_write("DOOR_USER_START ring3 probe\r\n");
     DoorUserFault user_fault;

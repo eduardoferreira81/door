@@ -120,5 +120,10 @@ páginas livres, o mapeamento de dados falha sem deixar página ou permissão
 residual; com sete, é possível conferir o conteúdo, o preenchimento com zeros
 e a limpeza da página devolvida. Esse segundo teste não executa a imagem;
 a execução do aplicativo com dados é coberta separadamente no console.
-Isso não testa exaustão de toda a RAM física, concorrência, dados PE ou
-pressão de memória em hardware real.
+O carregador PE também passa por um teste de seção somente leitura, com duas
+páginas e conteúdo sintético. Com sete páginas livres no alocador, só a
+primeira página da seção cabe; o rollback remove seu mapeamento e a zera.
+Com oito, a seção abre por completo, sem permissão de escrita ou execução,
+e ambas as páginas são zeradas na devolução. O teste não executa essa seção;
+a CI continua testando a execução dos fixtures PE em separado.
+Não constitui teste de exaustão da RAM física, concorrência ou hardware real.
