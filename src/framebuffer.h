@@ -20,6 +20,7 @@ bool door_frame_span(const DoorFrame *, uint64_t *bytes);
 /* Caller first validates span and mapping. */
 void door_frame_draw(const DoorFrame *);
 #ifdef DOOR_VM_DESKTOP
+#include "system_snapshot.h"
 typedef struct { unsigned x, y, w, h; } DoorWindow;
 enum {
     DOOR_FILES_ROWS = 7, DOOR_FILES_CAP = 48, DOOR_FILES_PREFIX = 1024,
@@ -87,7 +88,7 @@ void door_frame_desktop_hint(const DoorFrame *, unsigned action, bool enabled);
 void door_frame_desktop_hint_damage(const DoorFrame *, DoorFrame *);
 void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
 bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
-bool door_frame_desktop(const DoorFrame *, unsigned page, uint64_t conventional_pages,
+bool door_frame_desktop(const DoorFrame *, unsigned page, const DoorBootFacts *boot,
                         bool keyboard_ready, bool pointer_ready);
 void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
 void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *, bool active);

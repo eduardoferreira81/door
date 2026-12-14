@@ -1581,7 +1581,7 @@ def check_desktop_wallpaper(frame, top, bottom):
     print(f"Door desktop wallpaper: full-HD source and 24-bit crop verified ({len(colors)} sampled colors).")
 
 
-def check_session_numbers(frame, x, y, pages):
+def check_session_numbers(frame, x, y, pages, pool, paging):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
@@ -1601,9 +1601,9 @@ def check_session_numbers(frame, x, y, pages):
                           for b, fg in zip(paper, ink)) for a in alpha]
         assert list(frame.crop((left, top, left + w, top + h)).getdata()) == expected, key
 
-    def number(value, left, top, cell=18):
+    def number(value, left, top, cell=18, paper=background):
         for digit in str(value):
-            label("calc_" + digit, left, top, foreground, cell=cell)
+            label("calc_" + digit, left, top, foreground, cell=cell, paper=paper)
             left += cell
         return left
 
@@ -1621,17 +1621,18 @@ def check_session_numbers(frame, x, y, pages):
     number(frame.height, sign + 24, y + 216)
 
     paper = (0x1b, 0x2f, 0x51)
-    label("kernel", x + 229, y + 294, muted, paper=paper)
-    label("environment", x + 529, y + 294, muted, paper=paper)
-    label("native", x + 229, y + 317, foreground, paper=paper)
-    label("virtual", x + 529, y + 317, foreground, paper=paper)
+    label("pool_capacity", x + 229, y + 292, muted, paper=paper)
+    label("paging_frames", x + 529, y + 292, muted, paper=paper)
+    for value, left in ((pool, x + 229), (paging, x + 529)):
+        end = number(value, left, y + 316, cell=16, paper=paper)
+        label("unit_kib_pages", end + 5, y + 323, muted, paper=paper)
     # Confirm that the four cards are separate and not clipped or joined.
     assert frame.getpixel((x + 504, y + 225)) == (0x17, 0x28, 0x4a)
     assert frame.getpixel((x + 650, y + 273)) == (0x17, 0x28, 0x4a)
     print(f"Door desktop system: boot map {mib} MiB and {frame.width}x{frame.height} framebuffer verified.")
 
 
-def check_desktop_pixels(home, system, restored, pages):
+def check_desktop_pixels(home, system, restored, pages, pool, paging):
     with Image.open(home) as overview, Image.open(system) as details, Image.open(restored) as back:
         assert overview.size == details.size == back.size
         a, b, c = (im.convert("RGB") for im in (overview, details, back))
@@ -1673,7 +1674,7 @@ def check_desktop_pixels(home, system, restored, pages):
         assert any(r > 120 and g < 80 and bl > 180 for r, g, bl in mark)
         assert a.getpixel((x+624, y+229)) == (0x15, 0x24, 0x48)
         assert b.getpixel((x+700, y+217)) == (0x20, 0x36, 0x5a)
-        check_session_numbers(b, x, y, pages)
+        check_session_numbers(b, x, y, pages, pool, paging)
         check_input_status(b, (0x92, 0xe4, 0xc2))
         # Edge coverage is blended, not limited to solid/blank glyph blocks.
         title = set(a.crop((x+209, y+164, x+345, y+208)).getdata())
@@ -1821,6 +1822,11 @@ def main():
                             assert memory, boot[:512]
                             pages = int(memory[1], 16)
                             assert pages > 0
+                            pool_match = re.search(rb"DOOR_CONVENTIONAL_POOL_OK ([0-9]+)x4KiB", boot)
+                            paging_match = re.search(rb"DOOR_PAGING_OWNED frames=([0-9a-f]{16})", boot)
+                            assert pool_match and paging_match, boot[:2048]
+                            pool, paging = int(pool_match[1]), int(paging_match[1], 16)
+                            assert 0 < pool <= pages and paging > 0
                     else:
                         await_serial(serial, transcript, b"DOOR_GFX_READY kernel framebuffer\r\n", 45)
                     with connect(str(qmp_path), qemu) as qmp:
@@ -1889,7 +1895,7 @@ def main():
                                 check_shortcuts(channel, serial, transcript, out, cursor, w, h)
                                 check_files(channel, serial, transcript, out, w, h, True, cursor)
                 if opts.desktop:
-                    check_desktop_pixels(capture, system, restored, pages)
+                    check_desktop_pixels(capture, system, restored, pages, pool, paging)
                 else:
                     check_pixels(capture)
                 if keyboard:
