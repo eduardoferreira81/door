@@ -16,6 +16,7 @@ typedef struct {
 _Static_assert(sizeof(TimeZoneInformation) == 172, "Win64 TIME_ZONE_INFORMATION size");
 __declspec(dllimport) U32 GetTimeZoneInformation(TimeZoneInformation *);
 __declspec(dllimport) int SystemTimeToTzSpecificLocalTime(const TimeZoneInformation *, const SystemTime *, SystemTime *);
+__declspec(dllimport) int GetDateFormatW(U32, U32, const SystemTime *, const unsigned short *, unsigned short *, int);
 __declspec(dllimport) long CompareFileTime(const FileTime *, const FileTime *);
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
@@ -39,6 +40,11 @@ static int same(SystemTime s, unsigned y, unsigned m, unsigned w, unsigned d,
                 unsigned hh, unsigned mm, unsigned sec, unsigned ms) {
     return s.year == y && s.month == m && s.week == w && s.day == d &&
            s.hour == hh && s.minute == mm && s.second == sec && s.millisecond == ms;
+}
+
+static int same_string(const unsigned short *a, const unsigned short *b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
 }
 
 void win_time(void) {
@@ -137,5 +143,33 @@ void win_time(void) {
         SystemTimeToTzSpecificLocalTime(0, 0, &sys) ||
         SystemTimeToTzSpecificLocalTime(0, &minimum, 0) ||
         GetLastError() != 87 || !same(sys,2024,3,5,1,0,15,2,123)) ExitProcess(122);
+    unsigned short display[13];
+    for (unsigned i = 0; i < 13; ++i) display[i] = 0xa5a5;
+    const SystemTime feb29 = {2000,2,0xffff,29,0xffff,0xffff,0xffff,0xffff};
+    const SystemTime bad_feb29 = {2100,2,0,29,0,0,0,0};
+    SetLastError(716);
+    if (GetDateFormatW(0x409, 0, &feb29, 0, 0, 0) != 10 ||
+        GetDateFormatW(0x400, 1, &feb29, 0, display, 0) != 10 ||
+        display[0] != 0xa5a5 || GetLastError() != 716) ExitProcess(123);
+    if (GetDateFormatW(0x409, 0, &feb29, 0, display, 9) || GetLastError() != 122 ||
+        display[0] != 0xa5a5) ExitProcess(124);
+    SetLastError(715);
+    if (GetDateFormatW(0x800, 1, &feb29, 0, display, 10) != 10 ||
+        !same_string(display, L"2/29/2000") || display[10] != 0xa5a5 ||
+        GetLastError() != 715) ExitProcess(125);
+    if (GetDateFormatW(0x409, 1, &maximum, 0, display, 12) != 12 ||
+        !same_string(display, L"12/31/30827") || display[12] != 0xa5a5) ExitProcess(126);
+    if (GetDateFormatW(0x409, 0, &bad_feb29, 0, display, 12) ||
+        GetDateFormatW(0x409, 0, 0, 0, display, 12) ||
+        GetDateFormatW(0x409, 2, &feb29, 0, display, 12) ||
+        GetDateFormatW(0x416, 0, &feb29, 0, display, 12) ||
+        GetDateFormatW(0x409, 0, &feb29, L"yyyy-MM-dd", display, 12) ||
+        GetDateFormatW(0x409, 0, &feb29, 0, display, -1) ||
+        GetDateFormatW(0x409, 0, &feb29, 0, 0, 10) ||
+        GetLastError() != 87 || !same_string(display, L"12/31/30827")) ExitProcess(127);
+    union { SystemTime time; unsigned short text[12]; } shared;
+    shared.time = minimum;
+    if (GetDateFormatW(0x409, 1, &shared.time, 0, shared.text, 12) != 9 ||
+        !same_string(shared.text, L"1/1/1601")) ExitProcess(128);
     ExitProcess(104);
 }

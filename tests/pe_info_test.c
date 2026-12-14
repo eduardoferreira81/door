@@ -47,6 +47,8 @@ int main(void) {
     assert(door_pe_win_api_known("KERNEL32.dll", "IsValidLocale"));
     assert(door_pe_win_api_known("KERNEL32.dll", "GetTimeZoneInformation"));
     assert(door_pe_win_api_known("KERNEL32.dll", "SystemTimeToTzSpecificLocalTime"));
+    assert(door_pe_win_api_known("KERNEL32.dll", "GetDateFormatW"));
+    assert(!door_pe_win_api_known("KERNEL32.dll", "GetDateFormatEx"));
     assert(!door_pe_win_api_known("KERNEL32.dll", "GetDynamicTimeZoneInformation"));
     assert(!door_pe_win_api_known("KERNEL32.dll", "IsValidLocaleName"));
     assert(door_pe_win_api_known("kernel32.dll", "IsThreadAFiber"));

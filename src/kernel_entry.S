@@ -2645,6 +2645,97 @@ door_win_utc_to_local:
     addq $72, %rsp
     jmp .Lwin_read_param
 
+    .globl door_win_date_format_w
+door_win_date_format_w:
+    /* en-US M/d/yyyy, explicit date only. Never read the guest or host clock. */
+    cmpl $DOOR_WIN_LAB_LCID, %ecx
+    je .Lwindate_locale_ok
+    cmpl $0x0400, %ecx
+    je .Lwindate_locale_ok
+    cmpl $0x0800, %ecx
+    jne .Lwin_read_param
+.Lwindate_locale_ok:
+    cmpl $1, %edx                  /* DATE_SHORTDATE or default. */
+    ja .Lwin_read_param
+    testq %r9, %r9                 /* No user-supplied format patterns. */
+    jnz .Lwin_read_param
+    testq %r8, %r8
+    jz .Lwin_read_param
+    movl 48(%rsp), %r11d           /* int cchDate */
+    testl %r11d, %r11d
+    js .Lwin_read_param
+    movq 40(%rsp), %r10            /* LPWSTR lpDateStr */
+    jz .Lwindate_stage
+    testq %r10, %r10
+    jz .Lwin_read_param
+.Lwindate_stage:
+    subq $104, %rsp
+    movq %r10, 88(%rsp)
+    movl %r11d, 96(%rsp)
+    movq (%r8), %rax              /* Date fields; day-of-week is ignored. */
+    movq %rax, 32(%rsp)
+    movq $0, 40(%rsp)             /* Ignore original time fields. */
+    leaq 32(%rsp), %rcx
+    leaq 48(%rsp), %rdx
+    call door_win_system_to_filetime
+    testl %eax, %eax
+    jz .Lwindate_return
+    leaq 56(%rsp), %r9
+    movzwl 34(%rsp), %eax
+    call .Lwindate_digits
+    movw $47, (%r9)
+    addq $2, %r9
+    movzwl 38(%rsp), %eax
+    call .Lwindate_digits
+    movw $47, (%r9)
+    addq $2, %r9
+    movzwl 32(%rsp), %eax
+    call .Lwindate_digits
+    movw $0, (%r9)
+    leaq 56(%rsp), %r8
+    subq %r8, %r9
+    shrq $1, %r9
+    leal 1(%r9), %eax              /* Number of WCHARs, including NUL. */
+    movl 96(%rsp), %ecx
+    testl %ecx, %ecx
+    jz .Lwindate_return
+    cmpl %eax, %ecx
+    jb .Lwindate_short
+    movq 88(%rsp), %r10
+    xorl %ecx, %ecx
+.Lwindate_copy:
+    movw (%r8,%rcx,2), %dx
+    movw %dx, (%r10,%rcx,2)
+    incl %ecx
+    cmpl %eax, %ecx
+    jb .Lwindate_copy
+.Lwindate_return:
+    addq $104, %rsp
+    ret
+.Lwindate_short:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    jmp .Lwindate_return
+
+.Lwindate_digits:                  /* Positive decimal EAX; append to R9. */
+    movl $10, %ecx
+    xorl %r10d, %r10d
+.Lwindate_divide:
+    xorl %edx, %edx
+    divl %ecx
+    pushq %rdx
+    incl %r10d
+    testl %eax, %eax
+    jnz .Lwindate_divide
+.Lwindate_digit:
+    popq %rdx
+    addl $48, %edx
+    movw %dx, (%r9)
+    addq $2, %r9
+    decl %r10d
+    jnz .Lwindate_digit
+    ret
+
     /* Lexical normalization in ring 3. The current directory is always D:\.
        Stage before writing so that input and output may be the same buffer. */
     .globl door_win_full_path_w

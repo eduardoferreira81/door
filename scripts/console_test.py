@@ -543,7 +543,7 @@ def main():
                             "/export:GetCommandLineA", "/export:GetEnvironmentStringsW", "/export:FreeEnvironmentStringsW",
                             "/export:GetCurrentDirectoryW", "/export:GetModuleFileNameW", "/export:GetFileAttributesW", "/export:GetFileAttributesExW", "/export:CreateFileW", "/export:CloseHandle", "/export:ReadFile",
                             "/export:GetFileSizeEx", "/export:SetFilePointerEx", "/export:GetFileTime",
-                            "/export:FileTimeToSystemTime", "/export:SystemTimeToFileTime", "/export:CompareFileTime", "/export:GetTimeZoneInformation", "/export:SystemTimeToTzSpecificLocalTime",
+                            "/export:FileTimeToSystemTime", "/export:SystemTimeToFileTime", "/export:CompareFileTime", "/export:GetTimeZoneInformation", "/export:SystemTimeToTzSpecificLocalTime", "/export:GetDateFormatW",
                             "/export:GetFullPathNameW", "/export:GetModuleHandleW", "/export:GetModuleHandleExW", "/export:GetFileSize",
                             "/export:GetFileInformationByHandleEx", "/export:GetFileInformationByHandle",
                             "/export:GetDriveTypeW", "/export:GetLogicalDrives", "/export:GetLogicalDriveStringsW",

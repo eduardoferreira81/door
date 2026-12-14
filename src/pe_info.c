@@ -313,7 +313,8 @@ static const struct { const char *name; size_t bytes; } win_names[DOOR_WIN_API_C
     [DOOR_WIN_COMPARE_FILE_TIME] = {"CompareFileTime", sizeof "CompareFileTime"},
     [DOOR_WIN_IS_VALID_LOCALE] = {"IsValidLocale", sizeof "IsValidLocale"},
     [DOOR_WIN_TIME_ZONE_INFO] = {"GetTimeZoneInformation", sizeof "GetTimeZoneInformation"},
-    [DOOR_WIN_UTC_TO_LOCAL] = {"SystemTimeToTzSpecificLocalTime", sizeof "SystemTimeToTzSpecificLocalTime"}
+    [DOOR_WIN_UTC_TO_LOCAL] = {"SystemTimeToTzSpecificLocalTime", sizeof "SystemTimeToTzSpecificLocalTime"},
+    [DOOR_WIN_DATE_FORMAT_W] = {"GetDateFormatW", sizeof "GetDateFormatW"}
 };
 
 static bool same_name(const char *a, const char *b, bool fold_ascii) {
