@@ -12,7 +12,7 @@ O Door é um projeto experimental para PCs x86-64 com UEFI. A ideia é construir
 
 [**Acompanhar o desenvolvimento**](https://github.com/eduardoferreira81/door/pulls) · [Roadmap](ROADMAP.md) · [Como testar no QEMU](docs/testar-door.md) · [Testes no GitHub Actions](https://github.com/eduardoferreira81/door/actions)
 
-[Constituição 1.0](CONSTITUTION.md) · [Auditoria inicial e matriz de compatibilidade](docs/auditoria-constitucional-1.0.md)
+[Constituição 1.0](CONSTITUTION.md) · [Diretriz 1.1](docs/diretriz-engenharia-1.1.md) · [Auditoria inicial](docs/auditoria-constitucional-1.0.md) · [Maturidade](docs/maturidade.md)
 
 O Door não usa Linux nem Windows como kernel principal. Backends auxiliares só serão considerados com isolamento, controle pelo Door e licenciamento verificado.
 
@@ -20,7 +20,7 @@ O Door não usa Linux nem Windows como kernel principal. Backends auxiliares só
 
 ![Desktop Nexus Flow do Door OS, com a Calculadora à frente do Terminal](docs/screenshots/door-two-windows.png)
 
-*Captura real do Door OS em QEMU, na [validação da versão integrada à `main`](https://github.com/eduardoferreira81/door/actions/runs/48549796303). É uma prévia para máquina virtual, não uma versão para instalar.*
+*Captura real do Door OS em QEMU, na [validação da primeira prévia integrada](https://github.com/eduardoferreira81/door/actions/runs/48549796303). É uma prévia para máquina virtual, não uma versão para instalar.*
 
 ## Identidade visual
 
