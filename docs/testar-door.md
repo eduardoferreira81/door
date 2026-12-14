@@ -100,5 +100,7 @@ páginas. No perfil `vm_user_file`, o mesmo histórico recebe os desfechos de
 `run` e `runpe` após a recuperação de recursos. Entradas rejeitadas antes do
 despacho não aparecem. Ao atingir oito registros, o mais antigo dá lugar ao
 novo. IDs são de execuções, não de processos. Não há caminhos, argumentos,
-persistência ou lista de atividades em andamento. A tela Sistema ainda não
-consome esse histórico.
+persistência ou lista de atividades em andamento. A tela Sistema mostra o
+desfecho do teste de boot se ele estiver no mesmo histórico; sem o registro,
+a tela informa explicitamente essa ausência. O teste gráfico em QEMU compara
+o texto renderizado e confirma que o boot executou o teste ring 3.
