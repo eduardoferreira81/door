@@ -62,6 +62,7 @@ LABELS = (
     ("dock_restore", "Restaurar janelas · F5", 13, "SemiBold"),
     ("dock_arrange", "Lado a lado · F8", 13, "SemiBold"),
     ("dock_arrange_disabled", "Abra as duas janelas para alinhar", 13, "Regular"),
+    ("task_recent", "Histórico em RAM", 11, "SemiBold"),
     ("input_title", "Entrada PS/2", 12, "SemiBold"),
     ("input_kbd_ok", "Teclado detectado", 11, "Regular"),
     ("input_kbd_fail", "Teclado sem resposta", 11, "Regular"),

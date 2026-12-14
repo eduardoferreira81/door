@@ -102,6 +102,8 @@ def exercise(client, transcript, fat, user_file):
         for _ in range(2):
             assert b"DOOR_APP_EXIT" in command(b"run APPS/OK.APP\r")
         bounded = command(b"tasks\r")
+        assert b"Diagnostico do boot: teste ring3 verificado.\r\n" in bounded, bounded
+        assert b"1 Boot teste ring3 verificado\r\n" not in bounded, bounded
         rows = [line for line in bounded.splitlines() if b" Door " in line]
         assert [int(line.split()[0]) for line in rows] == list(range(4, 12)), bounded
         assert b"8 Door saida=42\r\n9 Door saida=42\r\n" in bounded, bounded

@@ -362,11 +362,15 @@ static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned 
     DoorTaskRecord record;
     const bool verified = door_task_get_boot_probe(&record) &&
                           record.result == DOOR_PROBE_OK;
-    round_box(f, left, top, 522, 28, 8, 0x1b2f51);
+    round_box(f, left, top, 374, 28, 8, 0x1b2f51);
     desk_text(f, left + 16, top + 8, &label_boot_diagnostic, 0xa9badb);
     desk_text(f, left + 196, top + 8,
               verified ? &label_boot_probe_verified : &label_boot_probe_unavailable,
               verified ? 0x92e4c2 : 0xf3efff);
+    /* This is bounded diagnostic history, not a count of active processes. */
+    round_box(f, left + 384, top, 138, 28, 8, 0x1b2f51);
+    desk_text(f, left + 394, top + 8, &label_task_recent, 0xa9badb);
+    desk_number(f, left + 493, top + 4, door_task_count(), 18, 0xf3efff);
 }
 
 /* A native framebuffer preview. Every input and repaint runs under Door,
