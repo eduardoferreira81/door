@@ -115,5 +115,10 @@ Com seis páginas livres, o mesmo teste precisa executar em ring 3 e sair
 normalmente. Cada tentativa verifica o bitmap e a restauração da raiz de
 paginação. Ao final, o bitmap precisa voltar ao estado inicial. A CI exige
 o marcador serial `DOOR_TASK_PRESSURE_OK` antes de testar apps no console.
+O mesmo teste monta uma imagem Door com dados inicializados e BSS: com seis
+páginas livres, o mapeamento de dados falha sem deixar página ou permissão
+residual; com sete, é possível conferir o conteúdo, o preenchimento com zeros
+e a limpeza da página devolvida. Esse segundo teste não executa a imagem;
+a execução do aplicativo com dados é coberta separadamente no console.
 Isso não testa exaustão de toda a RAM física, concorrência, dados PE ou
 pressão de memória em hardware real.

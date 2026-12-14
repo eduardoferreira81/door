@@ -1238,10 +1238,40 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
 #endif
 
 #ifdef DOOR_VM_USER_FILE
+static bool test_app_data_pressure(PagePool *pool, uint64_t root, bool expect_data) {
+    static const unsigned char initial[] = {0x25, 0x80, 0x71};
+    static const DoorApp app = {.data = initial, .data_size = sizeof initial, .bss_size = 9};
+    TaskImage image;
+    image.allocated = 0;
+    bool valid = false;
+    volatile unsigned char *bytes = NULL;
+    if (prepare_task_image(&image, pool, root, door_user_blob, door_user_blob_end)) {
+        const bool mapped = map_app_data(&image, pool, &app);
+        valid = mapped == expect_data && image.frames[TABLE][2] == 0;
+        if (mapped) {
+            bytes = (volatile unsigned char *)image.frames[DATA_FRAME];
+            valid = valid && image.allocated == FRAME_COUNT + 1 &&
+                image.frames[TABLE][3] == (entry(image.frames[DATA_FRAME]) | PAGE_USER | PAGE_NX);
+            for (unsigned i = 0; i < DOOR_PAGE_SIZE; ++i)
+                if (bytes[i] != (i < sizeof initial ? initial[i] : 0)) valid = false;
+        } else {
+            valid = valid && image.allocated == FRAME_COUNT && image.frames[TABLE][3] == 0;
+        }
+    }
+    if (!release_task_image(&image, pool)) return false;
+    if (bytes) {
+        /* The backing page is still reserved to this pool; this serial test
+         * has no concurrent allocator, so check it before the next claim. */
+        for (unsigned i = 0; i < DOOR_PAGE_SIZE; ++i)
+            if (bytes[i]) return false;
+    }
+    return valid;
+}
+
 /* Only the VM lab runs this probe. It uses the real allocator and mapping
  * path; no kernel allocation policy or production memory limit is changed. */
 bool door_task_pressure_selftest(PagePool *pool) {
-    if (pool->pages <= FRAME_COUNT) return false;
+    if (pool->pages <= FRAME_COUNT + 1) return false;
     PagePoolBitmap original, held_snapshot;
     pool_snapshot(pool, &original);
     for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i)
@@ -1259,14 +1289,19 @@ bool door_task_pressure_selftest(PagePool *pool) {
     }
     if (pool_alloc(pool)) return false; /* Allocator violated capacity. */
 
-    for (unsigned free_pages = 0; free_pages <= FRAME_COUNT; ++free_pages) {
+    for (unsigned free_pages = 0; free_pages <= FRAME_COUNT + 1; ++free_pages) {
         const unsigned expected = free_pages == FRAME_COUNT ? DOOR_PROBE_OK : DOOR_PROBE_FAILED;
         DoorUserFault fault;
         pool_snapshot(pool, &held_snapshot);
-        if (door_run_isolated_user_probe(pool, false, &fault) != expected ||
-            !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3)
+        if (free_pages <= FRAME_COUNT &&
+            (door_run_isolated_user_probe(pool, false, &fault) != expected ||
+             !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
             goto finish;
-        if (free_pages < FRAME_COUNT) {
+        if (free_pages >= FRAME_COUNT &&
+            (!test_app_data_pressure(pool, kernel_cr3, free_pages > FRAME_COUNT) ||
+             !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
+            goto finish;
+        if (free_pages < FRAME_COUNT + 1) {
             if (!pool_free(pool, pool->base + (uintptr_t)(held - 1) * DOOR_PAGE_SIZE))
                 goto finish;
             --held;
