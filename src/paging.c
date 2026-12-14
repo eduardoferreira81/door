@@ -194,8 +194,9 @@ static bool legacy_fx_ready(void) {
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
     __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
                               : "0"(1u), "2"(0u));
+    const uint32_t required = (1u << 24) | (1u << 25) | (1u << 26); /* FXSR, SSE, SSE2 */
     if ((cr0 & (CR0_EM | CR0_TS)) || !(cr4 & CR4_OSFXSR) ||
-        (d & ((1u << 24) | (1u << 26))) != ((1u << 24) | (1u << 26)))
+        (d & required) != required)
         return false;
     /* FXSAVE is sufficient only when there is no enabled extended state. */
     if (cr4 & CR4_OSXSAVE) {
@@ -410,6 +411,7 @@ extern const unsigned char door_win_file_apis_ansi[], door_win_is_thread_fiber[]
 extern const unsigned char door_win_user_lcid[], door_win_locale_info_w[], door_win_is_valid_locale[];
 extern const unsigned char door_win_time_zone_info[], door_win_utc_to_local[], door_win_date_format_w[];
 extern const unsigned char door_win_time_format_w[];
+extern const unsigned char door_win_processor_feature[];
 extern const unsigned char door_win_filetime_to_system[], door_win_system_to_filetime[], door_win_compare_file_time[];
 extern const unsigned char door_win_file_size_legacy[], door_win_file_info[], door_win_file_identity[];
 extern const unsigned char door_win_find_first[], door_win_find_first_ex[], door_win_find_next[], door_win_find_close[];
@@ -706,7 +708,8 @@ static bool bind_pe_imports(TaskImage *image, PagePool *pool, const DoorPeLab *p
         [DOOR_WIN_TIME_ZONE_INFO] = door_win_time_zone_info,
         [DOOR_WIN_UTC_TO_LOCAL] = door_win_utc_to_local,
         [DOOR_WIN_DATE_FORMAT_W] = door_win_date_format_w,
-        [DOOR_WIN_TIME_FORMAT_W] = door_win_time_format_w
+        [DOOR_WIN_TIME_FORMAT_W] = door_win_time_format_w,
+        [DOOR_WIN_PROCESSOR_FEATURE] = door_win_processor_feature
     };
     const size_t imports_size = pe->idata_size ? pe->idata_size : pe->rdata_size;
     if (!line || units < 2 || line[0] == ' ' || units > DOOR_WIN_LINE_UNITS || line[units - 1] != 0 ||

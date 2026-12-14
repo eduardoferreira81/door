@@ -219,6 +219,9 @@ CompareFileTime:
     .globl GetDateFormatW
 GetDateFormatW:
     ud2
+    .globl IsProcessorFeaturePresent
+IsProcessorFeaturePresent:
+    ud2
     .globl GetTimeFormatW
 GetTimeFormatW:
     ud2

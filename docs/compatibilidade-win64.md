@@ -7,7 +7,7 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
-reconhece **62** delas e ainda não reconhece **85**. São
+reconhece **63** delas e ainda não reconhece **84**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -59,6 +59,12 @@ não permite alternar para a página OEM e não adiciona APIs de caminhos `A`.
 [IsThreadAFiber](https://learn.microsoft.com/en-us/windows/win32/api/fibersapi/nf-fibersapi-isthreadafiber)
 retorna falso para a única thread Win64, que não é convertida em fibra.
 As duas consultas preservam o último erro e não consultam o hospedeiro.
+
+[`IsProcessorFeaturePresent`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocessorfeaturepresent)
+expõe apenas o perfil garantido ao aplicativo Win64: SSE, SSE2, PAE e NX.
+Outros identificadores retornam falso, mesmo se a CPU oferecer o recurso.
+A consulta não examina o hospedeiro nem altera o último erro. Não implica
+suporte a AVX, XSAVE ou extensões opcionais.
 
 Focos seguintes:
 

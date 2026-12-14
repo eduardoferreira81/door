@@ -36,6 +36,7 @@ typedef struct { uint32 cb; unsigned char tail[100]; } StartupInfo;
 _Static_assert(sizeof(StartupInfo) == 104, "Win64 STARTUPINFOW size");
 __declspec(dllimport) int AreFileApisANSI(void);
 __declspec(dllimport) int IsThreadAFiber(void);
+__declspec(dllimport) int IsProcessorFeaturePresent(unsigned int);
 __declspec(dllimport) uint32 GetUserDefaultLCID(void);
 __declspec(dllimport) int IsValidLocale(uint32, uint32);
 __declspec(dllimport) int GetLocaleInfoW(uint32, uint32, unsigned short *, int);
@@ -356,6 +357,12 @@ void win_print(void) {
         GetLastError() != 6 || process.status != 259 ||
         GetExitCodeProcess(GetCurrentProcess(), 0) || GetLastError() != 87) ExitProcess(82);
     SetLastError(715);
+    for (unsigned int feature = 0; feature <= 64; ++feature) {
+        int expected = feature == 6 || feature == 9 || feature == 10 || feature == 12;
+        if (IsProcessorFeaturePresent(feature) != expected || GetLastError() != 715)
+            ExitProcess(186);
+    }
+    if (IsProcessorFeaturePresent(0xffffffffu) || GetLastError() != 715) ExitProcess(187);
     if (AreFileApisANSI() != 1 || IsThreadAFiber() || GetLastError() != 715) ExitProcess(85);
     struct { unsigned short left, text[6], right; } regional = {0xbeef, {9,9,9,9,9,9}, 0xcafe};
     const uint32 default_lcid = GetUserDefaultLCID();

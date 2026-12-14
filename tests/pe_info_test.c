@@ -52,6 +52,7 @@ int main(void) {
     assert(!door_pe_win_api_known("KERNEL32.dll", "GetDynamicTimeZoneInformation"));
     assert(!door_pe_win_api_known("KERNEL32.dll", "IsValidLocaleName"));
     assert(door_pe_win_api_known("kernel32.dll", "IsThreadAFiber"));
+    assert(door_pe_win_api_known("kernel32.dll", "IsProcessorFeaturePresent"));
     assert(!door_pe_win_api_known("kernel32.dll", "GetExitCodeThread"));
     assert(door_pe_win_api_known("kernel32.dll", "GetConsoleOutputCP"));
     assert(door_pe_win_api_known("KERNEL32.DLL", "IsValidCodePage"));

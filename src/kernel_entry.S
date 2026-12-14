@@ -2736,6 +2736,18 @@ door_win_date_format_w:
     jnz .Lwindate_digit
     ret
 
+    .globl door_win_processor_feature
+door_win_processor_feature:
+    /* Only the enforced guest baseline: SSE (6), PAE (9), SSE2 (10), NX (12). */
+    xorl %eax, %eax
+    cmpl $12, %ecx
+    ja .Lwinfeature_done
+    movl $0x1640, %edx
+    btl %ecx, %edx
+    setc %al
+.Lwinfeature_done:
+    ret
+
     .globl door_win_time_format_w
 door_win_time_format_w:
     /* en-US h:mm:ss tt from an explicit SYSTEMTIME, never a clock read. */
