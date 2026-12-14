@@ -1628,9 +1628,8 @@ def check_session_numbers(frame, x, y, pages, pool, paging):
 
     paper = (0x1b, 0x2f, 0x51)
     # The real desktop boot recorded one verified probe in the shared journal.
-    label("task_recent", x + 23, y + 319, muted, paper=paper)
-    number(1, x + 22, y + 337, paper=paper)
-    label("task_volatile", x + 23, y + 367, muted, paper=paper)
+    label("task_recent", x + 607, y + 376, muted, paper=paper)
+    number(1, x + 706, y + 372, paper=paper)
     label("pool_capacity", x + 229, y + 292, muted, paper=paper)
     label("paging_frames", x + 529, y + 292, muted, paper=paper)
     for value, left in ((pool, x + 229), (paging, x + 529)):
