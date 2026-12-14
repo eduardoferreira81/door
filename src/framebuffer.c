@@ -358,15 +358,15 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
     }
 }
 
-static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y) {
+static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y,
+                                const DoorTaskSnapshot *session) {
     const uint32_t muted = 0xa9badb, light = 0xf3efff;
     desk_text(f, x + 365, y + 117, &label_task_latest, muted);
-    const unsigned count = door_task_count();
-    DoorTaskRecord record;
-    if (!count || !door_task_get(count - 1, &record)) {
+    if (!session->count) {
         desk_text(f, x + 365, y + 137, &label_task_missing, light);
         return;
     }
+    const DoorTaskRecord record = session->recent[session->count - 1];
     const DeskLabel *source = &label_task_unknown_source;
     switch (record.source) {
     case DOOR_TASK_BOOT_PROBE: source = &label_task_boot; break;
@@ -389,10 +389,9 @@ static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y) {
         desk_number(f, x + 527, y + 132, record.exit_status, 18, light);
 }
 
-static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top) {
-    DoorTaskRecord record;
-    const bool verified = door_task_get_boot_probe(&record) &&
-                          record.outcome == DOOR_TASK_BOOT_VERIFIED;
+static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top,
+                                    const DoorTaskSnapshot *session) {
+    const bool verified = session->boot.id && session->boot.outcome == DOOR_TASK_BOOT_VERIFIED;
     round_box(f, left, top, 374, 28, 8, 0x1b2f51);
     desk_text(f, left + 16, top + 8, &label_boot_diagnostic, 0xa9badb);
     desk_text(f, left + 196, top + 8,
@@ -401,7 +400,7 @@ static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned 
     /* This is bounded diagnostic history, not a count of active processes. */
     round_box(f, left + 384, top, 138, 28, 8, 0x1b2f51);
     desk_text(f, left + 394, top + 8, &label_task_recent, 0xa9badb);
-    desk_number(f, left + 493, top + 4, door_task_count(), 18, 0xf3efff);
+    desk_number(f, left + 493, top + 4, session->count, 18, 0xf3efff);
 }
 
 /* A native framebuffer preview. Every input and repaint runs under Door,
@@ -455,7 +454,9 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
         desk_text(f, x + 213, y + 275, &label_hint, muted);
     } else {
         desk_text(f, x + 213, y + 122, &label_page_system, light);
-        desktop_latest_task(f, x, y);
+        DoorTaskSnapshot session;
+        door_task_snapshot(&session);
+        desktop_latest_task(f, x, y, &session);
         /* Give the measured values priority over the static build context. */
         const unsigned left = x + 213, right = x + 513, metrics = y + 173, context = y + 280;
         const uint32_t tile = 0x20365a;
@@ -486,7 +487,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
                                                  boot->paging_frames, 16, light);
         desk_text(f, pool_unit + 5, context + 43, &label_unit_kib_pages, muted);
         desk_text(f, paging_unit + 5, context + 43, &label_unit_kib_pages, muted);
-        desktop_boot_diagnostic(f, left, y + 368);
+        desktop_boot_diagnostic(f, left, y + 368, &session);
     }
 
     const unsigned dock = desktop_dock_top(f);

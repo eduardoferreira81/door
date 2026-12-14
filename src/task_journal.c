@@ -27,17 +27,12 @@ void door_task_record(DoorTaskSource source, DoorTaskOutcome outcome, uint32_t e
     if (count < DOOR_TASK_JOURNAL_LIMIT) ++count;
 }
 
-unsigned door_task_count(void) { return count; }
-
-int door_task_get(unsigned index, DoorTaskRecord *out) {
-    if (!out || index >= count) return 0;
-    const DoorTaskRecord *record = &records[(next + DOOR_TASK_JOURNAL_LIMIT - count + index) % DOOR_TASK_JOURNAL_LIMIT];
-    task_copy(out, record);
-    return 1;
-}
-
-int door_task_get_boot_probe(DoorTaskRecord *out) {
-    if (!out || !boot_probe.id) return 0;
-    task_copy(out, &boot_probe);
+int door_task_snapshot(DoorTaskSnapshot *out) {
+    if (!out) return 0;
+    out->count = count;
+    task_copy(&out->boot, &boot_probe);
+    const unsigned oldest = (next + DOOR_TASK_JOURNAL_LIMIT - count) % DOOR_TASK_JOURNAL_LIMIT;
+    for (unsigned i = 0; i < count; ++i)
+        task_copy(&out->recent[i], &records[(oldest + i) % DOOR_TASK_JOURNAL_LIMIT]);
     return 1;
 }
