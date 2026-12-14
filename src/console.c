@@ -394,25 +394,27 @@ static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
 static void tasks(void (*write)(const char *)) {
     write("Historico de diagnostico desta sessao (ate 8):\r\n");
     DoorTaskRecord boot;
-    if (door_task_get_boot_probe(&boot) && boot.result == DOOR_PROBE_OK)
+    if (door_task_get_boot_probe(&boot) && boot.outcome == DOOR_TASK_BOOT_VERIFIED)
         write("Diagnostico do boot: teste ring3 verificado.\r\n");
     if (!door_task_count()) write("Nenhuma execucao observada.\r\n");
     DoorTaskRecord record;
     for (unsigned i = 0; door_task_get(i, &record); ++i) {
         decimal(write, record.id);
         if (record.source == DOOR_TASK_BOOT_PROBE) {
-            write(" Boot teste ring3 verificado\r\n");
+            write(record.outcome == DOOR_TASK_BOOT_VERIFIED ?
+                  " Boot teste ring3 verificado\r\n" : " Boot resultado nao confirmado\r\n");
             continue;
         }
         write(record.source == DOOR_TASK_PE_LAB ? " PE32+ " : " Door ");
-        switch (record.result) {
-        case DOOR_PROBE_OK:
+        switch (record.outcome) {
+        case DOOR_TASK_EXITED:
             write("saida=");
             decimal(write, record.exit_status);
             break;
-        case DOOR_PROBE_FAULT: write("falha"); break;
-        case DOOR_PROBE_PREEMPTED: write("tempo limite"); break;
-        case DOOR_PROBE_YIELDED: write("cessao"); break;
+        case DOOR_TASK_FAULTED: write("falha"); break;
+        case DOOR_TASK_TIMED_OUT: write("tempo limite"); break;
+        case DOOR_TASK_YIELDED: write("cessao"); break;
+        case DOOR_TASK_CLEANUP_UNVERIFIED: write("recuperacao de recursos nao confirmada"); break;
         default: write("resultado nao confirmado"); break;
         }
         write("\r\n");

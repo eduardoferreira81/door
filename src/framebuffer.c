@@ -361,7 +361,7 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
 static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top) {
     DoorTaskRecord record;
     const bool verified = door_task_get_boot_probe(&record) &&
-                          record.result == DOOR_PROBE_OK;
+                          record.outcome == DOOR_TASK_BOOT_VERIFIED;
     round_box(f, left, top, 374, 28, 8, 0x1b2f51);
     desk_text(f, left + 16, top + 8, &label_boot_diagnostic, 0xa9badb);
     desk_text(f, left + 196, top + 8,

@@ -1218,10 +1218,11 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     const bool meta_released = release_pe_run(&image, pool, &meta_run);
     const bool imports_released = release_pe_run(&image, pool, &import_run);
     const bool resources_released = release_pe_run(&image, pool, &resource_run);
-    if (!release_task_image(&image, pool) || !data_released || !text_released || !ro_released || !meta_released ||
-        !imports_released || !resources_released ||
-        !pool_unchanged(pool, &before))
-        result = DOOR_PROBE_FAILED;
+    const bool cleanup_verified =
+        release_task_image(&image, pool) && data_released && text_released &&
+        ro_released && meta_released && imports_released && resources_released &&
+        pool_unchanged(pool, &before);
+    if (!cleanup_verified) result = DOOR_PROBE_FAILED;
     const uint32_t count = door_app_output_count;
     if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) {
         for (size_t i = 0; i < count; ++i) output->text[i] = door_app_output[i];
@@ -1231,8 +1232,16 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     for (size_t i = 0; i < DOOR_APP_OUTPUT_MAX; ++i) door_app_output[i] = 0;
     door_app_output_count = 0;
     door_app_exit_status = 0;
-    if (dispatched) door_task_record(pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB,
-                                     result, output->exit_status);
+    if (dispatched) {
+        DoorTaskOutcome outcome = DOOR_TASK_UNCONFIRMED;
+        if (!cleanup_verified) outcome = DOOR_TASK_CLEANUP_UNVERIFIED;
+        else if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) outcome = DOOR_TASK_EXITED;
+        else if (result == DOOR_PROBE_FAULT) outcome = DOOR_TASK_FAULTED;
+        else if (result == DOOR_PROBE_PREEMPTED) outcome = DOOR_TASK_TIMED_OUT;
+        else if (result == DOOR_PROBE_YIELDED) outcome = DOOR_TASK_YIELDED;
+        door_task_record(pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB,
+                         outcome, output->exit_status);
+    }
     return result;
 }
 #endif

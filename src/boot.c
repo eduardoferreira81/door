@@ -1340,7 +1340,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
     }
-    door_task_record(DOOR_TASK_BOOT_PROBE, DOOR_PROBE_OK, 0);
+    door_task_record(DOOR_TASK_BOOT_PROBE, DOOR_TASK_BOOT_VERIFIED, 0);
     serial_write("DOOR_USER_OK ring3 returned through TSS stack\r\n");
     serial_write("DOOR_USER_REGS_OK clean GPR x87 SSE\r\n");
     serial_write("DOOR_SYSCALL_OK version echo unknown\r\n");

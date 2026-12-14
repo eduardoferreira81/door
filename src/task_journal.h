@@ -7,14 +7,24 @@
  * current serial kernel path, never from an interrupt or a second CPU. */
 enum { DOOR_TASK_JOURNAL_LIMIT = 8 };
 typedef enum { DOOR_TASK_BOOT_PROBE, DOOR_TASK_NATIVE_LAB, DOOR_TASK_PE_LAB } DoorTaskSource;
+typedef enum {
+    DOOR_TASK_UNCONFIRMED,
+    DOOR_TASK_BOOT_VERIFIED,
+    DOOR_TASK_EXITED,
+    DOOR_TASK_FAULTED,
+    DOOR_TASK_TIMED_OUT,
+    DOOR_TASK_YIELDED,
+    DOOR_TASK_CLEANUP_UNVERIFIED
+} DoorTaskOutcome;
 typedef struct {
     uint64_t id;
     DoorTaskSource source;
-    unsigned result;
+    DoorTaskOutcome outcome;
+    /* Meaningful only for DOOR_TASK_EXITED. */
     uint32_t exit_status;
 } DoorTaskRecord;
 
-void door_task_record(DoorTaskSource source, unsigned result, uint32_t exit_status);
+void door_task_record(DoorTaskSource source, DoorTaskOutcome outcome, uint32_t exit_status);
 unsigned door_task_count(void);
 /* Index zero is the oldest retained record; copy out instead of lending a slot. */
 int door_task_get(unsigned index, DoorTaskRecord *out);
