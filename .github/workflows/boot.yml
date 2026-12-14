@@ -226,7 +226,7 @@ jobs:
           name: door-desktop-journal-lab-evidence
           path: |
             out/vm_desktop_lab/door-system.png
-            out/vm_desktop_lab/door-system-after-lab.png
+            out/vm_desktop_lab/door-system-after-*.png
             out/vm_desktop_lab/graphics-serial.log
           if-no-files-found: error
           retention-days: 30
