@@ -24,11 +24,16 @@ typedef struct {
     uint32_t exit_status;
 } DoorTaskRecord;
 
+typedef struct {
+    unsigned count;
+    /* A zero ID means no boot evidence. Kept even after history eviction. */
+    DoorTaskRecord boot;
+    /* Only [0, count) is populated, oldest first. */
+    DoorTaskRecord recent[DOOR_TASK_JOURNAL_LIMIT];
+} DoorTaskSnapshot;
+
 void door_task_record(DoorTaskSource source, DoorTaskOutcome outcome, uint32_t exit_status);
-unsigned door_task_count(void);
-/* Index zero is the oldest retained record; copy out instead of lending a slot. */
-int door_task_get(unsigned index, DoorTaskRecord *out);
-/* Current boot evidence survives recent-history eviction, in RAM only. */
-int door_task_get_boot_probe(DoorTaskRecord *out);
+/* Detached copy for one render/report. Not an interrupt or SMP synchronization primitive. */
+int door_task_snapshot(DoorTaskSnapshot *out);
 
 #endif
