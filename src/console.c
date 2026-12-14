@@ -220,6 +220,44 @@ static size_t win_line(const char *raw, char *path, uint16_t *wide) {
     return n + 1;
 }
 
+/* The lab executes synchronously; all writes and reads occur on the console
+ * thread after reaping. These IDs identify executions, not OS processes. */
+enum { TASK_RECORDS = 8 };
+typedef struct {
+    uint64_t id;
+    unsigned result;
+    uint32_t exit_status;
+    bool pe;
+} TaskRecord;
+static TaskRecord task_records[TASK_RECORDS];
+static unsigned task_count, task_next;
+static uint64_t task_sequence;
+static void task_record(unsigned result, uint32_t status, bool pe) {
+    task_records[task_next] = (TaskRecord){++task_sequence, result, status, pe};
+    task_next = (task_next + 1) % TASK_RECORDS;
+    if (task_count < TASK_RECORDS) ++task_count;
+}
+static void tasks(void (*write)(const char *)) {
+    write("Execucoes do laboratorio nesta sessao (ate 8):\r\n");
+    if (!task_count) write("Nenhuma execucao observada.\r\n");
+    for (unsigned i = task_count; i; --i) {
+        const TaskRecord *record = &task_records[(task_next + TASK_RECORDS - i) % TASK_RECORDS];
+        decimal(write, record->id);
+        write(record->pe ? " PE32+ " : " Door ");
+        switch (record->result) {
+        case DOOR_PROBE_OK:
+            write("saida=");
+            decimal(write, record->exit_status);
+            break;
+        case DOOR_PROBE_FAULT: write("falha"); break;
+        case DOOR_PROBE_PREEMPTED: write("tempo limite"); break;
+        case DOOR_PROBE_YIELDED: write("cessao"); break;
+        default: write("resultado nao confirmado"); break;
+        }
+        write("\r\n");
+    }
+}
+
 static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *path, bool pe_format) {
     static unsigned char bytes[DOOR_APP_MAX_FILE];
@@ -259,7 +297,10 @@ static void run_app(const DoorConsoleInfo *info, void (*write)(const char *),
         return;
     }
     DoorAppOutput output;
-    switch (door_run_user_file(info->pool, &app, pe_format ? &program : NULL, pe_format ? wide : NULL, units, &fs, &output)) {
+    const unsigned result = door_run_user_file(info->pool, &app, pe_format ? &program : NULL,
+                                              pe_format ? wide : NULL, units, &fs, &output);
+    if (output.dispatched) task_record(result, output.exit_status, pe_format);
+    switch (result) {
     case DOOR_PROBE_OK:
         for (size_t i = 0; i < output.count; ++i) {
             if (output.text[i] == '\n') write("\r\n");
@@ -394,7 +435,9 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
     if (equal(line, "help")) {
         write("Comandos: help info mem ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
-        write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
+        write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]; tasks\r\n");
+    } else if (equal(line, "tasks")) {
+        tasks(write);
     } else if (equal(line, "run")) {
         write("Uso: run <caminho FAT16>\r\n");
     } else if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == ' ') {

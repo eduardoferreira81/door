@@ -1159,6 +1159,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     if (!output) return DOOR_PROBE_FAILED;
     output->count = 0;
     output->exit_status = 0;
+    output->dispatched = false;
     const bool win = pe && pe->import_count;
     /* The Win64 namespace advertises only its already-mounted launch volume. */
     if (win && (!volume || !volume->read)) return DOOR_PROBE_FAILED;
@@ -1199,6 +1200,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         close_lab_file();
         close_lab_search();
         find_calls = 0;
+        output->dispatched = true;
         result = dispatch_task(&image, &context, root, true);
         close_lab_search();
         close_lab_file();
