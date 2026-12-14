@@ -94,7 +94,7 @@ void door_frame_console_store(const char *);
 void door_frame_terminal_close(void);
 bool door_frame_terminal_scroll(bool older);
 bool door_frame_terminal_scroll_edge(bool oldest);
-enum { DOOR_FOCUS_FILES = 5 };
+enum { DOOR_FOCUS_FILES = 5, DOOR_FOCUS_SHORTCUTS = 7 };
 void door_frame_desktop_focus(const DoorFrame *, unsigned control);
 void door_frame_calc_paint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_calc_display(const DoorFrame *, const DoorWindow *, const char *digits, char op);

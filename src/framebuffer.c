@@ -493,17 +493,21 @@ void door_frame_pointer_show(const DoorFrame *f, unsigned x, unsigned y) {
     __asm__ volatile("sfence" ::: "memory");
 }
 
+static Rect shortcuts_button(const DoorFrame *f, bool close);
+
 /* Keyboard focus is distinct from the currently displayed page. */
 void door_frame_desktop_focus(const DoorFrame *f, unsigned control) {
-    if (control > 3 && control != DOOR_FOCUS_FILES) return;
+    const bool shortcuts = control == DOOR_FOCUS_SHORTCUTS;
+    if (control > 3 && control != DOOR_FOCUS_FILES && !shortcuts) return;
+    const Rect shortcut = shortcuts ? shortcuts_button(f, false) : (Rect){0,0,0,0};
     const unsigned x = (f->width - 768) / 2;
     const unsigned y = (f->height - 472) / 2;
     const bool files = control == DOOR_FOCUS_FILES;
     const bool dock = control == 2 || control == 3;
-    const unsigned left = x + (control == 3 ? 522 : control == 2 ? 352 : 8);
-    const unsigned top = y + (files ? 311 : dock ? 430 : control == 1 ? 156 : 113);
-    const unsigned width = dock ? 161 : 148;
-    const unsigned height = files ? 40 : dock ? 37 : 42;
+    const unsigned left = shortcuts ? shortcut.x0-3 : x + (control == 3 ? 522 : control == 2 ? 352 : 8);
+    const unsigned top = shortcuts ? shortcut.y0-3 : y + (files ? 311 : dock ? 430 : control == 1 ? 156 : 113);
+    const unsigned width = shortcuts ? shortcut.x1-shortcut.x0+6 : dock ? 161 : 148;
+    const unsigned height = shortcuts ? shortcut.y1-shortcut.y0+6 : files ? 40 : dock ? 37 : 42;
     const unsigned right = left + width, bottom = top + height;
     const uint32_t ring = 0x00c8ff;
     fill(f, (Rect){left+3,top,right-3,top+2}, ring);

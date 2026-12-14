@@ -316,13 +316,14 @@ static void desktop_keyboard_move(int key) {
 }
 
 static void desktop_cycle_focus(bool backwards) {
-    /* Sidebar controls first, then the two dock launchers. */
+    /* Sidebar controls, dock launchers and the shortcut guide. */
     static const struct { int control; const char *marker; } order[] = {
         {0, "DOOR_DESKTOP_FOCUS_OVERVIEW\r\n"},
         {1, "DOOR_DESKTOP_FOCUS_SYSTEM\r\n"},
         {DOOR_FOCUS_FILES, "DOOR_DESKTOP_FOCUS_FILES\r\n"},
         {2, "DOOR_DESKTOP_FOCUS_TERMINAL\r\n"},
         {3, "DOOR_DESKTOP_FOCUS_CALCULATOR\r\n"},
+        {DOOR_FOCUS_SHORTCUTS, "DOOR_DESKTOP_FOCUS_SHORTCUTS\r\n"},
     };
     const unsigned count = sizeof order / sizeof order[0];
     unsigned index = 0;
@@ -1095,6 +1096,7 @@ static int console_read(void) {
         else if (key == '\t' || key == DOOR_KEY_BACKTAB) desktop_cycle_focus(key == DOOR_KEY_BACKTAB);
         else if (key == '\r' && desktop_focus >= 0) {
             if (desktop_focus == DOOR_FOCUS_FILES) files_toggle();
+            else if (desktop_focus == DOOR_FOCUS_SHORTCUTS) desktop_toggle_shortcuts();
             else desktop_action(desktop_focus);
         }
         else if (key == 'c' || key == 'C') desktop_action(3);

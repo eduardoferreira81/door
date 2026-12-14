@@ -1380,6 +1380,25 @@ def check_shortcuts(channel, serial, transcript, out, cursor, w, h):
     click_at(channel, button, close)
     wait(b"DOOR_SHORTCUTS_CLOSED")
     move_at(channel, close, cursor)
+    send_key(channel, "esc")
+    wait(b"DOOR_DESKTOP_TERMINAL_CLOSED")
+    # A previous action may have focused any desktop tile.
+    focused = False
+    for _ in range(6):
+        send_key(channel, "tab")
+        await_serial(serial, transcript, b"DOOR_DESKTOP_FOCUS_", 5)
+        # The marker prefix is consumed; verify the focus ring using the actual screen.
+        frame = capture("door-shortcuts-key-focus")
+        x, y = (w-768)//2+470, (h-472)//2+10
+        if frame.getpixel((x,y)) == (0x00,0xc8,0xff):
+            focused = True
+            break
+    assert focused, "Atalhos must be reachable in the desktop Tab cycle"
+    send_key(channel, "ret")
+    wait(b"DOOR_SHORTCUTS_OPEN")
+    send_key(channel, "esc")
+    wait(b"DOOR_SHORTCUTS_CLOSED")
+    assert frame.tobytes() == capture("door-shortcuts-focus-restored").tobytes()
     print("Door shortcut guide: keyboard and pointer, modal input, exact restore and unfinished command verified.")
 
 
