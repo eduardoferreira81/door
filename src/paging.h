@@ -17,6 +17,7 @@ unsigned door_run_isolated_user_probe(PagePool *pool, bool fault_image,
 bool door_scheduler_selftest(PagePool *pool);
 bool door_preemption_selftest(PagePool *pool);
 #ifdef DOOR_VM_USER_FILE
+bool door_task_pressure_selftest(PagePool *pool);
 #include "user_file.h"
 #include "fat16.h"
 #include "pe_info.h"

@@ -104,3 +104,16 @@ persistência ou lista de atividades em andamento. A tela Sistema mostra o
 desfecho do teste de boot se ele estiver no mesmo histórico; sem o registro,
 a tela informa explicitamente essa ausência. O teste gráfico em QEMU compara
 o texto renderizado e confirma que o boot executou o teste ring 3.
+
+### Recuperação sob pressão de memória
+
+O perfil `vm_user_file` ocupa temporariamente o alocador de laboratório
+durante o boot para testar a criação do contexto isolado. De zero até cinco
+páginas livres, a criação precisa falhar preservando as páginas que já
+estavam reservadas e devolvendo quaisquer páginas alocadas parcialmente.
+Com seis páginas livres, o mesmo teste precisa executar em ring 3 e sair
+normalmente. Cada tentativa verifica o bitmap e a restauração da raiz de
+paginação. Ao final, o bitmap precisa voltar ao estado inicial. A CI exige
+o marcador serial `DOOR_TASK_PRESSURE_OK` antes de testar apps no console.
+Isso não testa exaustão de toda a RAM física, concorrência, dados PE ou
+pressão de memória em hardware real.
