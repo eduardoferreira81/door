@@ -18,16 +18,16 @@ O Door não usa Linux nem Windows como kernel principal. Backends auxiliares só
 
 ## Prévia do desktop
 
-![Desktop Nexus Flow com a Calculadora e o Terminal em janelas móveis](docs/screenshots/door-two-windows.webp)
+[![Tela inteira do Door OS a 1920 × 1080, com o painel Sistema e a barra junto à borda inferior](docs/screenshots/door-system-full-hd.webp)](docs/screenshots/door-system-full-hd.webp)
 
-*Desktop do Door OS em QEMU, com a Calculadora à frente do Terminal.*
+*QEMU, 1920 × 1080, sem recorte nem zoom na captura. A barra acompanha a borda inferior; o painel Sistema mantém seu tamanho e mostra a resolução detectada. Abra a imagem para ver no tamanho original.*
 
-| Sistema | Arquivos |
+| Janelas móveis | Arquivos |
 | --- | --- |
-| ![Tela Sistema com resolução, memória de boot e resultado do teste ring 3](docs/screenshots/door-system.webp) | ![Painel Arquivos exibindo uma prévia de texto e sua barra de rolagem](docs/screenshots/door-files-text-preview.webp) |
-| Capacidade do alocador, quadros de paginação e diagnóstico de boot. | Navegação FAT16 e prévia de texto somente leitura. |
+| ![Calculadora à frente do Terminal com ambas as janelas abertas](docs/screenshots/door-two-windows.webp) | ![Painel Arquivos com prévia de texto e barra de rolagem](docs/screenshots/door-files-text-preview.webp) |
+| Tela inteira em 1280 × 800. | Detalhe recortado para leitura: volume FAT16 e prévia somente leitura. |
 
-Capturas reais de 14/12/2026, do [build validado da `main`](https://github.com/eduardoferreira81/door/actions/runs/49282565332) (`41d4743`). As imagens de Sistema e Arquivos foram recortadas para leitura, sem alterar o conteúdo. Veja também as capturas completas em [resolução padrão](https://github.com/eduardoferreira81/door/actions/runs/49282565332/artifacts/16748559605) e [Full HD](https://github.com/eduardoferreira81/door/actions/runs/49282565332/artifacts/16748882794).
+A imagem principal veio da execução [Full HD no QEMU](https://github.com/eduardoferreira81/door/actions/runs/49305817331/artifacts/16762840720) da `main` em `722a7ca`. As capturas de detalhe vieram da execução [em 1280 × 800](https://github.com/eduardoferreira81/door/actions/runs/49282565332/artifacts/16748559605) em `41d4743`. Nenhuma foi feita em hardware físico.
 
 ## Identidade visual
 
