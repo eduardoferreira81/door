@@ -358,6 +358,14 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
     }
 }
 
+static void desktop_session_history(const DoorFrame *f, unsigned x, unsigned y) {
+    /* This is bounded diagnostic history, not a count of active processes. */
+    round_box(f, x + 12, y + 306, 140, 82, 9, 0x1b2f51);
+    desk_text(f, x + 23, y + 319, &label_task_recent, 0xa9badb);
+    desk_number(f, x + 22, y + 337, door_task_count(), 18, 0xf3efff);
+    desk_text(f, x + 23, y + 367, &label_task_volatile, 0xa9badb);
+}
+
 static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top) {
     DoorTaskRecord record;
     const bool verified = door_task_get_boot_probe(&record) &&
@@ -408,6 +416,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
     desk_text(f, x + 21, y + 171, &label_system, page ? light : muted);
     if (page || !keyboard_ready || !pointer_ready)
         desktop_input_state(f, x, y, keyboard_ready, pointer_ready);
+    if (page) desktop_session_history(f, x, y);
 
     round_box(f, x + 180, y + 72, 588, 336, 20, 0x17284a);
     if (!page) {

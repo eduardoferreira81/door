@@ -393,6 +393,9 @@ static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
 
 static void tasks(void (*write)(const char *)) {
     write("Historico de diagnostico desta sessao (ate 8):\r\n");
+    DoorTaskRecord boot;
+    if (door_task_get_boot_probe(&boot) && boot.result == DOOR_PROBE_OK)
+        write("Diagnostico do boot: teste ring3 verificado.\r\n");
     if (!door_task_count()) write("Nenhuma execucao observada.\r\n");
     DoorTaskRecord record;
     for (unsigned i = 0; door_task_get(i, &record); ++i) {
