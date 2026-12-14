@@ -8,15 +8,20 @@ static DoorTaskRecord boot_probe;
 static void task_copy(DoorTaskRecord *out, const DoorTaskRecord *record) {
     out->id = record->id;
     out->source = record->source;
-    out->result = record->result;
+    out->outcome = record->outcome;
     out->exit_status = record->exit_status;
 }
 
-void door_task_record(DoorTaskSource source, unsigned result, uint32_t exit_status) {
+void door_task_record(DoorTaskSource source, DoorTaskOutcome outcome, uint32_t exit_status) {
     records[next].id = ++sequence;
     records[next].source = source;
-    records[next].result = result;
-    records[next].exit_status = exit_status;
+    if (source == DOOR_TASK_BOOT_PROBE) {
+        if (outcome != DOOR_TASK_BOOT_VERIFIED) outcome = DOOR_TASK_UNCONFIRMED;
+    } else if (outcome < DOOR_TASK_EXITED || outcome > DOOR_TASK_CLEANUP_UNVERIFIED) {
+        outcome = DOOR_TASK_UNCONFIRMED;
+    }
+    records[next].outcome = outcome;
+    records[next].exit_status = outcome == DOOR_TASK_EXITED ? exit_status : 0;
     if (source == DOOR_TASK_BOOT_PROBE) task_copy(&boot_probe, &records[next]);
     next = (next + 1) % DOOR_TASK_JOURNAL_LIMIT;
     if (count < DOOR_TASK_JOURNAL_LIMIT) ++count;
