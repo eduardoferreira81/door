@@ -1587,7 +1587,8 @@ def check_desktop_wallpaper(frame, top, bottom, dock):
     print(f"Door desktop wallpaper: full-HD source and 24-bit crop verified ({len(colors)} sampled colors).")
 
 
-def check_session_numbers(frame, x, y, pages, pool, paging, recent=1):
+def check_session_numbers(frame, x, y, pages, pool, paging, recent=1,
+                          source="boot", outcome="verified", status=None):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
@@ -1614,6 +1615,16 @@ def check_session_numbers(frame, x, y, pages, pool, paging, recent=1):
         return left
 
     muted = (0xa9, 0xba, 0xdb)
+    surface = (0x17, 0x28, 0x4a)
+    label("task_latest", x + 365, y + 117, muted, paper=surface)
+    label("task_" + source, x + 365, y + 137, foreground, paper=surface)
+    label("task_" + outcome, x + 475, y + 137, foreground, paper=surface)
+    if status is not None:
+        number(status, x + 527, y + 132, paper=surface)
+    else:
+        # Terminal result codes must not linger in a non-exit result.
+        if outcome in ("fault", "timeout"):
+            assert set(frame.crop((x+560, y+132, x+610, y+156)).getdata()) == {surface}
     mib = pages // 256
     large = mib >= 10**9
     ram = mib // 1024 if large else mib
@@ -1879,26 +1890,29 @@ def main():
                                 print("Door input diagnostics: both PS/2 failures visible without using input in QEMU.")
                                 return
                             if opts.desktop_lab:
-                                def frame_of_system(path, recent):
+                                def frame_of_system(path, recent, *task):
                                     send_key(channel, "s")
                                     await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
                                     execute(channel, "screendump", {"filename": str(path), "format": "png"})
                                     with Image.open(path) as frame:
                                         x, y = (frame.width-768)//2, (frame.height-472)//2
-                                        check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging, recent)
+                                        check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging, recent, *task)
                                     send_key(channel, "i")
                                     await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
 
                                 frame_of_system(system, 1)
-                                for name, marker in (("OK", b"DOOR_APP_EXIT"), ("FAULT", b"DOOR_APP_FAULT"),
-                                                     ("SPIN", b"DOOR_APP_TIMEOUT")):
+                                for count, (name, marker, outcome, status) in enumerate((
+                                        ("OK", b"DOOR_APP_EXIT", "exit", 0),
+                                        ("FAULT", b"DOOR_APP_FAULT", "fault", None),
+                                        ("SPIN", b"DOOR_APP_TIMEOUT", "timeout", None)), 2):
                                     serial.sendall(f"run APPS/{name}.APP\r".encode("ascii"))
                                     assert marker in await_serial(serial, transcript, b"door> ", 5), name
+                                    frame_of_system(out / f"door-system-after-{name.lower()}.png",
+                                                    count, "native", outcome, status)
                                 serial.sendall(b"tasks\r")
                                 events = await_serial(serial, transcript, b"door> ", 5)
                                 assert b"2 Door saida=" in events, events
                                 assert b"3 Door falha\r\n4 Door tempo limite\r\n" in events, events
-                                frame_of_system(out / "door-system-after-lab.png", 4)
                             elif opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),

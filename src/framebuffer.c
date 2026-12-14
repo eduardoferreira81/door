@@ -358,6 +358,37 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
     }
 }
 
+static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y) {
+    const uint32_t muted = 0xa9badb, light = 0xf3efff;
+    desk_text(f, x + 365, y + 117, &label_task_latest, muted);
+    const unsigned count = door_task_count();
+    DoorTaskRecord record;
+    if (!count || !door_task_get(count - 1, &record)) {
+        desk_text(f, x + 365, y + 137, &label_task_missing, light);
+        return;
+    }
+    const DeskLabel *source = &label_task_unknown_source;
+    switch (record.source) {
+    case DOOR_TASK_BOOT_PROBE: source = &label_task_boot; break;
+    case DOOR_TASK_NATIVE_LAB: source = &label_task_native; break;
+    case DOOR_TASK_PE_LAB: source = &label_task_pe; break;
+    }
+    desk_text(f, x + 365, y + 137, source, light);
+    const DeskLabel *outcome = &label_task_unconfirmed;
+    switch (record.outcome) {
+    case DOOR_TASK_BOOT_VERIFIED: outcome = &label_task_verified; break;
+    case DOOR_TASK_EXITED: outcome = &label_task_exit; break;
+    case DOOR_TASK_FAULTED: outcome = &label_task_fault; break;
+    case DOOR_TASK_TIMED_OUT: outcome = &label_task_timeout; break;
+    case DOOR_TASK_YIELDED: outcome = &label_task_yield; break;
+    case DOOR_TASK_CLEANUP_UNVERIFIED: outcome = &label_task_cleanup; break;
+    case DOOR_TASK_UNCONFIRMED: break;
+    }
+    desk_text(f, x + 475, y + 137, outcome, light);
+    if (record.outcome == DOOR_TASK_EXITED)
+        desk_number(f, x + 527, y + 132, record.exit_status, 18, light);
+}
+
 static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top) {
     DoorTaskRecord record;
     const bool verified = door_task_get_boot_probe(&record) &&
@@ -424,6 +455,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
         desk_text(f, x + 213, y + 275, &label_hint, muted);
     } else {
         desk_text(f, x + 213, y + 122, &label_page_system, light);
+        desktop_latest_task(f, x, y);
         /* Give the measured values priority over the static build context. */
         const unsigned left = x + 213, right = x + 513, metrics = y + 173, context = y + 280;
         const uint32_t tile = 0x20365a;
