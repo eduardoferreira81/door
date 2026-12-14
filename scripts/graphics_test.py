@@ -1626,6 +1626,8 @@ def check_session_numbers(frame, x, y, pages, pool, paging):
     for value, left in ((pool, x + 229), (paging, x + 529)):
         end = number(value, left, y + 316, cell=16, paper=paper)
         label("unit_kib_pages", end + 5, y + 323, muted, paper=paper)
+    label("boot_diagnostic", x + 229, y + 376, muted, paper=paper)
+    label("boot_probe_verified", x + 409, y + 376, (0x92, 0xe4, 0xc2), paper=paper)
     # Confirm that the four cards are separate and not clipped or joined.
     assert frame.getpixel((x + 504, y + 225)) == (0x17, 0x28, 0x4a)
     assert frame.getpixel((x + 650, y + 273)) == (0x17, 0x28, 0x4a)
@@ -1822,6 +1824,7 @@ def main():
                             assert memory, boot[:512]
                             pages = int(memory[1], 16)
                             assert pages > 0
+                            assert b"DOOR_USER_OK ring3 returned through TSS stack\r\n" in boot, boot
                             pool_match = re.search(rb"DOOR_CONVENTIONAL_POOL_OK ([0-9]+)x4KiB", boot)
                             paging_match = re.search(rb"DOOR_PAGING_OWNED frames=([0-9a-f]{16})", boot)
                             assert pool_match and paging_match, boot[:2048]

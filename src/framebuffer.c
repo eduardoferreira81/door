@@ -175,6 +175,8 @@ void door_frame_draw(const DoorFrame *f) {
 
 #ifdef DOOR_VM_DESKTOP
 #include "desktop_labels.h"
+#include "task_journal.h"
+#include "user_layout.h"
 
 static uint32_t blend_ink(uint32_t bg, uint32_t fg, unsigned alpha) {
     uint32_t result = 0;
@@ -356,6 +358,22 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
     }
 }
 
+static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top) {
+    DoorTaskRecord record;
+    bool verified = false;
+    for (unsigned i = 0; door_task_get(i, &record); ++i) {
+        if (record.source == DOOR_TASK_BOOT_PROBE && record.result == DOOR_PROBE_OK) {
+            verified = true;
+            break;
+        }
+    }
+    round_box(f, left, top, 522, 28, 8, 0x1b2f51);
+    desk_text(f, left + 16, top + 8, &label_boot_diagnostic, 0xa9badb);
+    desk_text(f, left + 196, top + 8,
+              verified ? &label_boot_probe_verified : &label_boot_probe_unavailable,
+              verified ? 0x92e4c2 : 0xf3efff);
+}
+
 /* A native framebuffer preview. Every input and repaint runs under Door,
  * but this is not yet a compositor or a window manager. */
 bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *boot,
@@ -426,6 +444,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
                                                  boot->paging_frames, 16, light);
         desk_text(f, pool_unit + 5, context + 43, &label_unit_kib_pages, muted);
         desk_text(f, paging_unit + 5, context + 43, &label_unit_kib_pages, muted);
+        desktop_boot_diagnostic(f, left, y + 368);
     }
 
     round_box(f, x, y + 426, 768, 46, 15, 0x111e37);
