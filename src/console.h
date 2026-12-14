@@ -3,11 +3,10 @@
 #include <stdint.h>
 #include "initramfs.h"
 #include "page_pool.h"
+#include "system_snapshot.h"
 
 typedef struct {
-    uint64_t conventional_pages;
-    uint64_t paging_frames;
-    unsigned pool_pages;
+    const DoorBootFacts *boot;
     DoorArchive archive;
     PagePool *pool;
 } DoorConsoleInfo;

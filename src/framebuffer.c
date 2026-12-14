@@ -358,7 +358,7 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
 
 /* A native framebuffer preview. Every input and repaint runs under Door,
  * but this is not yet a compositor or a window manager. */
-bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional_pages,
+bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *boot,
                         bool keyboard_ready, bool pointer_ready) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
@@ -406,7 +406,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
 
         /* This is the conventional memory in the boot map, not current free RAM.
          * Even the maximum uint64_t page count fits using tighter digit cells. */
-        const uint64_t mib = conventional_pages >> 8;
+        const uint64_t mib = boot->conventional_pages >> 8;
         const bool large = mib >= UINT64_C(1000000000);
         const uint64_t ram = large ? mib >> 10 : mib;
         const unsigned unit_x = desk_number(f, left + 16, metrics + 43, ram,
@@ -418,10 +418,14 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, uint64_t conventional
 
         round_box(f, left, context, 286, 77, 12, 0x1b2f51);
         round_box(f, right, context, 222, 77, 12, 0x1b2f51);
-        desk_text(f, left + 16, context + 14, &label_kernel, muted);
-        desk_text(f, left + 16, context + 37, &label_native, light);
-        desk_text(f, right + 16, context + 14, &label_environment, muted);
-        desk_text(f, right + 16, context + 37, &label_virtual, light);
+        desk_text(f, left + 16, context + 12, &label_pool_capacity, muted);
+        desk_text(f, right + 16, context + 12, &label_paging_frames, muted);
+        const unsigned pool_unit = desk_number(f, left + 16, context + 36,
+                                               boot->pool_pages, 16, light);
+        const unsigned paging_unit = desk_number(f, right + 16, context + 36,
+                                                 boot->paging_frames, 16, light);
+        desk_text(f, pool_unit + 5, context + 43, &label_unit_kib_pages, muted);
+        desk_text(f, paging_unit + 5, context + 43, &label_unit_kib_pages, muted);
     }
 
     round_box(f, x, y + 426, 768, 46, 15, 0x111e37);

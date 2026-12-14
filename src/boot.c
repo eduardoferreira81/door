@@ -107,7 +107,7 @@ static int drag_x, drag_y;
 static bool keyboard_move;
 static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
-static uint64_t desktop_conventional_pages;
+static const DoorBootFacts *desktop_boot_facts;
 static int desktop_focus = -1;
 static bool keyboard_ready, pointer_ready, pointer_left;
 #endif
@@ -229,7 +229,7 @@ static int desktop_dock_hint(void) {
 }
 
 static void desktop_paint(const DoorFrame *draw) {
-    door_frame_desktop(draw, desktop_page, desktop_conventional_pages, keyboard_ready, pointer_ready);
+    door_frame_desktop(draw, desktop_page, desktop_boot_facts, keyboard_ready, pointer_ready);
     door_frame_files_entry(draw);
     door_frame_shortcuts_button(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
@@ -1378,9 +1378,9 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
 #endif
     serial_write("DOOR_KERNEL_READY after ExitBootServices\r\n");
 #ifndef DOOR_USER_TEST
-    const DoorConsoleInfo info = {memory.conventional_pages, table_frames,
-                                  conventional_pool.pages, door_boot_archive,
-                                  &conventional_pool};
+    const DoorBootFacts boot_facts = {memory.conventional_pages, (unsigned)table_frames,
+                                     conventional_pool.pages};
+    const DoorConsoleInfo info = {&boot_facts, door_boot_archive, &conventional_pool};
 #ifdef DOOR_VM_KEYBOARD
     const bool ps2_keyboard = door_keyboard_vm_init();
     if (ps2_keyboard) serial_write("DOOR_KBD_READY translated PS/2\r\n");
@@ -1388,10 +1388,10 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
 #ifdef DOOR_VM_DESKTOP
     keyboard_ready = ps2_keyboard;
     files_pool = &conventional_pool;
-    desktop_conventional_pages = memory.conventional_pages;
+    desktop_boot_facts = &boot_facts;
     if (boot_frame_visible && boot_frame.width >= 800 && boot_frame.height >= 560) {
         pointer_ready = door_mouse_vm_init();
-        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_conventional_pages,
+        desktop_active = door_frame_desktop(&boot_frame, 0, desktop_boot_facts,
                                             keyboard_ready, pointer_ready);
         if (desktop_active) {
             door_frame_files_entry(&boot_frame);

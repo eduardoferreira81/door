@@ -409,11 +409,11 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {
         write("Paginas convencionais (4 KiB): ");
-        decimal(write, info->conventional_pages);
+        decimal(write, info->boot->conventional_pages);
         write("\r\nPaginas no alocador de RAM: ");
-        decimal(write, info->pool_pages);
+        decimal(write, info->boot->pool_pages);
         write("\r\nQuadros usados na paginacao: ");
-        decimal(write, info->paging_frames);
+        decimal(write, info->boot->paging_frames);
         write("\r\n");
     } else if (equal(line, "sector")) {
         write("Uso: sector <numero decimal>\r\n");
