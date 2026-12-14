@@ -91,3 +91,13 @@ A variante de VM `DOOR_CASE=vm_user_file` inclui `run APPS/OK.APP`. O arquivo ve
 ### Prévia de Arquivos
 
 Na área de trabalho, **F9**, o botão **Arquivos** ou a opção **Arquivos** no menu Iniciar abrem um painel somente leitura. Com um volume FAT16 virtual no primeiro disco VirtIO legado somente leitura, o painel lista nomes curtos e tamanhos em bytes. Use ↑/↓ para percorrer a lista, Page Up/Page Down ou os botões **Anterior** e **Seguinte** para navegar por páginas e Home/End para ir às extremidades. A–Z seleciona o próximo nome curto com essa inicial, voltando ao começo da lista quando necessário; repetir a letra percorre outros resultados. Sem correspondência, a seleção não muda. Enter (ou clique) entra em pastas ou exibe uma prévia de arquivos TXT em UTF-8 (até 1.024 bytes). A fonte compacta mantém os acentos portugueses pré-compostos e mostra `?` para caracteres sem glifo ou sem suporte a composição. O BOM inicial é ignorado; texto malformado e controles não são exibidos. Backspace sobe um nível; Esc fecha o painel. A seleção e a rolagem redesenham apenas o conteúdo do painel, sem redesenhar o papel de parede. Na prévia de texto, use ↑/↓ para rolar por linha, Page Up/Page Down para rolar por tela e Home/End para ir aos extremos do trecho carregado. O cabeçalho da prévia mostra o tamanho total do arquivo em bytes e a data local do FAT16, quando válida. O painel indica o intervalo de linhas visíveis e avisa quando o arquivo ultrapassa os 1.024 bytes da prévia. Esc ou Backspace retorna à lista. O painel não executa arquivos, não escreve no disco, não acessa arquivos do hospedeiro e limita a lista a 48 entradas por pasta e até quatro componentes de caminho. Sem volume compatível, exibe um aviso; a ISO por si só não inclui um disco de dados.
+
+### Histórico de execução no laboratório
+
+No perfil `vm_user_file`, use `tasks` antes e depois de `run` ou `runpe`.
+O console mostra as últimas oito execuções efetivamente despachadas pelo
+kernel, da mais antiga para a mais recente, com formato e desfecho. Falhas
+antes do despacho não entram; um resultado final não confirmado não é tratado
+como saída normal. Os IDs identificam execuções na sessão, não PIDs.
+Não há caminhos, argumentos, persistência nem lista de processos ativos.
+O desktop e as imagens padrão ainda não executam esse laboratório.
