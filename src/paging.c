@@ -1237,6 +1237,52 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
 }
 #endif
 
+#ifdef DOOR_VM_USER_FILE
+/* Only the VM lab runs this probe. It uses the real allocator and mapping
+ * path; no kernel allocation policy or production memory limit is changed. */
+bool door_task_pressure_selftest(PagePool *pool) {
+    if (pool->pages <= FRAME_COUNT) return false;
+    PagePoolBitmap original, held_snapshot;
+    pool_snapshot(pool, &original);
+    for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i)
+        if (original.words[i]) return false;
+
+    const uint64_t kernel_cr3 = read_cr3();
+    unsigned held = 0;
+    bool success = false;
+    for (; held < pool->pages;) {
+        const uintptr_t page = pool_alloc(pool);
+        if (!page) goto finish;
+        ++held;
+        if (page != pool->base + (uintptr_t)(held - 1) * DOOR_PAGE_SIZE)
+            return false; /* Unexpected allocation ordering: fail boot. */
+    }
+    if (pool_alloc(pool)) return false; /* Allocator violated capacity. */
+
+    for (unsigned free_pages = 0; free_pages <= FRAME_COUNT; ++free_pages) {
+        const unsigned expected = free_pages == FRAME_COUNT ? DOOR_PROBE_OK : DOOR_PROBE_FAILED;
+        DoorUserFault fault;
+        pool_snapshot(pool, &held_snapshot);
+        if (door_run_isolated_user_probe(pool, false, &fault) != expected ||
+            !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3)
+            goto finish;
+        if (free_pages < FRAME_COUNT) {
+            if (!pool_free(pool, pool->base + (uintptr_t)(held - 1) * DOOR_PAGE_SIZE))
+                goto finish;
+            --held;
+        }
+    }
+    success = true;
+finish:
+    while (held) {
+        --held;
+        if (!pool_free(pool, pool->base + (uintptr_t)held * DOOR_PAGE_SIZE))
+            success = false;
+    }
+    return success && pool_unchanged(pool, &original);
+}
+#endif
+
 static bool in_preempt_loop(const UserContext *context) {
     const uintptr_t entry_ip = (uintptr_t)door_preempt_blob;
     const uintptr_t first = DOOR_USER_TEXT + ((uintptr_t)door_preempt_spin - entry_ip);

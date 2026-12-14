@@ -62,7 +62,9 @@ def exercise(client, transcript, fat, user_file):
         return until(PROMPT, timeout=timeout)
 
     client.settimeout(5)
-    until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
+    boot = until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
+    pressure = b"DOOR_TASK_PRESSURE_OK partial allocation reclaimed; user task recovered\r\n"
+    assert (pressure in boot) == user_file, boot
     until(PROMPT)
     baseline = command(b"tasks\r")
     assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline

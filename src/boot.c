@@ -1304,6 +1304,13 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
         halt();
     }
     serial_write("DOOR_TIMER_OK periodic APIC interrupts\r\n");
+#ifdef DOOR_VM_USER_FILE
+    if (!door_task_pressure_selftest(&conventional_pool)) {
+        serial_write("DOOR_BOOT_FAILED task allocation rollback\r\n");
+        halt();
+    }
+    serial_write("DOOR_TASK_PRESSURE_OK partial allocation reclaimed; user task recovered\r\n");
+#endif
     serial_write("DOOR_USER_START ring3 probe\r\n");
     DoorUserFault user_fault;
     PagePoolBitmap before_probes;
