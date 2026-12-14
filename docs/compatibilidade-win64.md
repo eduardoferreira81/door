@@ -7,7 +7,7 @@ hospedeiro. A referência é o SQLite CLI 3.55.0 para Windows x64.
 ## Medição do laboratório
 
 O binário importa **147 entradas de KERNEL32.dll**: o registro do Door
-reconhece **61** delas e ainda não reconhece **86**. São
+reconhece **62** delas e ainda não reconhece **85**. São
 entradas da tabela de importação, não uma porcentagem da compatibilidade. Uma
 API reconhecida pode ter comportamento limitado: por exemplo, `CreateFileW`
 só abre arquivos existentes na unidade virtual D: em modo de leitura.
@@ -46,6 +46,12 @@ semana e horário, usa calendário gregoriano e conta o NUL em WCHARs.
 Aceita consulta de tamanho, preserva a saída em falhas de validação e
 não lê relógio ou configuração do hospedeiro. Não aceita formatação
 personalizada, outros idiomas ou data implícita.
+
+[`GetTimeFormatW`](https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-gettimeformatw)
+formata uma hora explícita como `h:mm:ss AM/PM`, só no perfil en-US
+e aliases, com flags zero. Ignora data e milissegundos; conta o NUL
+no tamanho e preserva a saída em falhas de validação. Não oferece
+modelos personalizados, outros idiomas ou hora implícita.
 
 [AreFileApisANSI](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-arefileapisansi)
 informa a seleção fixa da página de código da aplicação (ACP). O laboratório

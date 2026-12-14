@@ -17,6 +17,7 @@ _Static_assert(sizeof(TimeZoneInformation) == 172, "Win64 TIME_ZONE_INFORMATION 
 __declspec(dllimport) U32 GetTimeZoneInformation(TimeZoneInformation *);
 __declspec(dllimport) int SystemTimeToTzSpecificLocalTime(const TimeZoneInformation *, const SystemTime *, SystemTime *);
 __declspec(dllimport) int GetDateFormatW(U32, U32, const SystemTime *, const unsigned short *, unsigned short *, int);
+__declspec(dllimport) int GetTimeFormatW(U32, U32, const SystemTime *, const unsigned short *, unsigned short *, int);
 __declspec(dllimport) long CompareFileTime(const FileTime *, const FileTime *);
 __declspec(dllimport) int FileTimeToSystemTime(const FileTime *, SystemTime *);
 __declspec(dllimport) int SystemTimeToFileTime(const SystemTime *, FileTime *);
@@ -171,5 +172,26 @@ void win_time(void) {
     shared.time = minimum;
     if (GetDateFormatW(0x409, 1, &shared.time, 0, shared.text, 12) != 9 ||
         !same_string(shared.text, L"1/1/1601")) ExitProcess(128);
+    const SystemTime midnight = {0xffff,0xffff,0xffff,0xffff,0,0,0,0xffff};
+    const SystemTime noon = {0,0,0,0,12,5,7,0};
+    const SystemTime evening = {0,0,0,0,23,59,59,0};
+    const SystemTime bad_second = {0,0,0,0,23,59,60,0};
+    SetLastError(710);
+    if (GetTimeFormatW(0x409, 0, &midnight, 0, 0, 0) != 12 ||
+        GetTimeFormatW(0x400, 0, &midnight, 0, display, 12) != 12 ||
+        !same_string(display, L"12:00:00 AM") || display[12] != 0xa5a5 ||
+        GetLastError() != 710) ExitProcess(129);
+    if (GetTimeFormatW(0x800, 0, &noon, 0, display, 11) ||
+        GetLastError() != 122 || !same_string(display, L"12:00:00 AM")) ExitProcess(130);
+    if (GetTimeFormatW(0x409, 0, &bad_second, 0, display, 12) ||
+        GetLastError() != 87 || !same_string(display, L"12:00:00 AM")) ExitProcess(131);
+    if (GetTimeFormatW(0x409, 2, &noon, 0, display, 12) ||
+        GetLastError() != 1004 || !same_string(display, L"12:00:00 AM")) ExitProcess(132);
+    shared.time = evening;
+    if (GetTimeFormatW(0x800, 0, &shared.time, 0, shared.text, 12) != 12 ||
+        !same_string(shared.text, L"11:59:59 PM")) ExitProcess(133);
+    const SystemTime morning = {0,0,0,0,1,2,3,0};
+    if (GetTimeFormatW(0x409, 0, &morning, 0, display, 11) != 11 ||
+        !same_string(display, L"1:02:03 AM")) ExitProcess(134);
     ExitProcess(104);
 }

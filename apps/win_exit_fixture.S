@@ -219,3 +219,6 @@ CompareFileTime:
     .globl GetDateFormatW
 GetDateFormatW:
     ud2
+    .globl GetTimeFormatW
+GetTimeFormatW:
+    ud2

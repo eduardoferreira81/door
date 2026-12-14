@@ -2736,6 +2736,110 @@ door_win_date_format_w:
     jnz .Lwindate_digit
     ret
 
+    .globl door_win_time_format_w
+door_win_time_format_w:
+    /* en-US h:mm:ss tt from an explicit SYSTEMTIME, never a clock read. */
+    cmpl $DOOR_WIN_LAB_LCID, %ecx
+    je .Lwinfmt_locale
+    cmpl $0x0400, %ecx
+    je .Lwinfmt_locale
+    cmpl $0x0800, %ecx
+    jne .Lwin_read_param
+.Lwinfmt_locale:
+    testq %r8, %r8
+    jz .Lwin_read_param
+    testq %r9, %r9
+    jnz .Lwin_read_param
+    testl %edx, %edx
+    jnz .Lwinfmt_flags
+    movl 48(%rsp), %eax
+    testl %eax, %eax
+    js .Lwin_read_param
+    jz .Lwinfmt_read
+    cmpq $0, 40(%rsp)
+    je .Lwinfmt_short
+.Lwinfmt_read:
+    movq 8(%r8), %r10              /* Ignore date and milliseconds. */
+    movzwl %r10w, %eax
+    cmpl $23, %eax
+    ja .Lwin_read_param
+    movq %r10, %rdx
+    shrq $16, %rdx
+    cmpw $59, %dx
+    ja .Lwin_read_param
+    shrq $16, %rdx
+    cmpw $59, %dx
+    ja .Lwin_read_param
+    subq $24, %rsp                  /* Private UTF-16 staging, at most 12 WCHARs. */
+    movq %rsp, %r8
+    movl $65, %r9d                  /* A */
+    cmpl $12, %eax
+    jb .Lwinfmt_hour
+    subl $12, %eax
+    movl $80, %r9d                  /* P */
+.Lwinfmt_hour:
+    testl %eax, %eax
+    jnz .Lwinfmt_hour_digits
+    movl $12, %eax
+.Lwinfmt_hour_digits:
+    cmpl $10, %eax
+    jb .Lwinfmt_hour_units
+    movw $49, (%r8)
+    addq $2, %r8
+    subl $10, %eax
+.Lwinfmt_hour_units:
+    addl $48, %eax
+    movw %ax, (%r8)
+    addq $2, %r8
+    movl $10, %ecx
+    movl $2, %r11d
+.Lwinfmt_pair:
+    movw $58, (%r8)
+    shrq $16, %r10
+    movzwl %r10w, %eax
+    xorl %edx, %edx
+    divl %ecx
+    addl $48, %eax
+    addl $48, %edx
+    movw %ax, 2(%r8)
+    movw %dx, 4(%r8)
+    addq $6, %r8
+    decl %r11d
+    jnz .Lwinfmt_pair
+    movw $32, (%r8)
+    movw %r9w, 2(%r8)
+    movw $77, 4(%r8)
+    movw $0, 6(%r8)
+    subq %rsp, %r8
+    shrq $1, %r8
+    leal 4(%r8), %eax
+    movl 72(%rsp), %ecx
+    testl %ecx, %ecx
+    jz .Lwinfmt_return
+    cmpl %eax, %ecx
+    jb .Lwinfmt_short_staged
+    movq 64(%rsp), %r10
+    xorl %ecx, %ecx
+.Lwinfmt_copy:
+    movw (%rsp,%rcx,2), %dx
+    movw %dx, (%r10,%rcx,2)
+    incl %ecx
+    cmpl %eax, %ecx
+    jb .Lwinfmt_copy
+.Lwinfmt_return:
+    addq $24, %rsp
+    ret
+.Lwinfmt_short_staged:
+    addq $24, %rsp
+.Lwinfmt_short:
+    door_last_error DOOR_WIN_ERROR_BUFFER
+    xorl %eax, %eax
+    ret
+.Lwinfmt_flags:
+    door_last_error 1004            /* ERROR_INVALID_FLAGS */
+    xorl %eax, %eax
+    ret
+
     /* Lexical normalization in ring 3. The current directory is always D:\.
        Stage before writing so that input and output may be the same buffer. */
     .globl door_win_full_path_w
