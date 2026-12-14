@@ -1,0 +1,22 @@
+#ifndef DOOR_TASK_JOURNAL_H
+#define DOOR_TASK_JOURNAL_H
+
+#include <stdint.h>
+
+/* Boot-session diagnostic history, not a process table. Use only on the
+ * current serial kernel path, never from an interrupt or a second CPU. */
+enum { DOOR_TASK_JOURNAL_LIMIT = 8 };
+typedef enum { DOOR_TASK_BOOT_PROBE, DOOR_TASK_NATIVE_LAB, DOOR_TASK_PE_LAB } DoorTaskSource;
+typedef struct {
+    uint64_t id;
+    DoorTaskSource source;
+    unsigned result;
+    uint32_t exit_status;
+} DoorTaskRecord;
+
+void door_task_record(DoorTaskSource source, unsigned result, uint32_t exit_status);
+unsigned door_task_count(void);
+/* Index zero is the oldest retained record; copy out instead of lending a slot. */
+int door_task_get(unsigned index, DoorTaskRecord *out);
+
+#endif
