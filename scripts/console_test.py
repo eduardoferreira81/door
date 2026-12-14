@@ -65,6 +65,8 @@ def exercise(client, transcript, fat, user_file):
     boot = until(b"DOOR_KERNEL_READY after ExitBootServices", timeout=45)
     pressure = b"DOOR_TASK_PRESSURE_OK partial allocation reclaimed; user task recovered\r\n"
     assert (pressure in boot) == user_file, boot
+    data_pressure = b"DOOR_APP_DATA_PRESSURE_OK data mapping rolled back and page cleared\r\n"
+    assert (data_pressure in boot) == user_file, boot
     until(PROMPT)
     baseline = command(b"tasks\r")
     assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline
