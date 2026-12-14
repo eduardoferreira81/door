@@ -308,6 +308,11 @@ static void desktop_keyboard_move(int key) {
     case DOOR_KEY_DOWN: y += STEP; break;
     case DOOR_KEY_LEFT: x -= STEP; break;
     case DOOR_KEY_RIGHT: x += STEP; break;
+    case DOOR_KEY_HOME:
+        x = (int)(boot_frame.width - win->w) / 2;
+        y = (int)(boot_frame.height - win->h) / 2;
+        if (desktop_position(win, x, y, false)) serial_write("DOOR_KEY_MOVE_CENTERED\r\n");
+        return;
     case 27: desktop_end_keyboard_move(true); return;
     case '\r': case DOOR_KEY_F7: desktop_end_keyboard_move(false); return;
     default: return; /* Do not edit the foreground application while moving it. */

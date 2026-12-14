@@ -1113,6 +1113,33 @@ def check_arrange(channel, serial, transcript, out, mouse, w, h):
     send_key(channel, "ret")
     wait(b"DOOR_CALC_DISPLAY 18\r\n")
 
+    # Center from an aligned, non-centered position; Escape restores exactly
+    # the previous rectangle. Enter instead accepts that intermediate move.
+    centered_x, centered_y = (w-380)//2, (h-368)//2
+    centered_before = out/"door-window-centering-before.png"
+    execute(channel, "screendump", {"filename": str(centered_before), "format": "png"})
+    for end_key, marker in (("esc", b"DOOR_KEY_MOVE_CANCELLED"), ("ret", b"DOOR_KEY_MOVE_CONFIRMED")):
+        send_key(channel, "f7")
+        wait(b"DOOR_KEY_MOVE_STARTED\r\n")
+        send_key(channel, "home")
+        wait(b"DOOR_KEY_MOVE_CENTERED\r\n")
+        center_path = out/"door-window-centered-keyboard.png"
+        execute(channel, "screendump", {"filename": str(center_path), "format": "png"})
+        with Image.open(center_path) as image:
+            frame = image.convert("RGB")
+            assert frame.getpixel((centered_x+190, centered_y)) == (0x00, 0xc8, 0xff)
+            assert frame.getpixel((centered_x+380-204+94, centered_y+20)) == (0x19, 0x44, 0x66)
+        send_key(channel, end_key)
+        wait(marker+b"\r\n")
+        result_path = out/("door-window-centered-"+end_key+".png")
+        execute(channel, "screendump", {"filename": str(result_path), "format": "png"})
+        with Image.open(result_path) as image:
+            x = cx if end_key == "esc" else centered_x
+            frame = image.convert("RGB")
+            assert frame.getpixel((x+190, centered_y)) == (0x4d, 0x86, 0xff)
+            if end_key == "esc":
+                with Image.open(centered_before) as before:
+                    assert frame.tobytes() == before.convert("RGB").tobytes()
     # Displace the calculator and exercise the actual dock button to restore alignment.
     send_key(channel, "f7")
     wait(b"DOOR_KEY_MOVE_STARTED\r\n")

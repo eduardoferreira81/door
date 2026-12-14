@@ -66,7 +66,7 @@ O [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jp
 - **F11** ou **Atalhos** no cabeçalho abre o guia de teclado da área de trabalho. **Esc**, **F11** ou **Fechar** volta ao aplicativo anterior, sem alterar seu conteúdo. Em Arquivos, F11 e o botão Atalhos mostram os comandos da lista e da prévia de texto, sem perder a seleção, a posição de leitura ou o tamanho do texto. Feche primeiro o menu Iniciar se estiver aberto.
 - **Shift+Page Up/Page Down** revisitam até 64 linhas de saída que já saíram da tela. **Shift+Home** salta para a linha mais antiga ainda guardada e **Shift+End** volta à saída atual, sem editar o comando. A barra ciano aparece enquanto você está lendo linhas antigas. Digitar ou receber nova saída volta ao final; fechar o Terminal descarta o histórico da saída.
 - **F4** minimiza a janela em foco, **F5** alterna entre as janelas visíveis e a área de trabalho e **F6** alterna a janela em foco.
-- **F7** entra no modo de mover a janela em foco. Use as setas; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
+- **F7** entra no modo de mover a janela em foco. Use as setas ou **Home** para centralizar; **Enter** ou **F7** confirma. **Esc** ou um clique cancela o movimento sem fechar a janela.
 - **F8** ou o botão de dois painéis na barra inferior coloca Terminal e Calculadora lado a lado, sem trocar o foco. Funciona com as duas janelas visíveis e espaço suficiente na tela.
 - A barra inferior traz uma janela à frente, restaura uma minimizada ou minimiza a janela que já está à frente. O botão mais à direita faz o mesmo que **F5**.
 
