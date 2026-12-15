@@ -12,6 +12,7 @@ static void task_copy(DoorTaskRecord *out, const DoorTaskRecord *record) {
     out->outcome = record->outcome;
     out->exit_status = record->exit_status;
     out->cleanup_verified = record->cleanup_verified;
+    out->prepared_pages = record->prepared_pages;
 }
 
 uint64_t door_task_begin(DoorTaskSource source) {
@@ -24,7 +25,7 @@ uint64_t door_task_begin(DoorTaskSource source) {
 }
 
 int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
-                     bool cleanup_verified) {
+                     bool cleanup_verified, unsigned prepared_pages) {
     if (!id || id != active_id) return 0;
     const DoorTaskSource source = active_source;
     records[next].id = id;
@@ -37,6 +38,7 @@ int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
     records[next].outcome = outcome;
     records[next].exit_status = outcome == DOOR_TASK_EXITED ? exit_status : 0;
     records[next].cleanup_verified = cleanup_verified;
+    records[next].prepared_pages = source == DOOR_TASK_BOOT_PROBE ? 0 : prepared_pages;
     if (source == DOOR_TASK_BOOT_PROBE) task_copy(&boot_probe, &records[next]);
     next = (next + 1) % DOOR_TASK_JOURNAL_LIMIT;
     if (count < DOOR_TASK_JOURNAL_LIMIT) ++count;

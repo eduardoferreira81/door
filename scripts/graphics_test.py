@@ -1631,7 +1631,7 @@ def check_desktop_wallpaper(frame, top, bottom, dock):
 
 
 def check_session_numbers(frame, x, y, pages, pool, paging, recent=1,
-                          source="boot", outcome="verified", status=None, history_id=None):
+                          source="boot", outcome="verified", status=None, history_id=None, launch_pages=6):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
@@ -1671,8 +1671,10 @@ def check_session_numbers(frame, x, y, pages, pool, paging, recent=1,
             assert set(frame.crop((x+490,y+267,x+528,y+292)).getdata()) == {background}
         if source != "boot":
             label("task_history_confirmed", x + 389, y + 309, foreground)
+            label("task_launch_pages", x + 229, y + 331, muted)
+            number(launch_pages, x + 389, y + 328, cell=16)
         else:
-            assert set(frame.crop((x+389,y+309,x+500,y+333)).getdata()) == {background}
+            assert set(frame.crop((x+389,y+309,x+500,y+350)).getdata()) == {background}
         label("task_history_keys", x + 213, y + 376, muted, paper=surface)
         return
     label("task_latest", x + 365, y + 117, muted, paper=surface)
@@ -1959,7 +1961,7 @@ def main():
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA/FINAL"], check=True)
             if opts.desktop_lab:
                 subprocess.run(["mmd", "-i", str(files_disk), "::APPS"], check=True)
-                for name in ("OK.APP", "FAULT.APP", "SPIN.APP"):
+                for name in ("OK.APP", "FAULT.APP", "SPIN.APP", "DATA.APP"):
                     source = ROOT / "out" / "vm_user_file" / "apps" / name
                     subprocess.run(["mcopy", "-i", str(files_disk), str(source), f"::APPS/{name}"],
                                    check=True)
@@ -2125,13 +2127,13 @@ def main():
                                                     count, "native", outcome, status)
                                 send_key(channel, "s")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
-                                def history_frame(number, source, outcome, status=None, recent=4):
+                                def history_frame(number, source, outcome, status=None, recent=4, launch_pages=6):
                                     capture_path = images / f"door-task-history-{number}.png"
                                     execute(channel, "screendump", {"filename": str(capture_path), "format": "png"})
                                     with Image.open(capture_path) as frame:
                                         x, y = (frame.width-768)//2, (frame.height-472)//2
                                         check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging,
-                                                              recent, source, outcome, status, number)
+                                                              recent, source, outcome, status, number, launch_pages)
 
                                 send_key(channel, "h")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
@@ -2203,7 +2205,14 @@ def main():
                                     history_frame(number, "native", "exit", 0, recent=8)
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
-                                print("Door task history: eight retained IDs after rotation; boot diagnostic stays separate.")
+                                serial.sendall(b"run APPS/DATA.APP\r")
+                                assert b"DOOR_APP_EXIT" in await_serial(serial, transcript, b"door> ", 5)
+                                send_key(channel, "h")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
+                                history_frame(14, "native", "exit", 42, recent=8, launch_pages=7)
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
+                                print("Door task history: stable IDs and observed startup pages; boot diagnostic stays separate.")
 
                             elif opts.desktop:
                                 for key, marker, path in (

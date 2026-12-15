@@ -421,6 +421,10 @@ static void desktop_task_history(const DoorFrame *f, unsigned x, unsigned y,
         desk_text(f, left + 16, top + 132, &label_task_history_scope, muted);
         desk_text(f, left + 176, top + 132, record.cleanup_verified ?
                   &label_task_history_confirmed : &label_task_cleanup, light);
+        if (record.prepared_pages) {
+            desk_text(f, left + 16, top + 154, &label_task_launch_pages, muted);
+            desk_number(f, left + 176, top + 151, record.prepared_pages, 16, light);
+        }
     }
 }
 

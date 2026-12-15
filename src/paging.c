@@ -1163,6 +1163,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     output->count = 0;
     output->exit_status = 0;
     uint64_t journal_id = 0;
+    unsigned prepared_pages = 0;
     const bool win = pe && pe->import_count;
     /* The Win64 namespace advertises only its already-mounted launch volume. */
     if (win && (!volume || !volume->read)) return DOOR_PROBE_FAILED;
@@ -1203,6 +1204,9 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         close_lab_file();
         close_lab_search();
         find_calls = 0;
+        /* Single serialized load: kernel pages already held before preparation
+         * are excluded. This is a point sample, not peak or total RAM. */
+        prepared_pages = pool_added_pages(pool, &before);
         result = dispatch_task(&image, &context, root, true,
                                pe ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB, &journal_id);
         close_lab_search();
@@ -1242,7 +1246,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         else if (observed == DOOR_PROBE_FAULT) outcome = DOOR_TASK_FAULTED;
         else if (observed == DOOR_PROBE_PREEMPTED) outcome = DOOR_TASK_TIMED_OUT;
         else if (observed == DOOR_PROBE_YIELDED) outcome = DOOR_TASK_YIELDED;
-        if (!door_task_finish(journal_id, outcome, observed_exit_status, cleanup_verified))
+        if (!door_task_finish(journal_id, outcome, observed_exit_status, cleanup_verified, prepared_pages))
             return DOOR_PROBE_FAILED;
     }
     return result;

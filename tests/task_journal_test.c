@@ -11,18 +11,18 @@ int main(void) {
     assert(!door_task_begin((DoorTaskSource)99));
     const uint64_t first = door_task_begin(DOOR_TASK_NATIVE_LAB);
     assert(first == 1 && !door_task_begin(DOOR_TASK_PE_LAB));
-    assert(!door_task_finish(first + 1, DOOR_TASK_EXITED, 99, true));
-    assert(!door_task_finish(0, DOOR_TASK_EXITED, 99, true));
+    assert(!door_task_finish(first + 1, DOOR_TASK_EXITED, 99, true, 0));
+    assert(!door_task_finish(0, DOOR_TASK_EXITED, 99, true, 0));
     assert(door_task_snapshot(&entry) && entry.count == 0);
-    assert(door_task_finish(first, DOOR_TASK_BOOT_VERIFIED, 25, false));
-    assert(!door_task_finish(first, DOOR_TASK_EXITED, 99, true));
+    assert(door_task_finish(first, DOOR_TASK_BOOT_VERIFIED, 25, false, 0));
+    assert(!door_task_finish(first, DOOR_TASK_EXITED, 99, true, 0));
     assert(door_task_snapshot(&entry));
     assert(entry.count == 1 && entry.boot.id == 0);
     assert(entry.recent[0].outcome == DOOR_TASK_UNCONFIRMED && entry.recent[0].exit_status == 0 &&
            !entry.recent[0].cleanup_verified);
     const uint64_t boot = door_task_begin(DOOR_TASK_BOOT_PROBE);
-    assert(boot == 2 && !door_task_finish(first, DOOR_TASK_EXITED, 99, true));
-    assert(door_task_finish(boot, DOOR_TASK_BOOT_VERIFIED, 7, true));
+    assert(boot == 2 && !door_task_finish(first, DOOR_TASK_EXITED, 99, true, 0));
+    assert(door_task_finish(boot, DOOR_TASK_BOOT_VERIFIED, 7, true, 99));
     assert(!door_task_begin(DOOR_TASK_BOOT_PROBE));
     assert(door_task_snapshot(&before));
     assert(before.count == 2 && before.boot.id == 2);
@@ -36,7 +36,7 @@ int main(void) {
     for (unsigned i = 0; i < 3 * DOOR_TASK_JOURNAL_LIMIT; ++i) {
         const uint64_t id = door_task_begin(i % 2 ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB);
         assert(id == i + 3);
-        assert(door_task_finish(id, outcomes[i % 6], i + 100, i % 3 != 0));
+        assert(door_task_finish(id, outcomes[i % 6], i + 100, i % 3 != 0, i + 6));
     }
 
     assert(door_task_snapshot(&entry));
@@ -48,11 +48,12 @@ int main(void) {
         assert(record.source == (j % 2 ? DOOR_TASK_PE_LAB : DOOR_TASK_NATIVE_LAB));
         const DoorTaskOutcome expected = j % 6 == 5 ? DOOR_TASK_UNCONFIRMED : outcomes[j % 6];
         assert(record.outcome == expected);
+        assert(record.prepared_pages == j + 6);
         assert(record.cleanup_verified == (j % 3 != 0));
         assert(record.exit_status == (expected == DOOR_TASK_EXITED ? j + 100 : 0));
     }
     assert(entry.boot.id == 2 && entry.boot.source == DOOR_TASK_BOOT_PROBE);
-    assert(entry.boot.outcome == DOOR_TASK_BOOT_VERIFIED && entry.boot.exit_status == 0);
+    assert(entry.boot.outcome == DOOR_TASK_BOOT_VERIFIED && entry.boot.exit_status == 0 && entry.boot.prepared_pages == 0);
     assert(before.count == 2 && before.recent[0].id == 1 && before.recent[1].id == 2);
     entry.boot.id = entry.recent[0].id = 500;
     assert(door_task_snapshot(&entry) && entry.boot.id == 2 && entry.recent[0].id == 19);
@@ -61,7 +62,7 @@ int main(void) {
     assert(entry.recent[door_task_history_index(&entry, 0)].id == 26);
     assert(entry.recent[door_task_history_index(&entry, UINT64_MAX)].id == 26);
     const uint64_t added = door_task_begin(DOOR_TASK_NATIVE_LAB);
-    assert(added == 27 && door_task_finish(added, DOOR_TASK_EXITED, 0, true));
+    assert(added == 27 && door_task_finish(added, DOOR_TASK_EXITED, 0, true, 0));
     assert(door_task_snapshot(&entry));
     assert(entry.recent[door_task_history_index(&entry, 19)].id == 20);
     assert(entry.recent[door_task_history_index(&entry, 21)].id == 21);

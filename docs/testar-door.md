@@ -133,3 +133,19 @@ Com oito, a seção abre por completo, sem permissão de escrita ou execução,
 e ambas as páginas são zeradas na devolução. O teste não executa essa seção;
 a CI continua testando a execução dos fixtures PE em separado.
 Não constitui teste de exaustão da RAM física, concorrência ou hardware real.
+
+
+### Páginas na abertura de uma execução de laboratório
+
+Em **Sistema → H**, o histórico pode mostrar **Páginas ao iniciar (4 KiB)**.
+É a diferença observada na reserva de páginas do laboratório entre antes
+do carregamento e antes do despacho, vinculada ao ID do registro. A medição
+não inclui páginas já ocupadas pelo kernel, não indica pico de RAM ou cota, e
+só é atribuível no fluxo serial atual. O diagnóstico de boot não tem esse
+valor. A recuperação continua sendo verificada separadamente, por comparação
+da reserva depois da saída, falha ou prazo.
+
+O cenário gráfico `--desktop-lab` verifica a linha nas capturas de
+`OK.APP` (6 páginas), falha e prazo, e de `DATA.APP` (7 páginas com dados/BSS).
+A suíte de alocação verifica que páginas previamente ocupadas não entram na
+contagem, inclusive em uma reserva que cruza dois blocos do bitmap.

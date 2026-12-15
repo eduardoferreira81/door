@@ -83,6 +83,7 @@ LABELS = (
     ("task_history_source", "Origem observada", 13, "Regular"),
     ("task_history_result", "Resultado observado", 13, "Regular"),
     ("task_history_scope", "Páginas da execução", 13, "Regular"),
+    ("task_launch_pages", "Páginas ao iniciar (4 KiB)", 13, "Regular"),
     ("task_history_confirmed", "Recuperação verificada", 14, "Regular"),
     ("input_title", "Entrada PS/2", 12, "SemiBold"),
     ("input_kbd_ok", "Teclado detectado", 11, "Regular"),
