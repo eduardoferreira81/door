@@ -1280,29 +1280,35 @@ static bool test_app_data_pressure(PagePool *pool, uint64_t root, bool expect_da
     return valid;
 }
 
-enum { TEST_PE_SLOT = 16, TEST_PE_TAIL = 17 };
+enum { TEST_PE_SLOT = 16, TEST_PE_TAIL = 17, TEST_PE_SHORT_READ = 5 };
+typedef struct { bool fail_read; unsigned reads; } PeReadFixture;
 static DoorPeStatus read_test_pe_section(void *context, uint32_t offset,
                                          unsigned char *out, size_t bytes) {
-    (void)context;
+    PeReadFixture *fixture = context;
     if (!((offset == 0 && bytes == DOOR_PAGE_SIZE) ||
           (offset == DOOR_PAGE_SIZE && bytes == TEST_PE_TAIL))) return DOOR_PE_IO;
-    for (size_t i = 0; i < bytes; ++i) out[i] = offset ? 0xa7 : 0x39;
-    return DOOR_PE_OK;
+    ++fixture->reads;
+    const bool fail = offset && fixture->fail_read;
+    for (size_t i = 0; i < (fail ? TEST_PE_SHORT_READ : bytes); ++i)
+        out[i] = offset ? 0xa7 : 0x39;
+    return fail ? DOOR_PE_IO : DOOR_PE_OK;
 }
 
-static bool test_pe_section_pressure(PagePool *pool, uint64_t root, bool expect_complete) {
+static bool test_pe_section_load(PagePool *pool, uint64_t root, unsigned expected_pages,
+                                 bool fail_read) {
     TaskImage image;
     image.allocated = 0;
-    static const DoorPeLab fixture = {.reader = read_test_pe_section};
+    PeReadFixture state = {.fail_read = fail_read, .reads = 0};
+    const DoorPeLab fixture = {.reader = read_test_pe_section, .read_ctx = &state};
+    const bool expect_complete = expected_pages == 2 && !fail_read;
     PePageRun run = {0};
     volatile unsigned char *physical[2] = {NULL, NULL};
     bool valid = false;
     if (prepare_task_image(&image, pool, root, door_user_blob, door_user_blob_end)) {
         const bool mapped = map_pe_file_run(&image, pool, &fixture, TEST_PE_SLOT, 0, 0,
                                             DOOR_PAGE_SIZE + TEST_PE_TAIL, PAGE_NX, &run);
-        const unsigned expected_pages = expect_complete ? 2 : 1;
         valid = mapped == expect_complete && run.slot == TEST_PE_SLOT &&
-                run.mapped == expected_pages;
+                run.mapped == expected_pages && state.reads == expected_pages;
         volatile uint64_t *leaf = image.frames[TABLE];
         const uint64_t rights = PAGE_PRESENT | PAGE_USER | PAGE_NX;
         for (unsigned p = 0; p < 2; ++p) {
@@ -1312,8 +1318,9 @@ static bool test_pe_section_pressure(PagePool *pool, uint64_t root, bool expect_
                 continue;
             }
             physical[p] = (volatile unsigned char *)(mapping & PHYSICAL_FRAME_MASK);
+            const unsigned filled = fail_read ? TEST_PE_SHORT_READ : TEST_PE_TAIL;
             for (unsigned i = 0; i < DOOR_PAGE_SIZE; ++i)
-                if (physical[p][i] != (p ? (i < TEST_PE_TAIL ? 0xa7 : 0) : 0x39))
+                if (physical[p][i] != (p ? (i < filled ? 0xa7 : 0) : 0x39))
                     valid = false;
         }
     }
@@ -1362,9 +1369,18 @@ bool door_task_pressure_selftest(PagePool *pool) {
              !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
             goto finish;
         if (free_pages >= FRAME_COUNT + 1 &&
-            (!test_pe_section_pressure(pool, kernel_cr3, free_pages == FRAME_COUNT + 2) ||
+            (!test_pe_section_load(pool, kernel_cr3, free_pages - FRAME_COUNT, false) ||
              !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3))
             goto finish;
+        if (free_pages == FRAME_COUNT + 2) {
+            /* Fail after dirtying part of the second page. Then retry from
+             * the same exhausted pool: both mappings must have been freed. */
+            if (!test_pe_section_load(pool, kernel_cr3, 2, true) ||
+                !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3 ||
+                !test_pe_section_load(pool, kernel_cr3, 2, false) ||
+                !pool_unchanged(pool, &held_snapshot) || read_cr3() != kernel_cr3)
+                goto finish;
+        }
         if (free_pages < FRAME_COUNT + 2) {
             if (!pool_free(pool, pool->base + (uintptr_t)(held - 1) * DOOR_PAGE_SIZE))
                 goto finish;
