@@ -69,6 +69,8 @@ def exercise(client, transcript, fat, user_file):
     assert (data_pressure in boot) == user_file, boot
     pe_pressure = b"DOOR_PE_SECTION_PRESSURE_OK partial section unmapped and pages cleared\r\n"
     assert (pe_pressure in boot) == user_file, boot
+    short_read = b"DOOR_PE_SHORT_READ_OK dirty frames cleared; retry succeeded\r\n"
+    assert (short_read in boot) == user_file, boot
     until(PROMPT)
     baseline = command(b"tasks\r")
     assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline

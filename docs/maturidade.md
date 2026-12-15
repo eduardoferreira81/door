@@ -20,3 +20,5 @@ Estado inicial pós-integração da Constituição em 14/12/2026. Refere-se ao s
 | Robustez longa e produção | P | CI cobre regressões delimitadas, sem certificação. | Estresse e soak, falhas, interrupção, integridade, latência e hardware documentados. |
 
 **Referência da versão:** [CI do PR #2](https://github.com/eduardoferreira81/door/actions/runs/49228228150), [artefato desktop](https://github.com/eduardoferreira81/door/actions/runs/49228228150/artifacts/16722507095) e [roteiro de reprodução](testar-door.md).
+
+O perfil de laboratório também exercita falha de leitura simulada após escrita parcial da segunda página de uma seção PE, sob pressão no alocador. O teste usa mapeamento e liberação reais no convidado, confere páginas zeradas, tabela de páginas e alocador, e repete o carregamento com sucesso. Não simula defeito físico do armazenamento.
