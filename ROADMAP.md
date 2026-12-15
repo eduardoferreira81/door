@@ -73,3 +73,8 @@ o contexto após falha de leitura de uma subpasta.
 O teste de navegação após falha transitória em subpasta cobre a retomada
 explícita com seleção preservada. Próximo: voltar à Central e vincular os
 eventos de tarefa já observados a uma vista gráfica navegável.
+
+**Central · histórico local:** a vista gráfica em Sistema percorre o retrato
+limitado da sessão. Próximo: validar uso sob rotação real dos oito registros
+e planejar navegação por identificador estável. Não persistir eventos até
+haver desenho de gravação e recuperação validado.

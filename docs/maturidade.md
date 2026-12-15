@@ -98,3 +98,15 @@ A CI também injeta uma falha transitória na leitura dos dados de uma
 subpasta. Valida o aviso gráfico, a distinção na serial e a volta à mesma
 seleção pelo teclado, com tela anterior idêntica. A reabertura explícita
 lista a subpasta e abre o arquivo de teste sem alterar o disco virtual.
+
+### Histórico gráfico de execução
+
+Em **Sistema**, `H` abre os oito registros recentes disponíveis na RAM,
+um por vez. Use ↑/↓ para percorrer os registros e Esc para voltar.
+O código de saída aparece apenas em saídas observadas. O resultado da
+execução e a verificação da recuperação de páginas do carregamento
+são separados. O identificador vale na sessão de boot e não é PID.
+A seleção é relativa à ocorrência mais recente; o painel não é uma
+lista de processos ativos, não modifica tarefas e não grava em disco.
+O teste gráfico de laboratório percorre quatro registros observados
+em boot de VM e verifica os rótulos, os valores e a volta ao painel.
