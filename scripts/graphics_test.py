@@ -2168,6 +2168,8 @@ def main():
                                 assert [int(value) for value in ids] == list(range(3, 11)), rotated
                                 assert b"Diagnostico do boot: teste ring3 verificado." in rotated, rotated
                                 assert b"1 Boot teste ring3 verificado" not in rotated, rotated
+                                send_key(channel, "i")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
                                 frame_of_system(out / "door-system-after-rotation.png", 8, "native", "exit", 0)
                                 send_key(channel, "s")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
