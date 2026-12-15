@@ -31,3 +31,9 @@ A [auditoria inicial](docs/auditoria-constitucional-1.0.md) fixa o ponto de part
 | M5 | Hardware de referência | Validar em pendrive antes de instalar; testar vídeo, áudio, rede e recuperação do sistema. |
 
 M0 não é uma distribuição nem um sistema de uso diário. Ele não tem drivers, interface, apps Windows, Secure Boot ou instalador. Uma VM comprova o boot, não a compatibilidade com hardware real.
+
+### Próxima prova de armazenamento virtual
+Depois da prova de cache e repetição explícita no host, testar sinalização e
+recuperação de I/O pelo dispositivo virtual em QEMU. Manter fluxo somente
+leitura, preservar diagnósticos específicos e evitar repetição automática que
+possa mascarar erro ou bloquear a interface.
