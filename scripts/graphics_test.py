@@ -2100,6 +2100,10 @@ def main():
                                 print("Door input diagnostics: both PS/2 failures visible without using input in QEMU.")
                                 return
                             if opts.desktop_lab:
+                                # Keep the software cursor out of exact text-mask crops.
+                                with Image.open(capture) as overview_frame:
+                                    w, h = overview_frame.size
+                                move_at(channel, (w // 2, h // 2), (32, 32))
                                 def frame_of_system(path, recent, *task):
                                     send_key(channel, "s")
                                     await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
