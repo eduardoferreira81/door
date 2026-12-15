@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OVMF_CODE = os.getenv("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 OVMF_VARS = os.getenv("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
 PROMPT = b"door> "
+FAULT_SECTOR = 4
+FAULT_BYTES = b"DOOR-RETRY-PROBE"
 
 
 def connect(path, qemu):
@@ -32,7 +34,7 @@ def connect(path, qemu):
     raise TimeoutError("serial socket was not ready")
 
 
-def exercise(client, transcript, fat, user_file):
+def exercise(client, transcript, fat, user_file, fault=False):
     seen = bytearray()
 
     def until(marker, timeout=5):
@@ -281,6 +283,16 @@ def exercise(client, transcript, fat, user_file):
     assert re.search(rb"(?m)^00:00\.0 8086:[0-9a-f]{4} classe 0600\r?$", pci)
     assert b"Setor 0 (primeiros 16 bytes): 444f4f522d424c4f434b2d50524f4245" in command(b"sector 0\r")
     assert b"Setor 1 (primeiros 16 bytes): 000102030405060708090a0b0c0d0e0f" in command(b"sector 1\r")
+    if fault:
+        read_fault_sector = f"sector {FAULT_SECTOR}\r".encode()
+        failed = command(read_fault_sector)
+        assert b"Falha de leitura no disco virtio.\r\n" in failed, failed
+        assert b"primeiros 16 bytes" not in failed, failed
+        assert b"Setor 1 (primeiros 16 bytes): 000102030405060708090a0b0c0d0e0f" in command(b"sector 1\r")
+        expected = f"Setor {FAULT_SECTOR} (primeiros 16 bytes): {FAULT_BYTES.hex()}\r\n".encode()
+        recovered = command(read_fault_sector)
+        assert expected in recovered and b"Falha de leitura" not in recovered, recovered
+        print("QEMU VirtIO: single EIO reported without payload; neighboring read and retry passed.")
     assert b"Volume FAT16 ou cadeia invalida." in command(b"diskls\r")
     assert b"Setor fora da capacidade." in command(b"sector 8\r")
     assert b"Uso: sector" in command(b"sector 18446744073709551616\r")
@@ -293,7 +305,9 @@ def exercise(client, transcript, fat, user_file):
     assert b"Linha longa demais." in command(b"x" * 80 + b"\r")
 
 
-def run_guest(out, directory, disk, fat, user_file=False):
+def run_guest(out, directory, disk, fat, user_file=False, fault_config=None):
+    # The rule is used only with the synthetic raw probe, never with boot or user media.
+    backend = f"blkdebug:{fault_config}:{disk}" if fault_config else str(disk)
     endpoint = f"{directory}/console"
     vars_file = f"{directory}/vars.fd"
     shutil.copyfile(OVMF_VARS, vars_file)
@@ -306,14 +320,14 @@ def run_guest(out, directory, disk, fat, user_file=False):
             "-cdrom", str(out / "door.iso"), "-boot", "order=d",
             "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
             "-serial", f"unix:{endpoint},server=on,wait=on",
-            "-drive", f"if=none,id=doordisk,file={disk},format=raw,readonly=on",
+            "-drive", f"if=none,id=doordisk,file={backend},format=raw,readonly=on,rerror=report",
             "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off",
         ]
         qemu = subprocess.Popen(args, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=errors)
         try:
             with connect(endpoint, qemu) as client:
-                exercise(client, transcript, fat, user_file)
+                exercise(client, transcript, fat, user_file, fault=fault_config is not None)
         finally:
             qemu.terminate()
             try:
@@ -361,8 +375,14 @@ def main():
             fixture = bytearray(8 * 512)
             fixture[:16] = b"DOOR-BLOCK-PROBE"
             fixture[512:528] = bytes(range(16))
+            start = FAULT_SECTOR * 512
+            fixture[start:start + len(FAULT_BYTES)] = FAULT_BYTES
             disk.write_bytes(fixture)
-            run_guest(out, directory, disk, fat=False)
+            config = Path(directory) / "one-shot-eio.conf"
+            # Linux/QEMU CI: EIO is errno 5. Only the first read overlapping this sector fails.
+            config.write_text('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
+                              f'sector = "{FAULT_SECTOR}"\nonce = "on"\n', encoding="ascii")
+            run_guest(out, directory, disk, fat=False, fault_config=config)
             assert disk.read_bytes() == fixture
 
         with disk.open("wb") as image:

@@ -32,3 +32,13 @@ o índice. Repetir a mesma leitura no mesmo handle funcionou nos dois casos apó
 restaurar o callback. A saída de uma leitura com erro deve ser descartada; este
 teste não comprova recuperação do dispositivo virtio, falha física, nem mudança
 de mídia. A integração QEMU permanece uma prova separada de operação normal.
+
+### Disco virtual: recuperação de um erro EIO no QEMU
+O teste do console usa um disco bruto descartável, somente leitura, e
+[blkdebug do QEMU](https://www.qemu.org/docs/master/devel/testing/blkdebug.html)
+para retornar EIO uma única vez no setor de teste. Exige erro sem exibir
+payload, leitura normal de outro setor, nova tentativa no setor afetado com
+os bytes exatos e imagem final idêntica à inicial. O firmware e a ISO não
+passam pelo injetor. Esta prova não cobre reconexão, falha permanente,
+time-out de DMA, recuperação de mídia física ou escrita. Os testes de
+FAT16 no host e de leitura FAT16 normal em QEMU continuam separados.
