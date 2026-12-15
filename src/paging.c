@@ -1298,8 +1298,12 @@ static bool test_pe_section_load(PagePool *pool, uint64_t root, unsigned expecte
                                  bool fail_read) {
     TaskImage image;
     image.allocated = 0;
-    PeReadFixture state = {.fail_read = fail_read, .reads = 0};
-    const DoorPeLab fixture = {.reader = read_test_pe_section, .read_ctx = &state};
+    /* This boot-only probe is serial. A large automatic aggregate can lower
+     * to a libc memset call, which the freestanding image does not provide. */
+    static PeReadFixture state;
+    static const DoorPeLab fixture = {.reader = read_test_pe_section, .read_ctx = &state};
+    state.fail_read = fail_read;
+    state.reads = 0;
     const bool expect_complete = expected_pages == 2 && !fail_read;
     PePageRun run = {0};
     volatile unsigned char *physical[2] = {NULL, NULL};
