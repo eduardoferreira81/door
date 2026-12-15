@@ -54,3 +54,13 @@ conteúdo integral, em ordem, e o SHA-256 do disco deve permanecer igual. O
 teste separado de volume inválido e a prova de disco bruto continuam ativos.
 Esses critérios se limitam a uma falha transitória em dados somente leitura;
 não abrangem a prévia gráfica, falha permanente, gravação ou hardware físico.
+
+### Arquivos: retomada da prévia após erro de leitura virtual
+
+O teste gráfico da resolução padrão injeta um EIO único somente nos dados de
+`PROJETOS/NOTAS.LOG` em uma imagem descartável. A suíte exige o diagnóstico
+visual de leitura, voltar à mesma lista e seleção (comparação de pixels) e
+reabrir explicitamente a prévia com texto e metadados verificados. A leitura
+prévia de outro arquivo e a comparação final do SHA-256 continuam na suíte.
+As capturas mostram erro e recuperação no QEMU; não há gravação, recuperação
+automática, teste de persistência ou validação em hardware físico.

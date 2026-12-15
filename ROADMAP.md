@@ -47,3 +47,8 @@ O cenário de console FAT16 agora exige recuperação explícita de uma falha no
 segundo setor de um arquivo, sem saída parcial. Próxima prova independente:
 verificar o diagnóstico da prévia gráfica em falha de leitura e a recuperação
 sem perder seleção ou posição na pasta, ainda em disco virtual somente leitura.
+
+A suíte gráfica padrão agora inclui erro de dispositivo na prévia e repetição
+explícita após voltar à mesma seleção. Próximo: diferenciar, em ambiente
+descartável, falha persistente de leitura e ausência de volume sem perder a
+capacidade de retornar à área de trabalho.
