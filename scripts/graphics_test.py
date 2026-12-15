@@ -2209,7 +2209,7 @@ def main():
                                 assert b"DOOR_APP_EXIT" in await_serial(serial, transcript, b"door> ", 5)
                                 send_key(channel, "h")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
-                                history_frame(14, "native", "exit", 42, recent=8, launch_pages=7)
+                                history_frame(14, "native", "exit", 0, recent=8, launch_pages=7)
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
                                 print("Door task history: stable IDs and observed startup pages; boot diagnostic stays separate.")
