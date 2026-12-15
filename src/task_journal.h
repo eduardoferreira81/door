@@ -24,6 +24,8 @@ typedef struct {
     uint32_t exit_status;
     /* Only the task-image release and scoped allocator check, not all system resources. */
     bool cleanup_verified;
+    /* New pages in the execution pool just before dispatch; 0 means not measured. */
+    unsigned prepared_pages;
 } DoorTaskRecord;
 
 typedef struct {
@@ -40,7 +42,7 @@ uint64_t door_task_begin(DoorTaskSource source);
 /* Finish the matching execution only once, after recovery was checked.
  * A begin alone does not yield a completed history record. */
 int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
-                     bool cleanup_verified);
+                     bool cleanup_verified, unsigned prepared_pages);
 /* Detached copy for one render/report. Not an interrupt or SMP synchronization primitive. */
 int door_task_snapshot(DoorTaskSnapshot *out);
 

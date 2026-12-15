@@ -86,6 +86,16 @@ int main(void) {
     assert(!pool_unchanged(&pool, &saved)); /* Same bitmap, different capacity. */
     assert(pool_init_sized(&pool, start, DOOR_LAB_POOL_PAGES));
     assert(pool_unchanged(&pool, &saved));
+    assert(pool_init_sized(&pool, start, 65));
+    assert(pool_alloc(&pool) == start); /* held before this execution */
+    pool_snapshot(&pool, &saved);
+    assert(pool_added_pages(&pool, &saved) == 0);
+    for (unsigned i = 1; i < 65; ++i) assert(pool_alloc(&pool));
+    assert(pool_added_pages(&pool, &saved) == 64); /* crosses a bitmap word */
+    assert(pool_free(&pool, start));
+    assert(pool_added_pages(&pool, &saved) == 0); /* lost baseline */
+    assert(pool_init_sized(&pool, start + DOOR_PAGE_SIZE, 65));
+    assert(pool_added_pages(&pool, &saved) == 0); /* different pool */
     const unsigned sizes[] = {1, 63, 64, 65, 127, 128, 129, 2048};
     for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; ++i) stress(sizes[i]);
     puts("Page pool geometry and 240,000 model-checked operations passed.");

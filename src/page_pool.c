@@ -60,3 +60,18 @@ bool pool_unchanged(const PagePool *pool, const PagePoolSnapshot *snapshot) {
         if (pool->used.words[i] != snapshot->used.words[i]) return false;
     return true;
 }
+
+unsigned pool_added_pages(const PagePool *pool, const PagePoolSnapshot *before) {
+    if (!pool->base || pool->base != before->base || pool->pages != before->pages)
+        return 0;
+    unsigned count = 0;
+    for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i) {
+        if (before->used.words[i] & ~pool->used.words[i]) return 0;
+        uint64_t added = pool->used.words[i] & ~before->used.words[i];
+        while (added) {
+            ++count;
+            added &= added - 1;
+        }
+    }
+    return count;
+}

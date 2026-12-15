@@ -12,6 +12,9 @@ typedef struct { uintptr_t base; PagePoolBitmap used; unsigned pages; } PagePool
 /* Compare pool geometry as well as page ownership. Not an identity or generation token. */
 typedef struct { uintptr_t base; PagePoolBitmap used; unsigned pages; } PagePoolSnapshot;
 void pool_snapshot(const PagePool *, PagePoolSnapshot *);
+/* Count newly occupied pages against the same pool, or 0 when attribution
+ * is unavailable. A caller must isolate allocations between the two samples. */
+unsigned pool_added_pages(const PagePool *, const PagePoolSnapshot *);
 bool pool_unchanged(const PagePool *, const PagePoolSnapshot *);
 bool pool_init_sized(PagePool *pool, uintptr_t base, unsigned pages);
 bool pool_init(PagePool *pool, uintptr_t base);
