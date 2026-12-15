@@ -1808,7 +1808,7 @@ def main():
     group.add_argument("--desktop-fhd", action="store_true")
     group.add_argument("--desktop-lab", action="store_true")
     group.add_argument("--desktop-no-ps2", action="store_true")
-    parser.add_argument("--volume-probe", choices=("none", "invalid", "io", "retry", "root-io", "empty"))
+    parser.add_argument("--volume-probe", choices=("none", "invalid", "io", "retry", "root-io", "empty", "subdir"))
     opts = parser.parse_args()
     if opts.volume_probe and not opts.desktop:
         parser.error("--volume-probe requires --desktop")
@@ -1857,7 +1857,7 @@ def main():
         if opts.volume_probe and opts.volume_probe != "none":
             files_disk = directory / "volume-probe.img"
             backend = str(files_disk)
-            if opts.volume_probe in ("retry", "root-io", "empty"):
+            if opts.volume_probe in ("retry", "root-io", "empty", "subdir"):
                 with files_disk.open("wb") as image:
                     image.truncate(16 * 1024 * 1024)
                 subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", str(files_disk)],
@@ -1865,7 +1865,11 @@ def main():
                 if opts.volume_probe != "empty":
                     sample = directory / "retry.txt"
                     sample.write_bytes(b"Door volume probe\n")
-                    subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::RETRY.TXT"], check=True)
+                    dst = "::RETRY.TXT"
+                    if opts.volume_probe == "subdir":
+                        subprocess.run(["mmd", "-i", str(files_disk), "::PASTA"], check=True)
+                        dst = "::PASTA/RETRY.TXT"
+                    subprocess.run(["mcopy", "-i", str(files_disk), str(sample), dst], check=True)
                 with files_disk.open("r+b") as image:
                     bpb = image.read(512)
                     sectors = (int.from_bytes(bpb[19:21], "little") or
@@ -1883,6 +1887,16 @@ def main():
                         image.seek(root_sector * 512)
                         assert b"RETRY   TXT" in image.read(512)
                     backend = f"blkdebug:{eio_rule(directory, root_sector, once=False)}:{files_disk}"
+                elif opts.volume_probe == "subdir":
+                    fixture = files_disk.read_bytes()
+                    # The short entry occurs only in the data sector of PASTA.
+                    sector, = (i // 512 for i in range(0, len(fixture), 512)
+                               if b"RETRY   TXT" in fixture[i:i+512])
+                    data_start = (int.from_bytes(bpb[14:16], "little") +
+                                  bpb[16] * int.from_bytes(bpb[22:24], "little") +
+                                  int.from_bytes(bpb[17:19], "little") // 16)
+                    assert data_start <= sector < sectors - 1
+                    backend = f"blkdebug:{eio_rule(directory, sector)}:{files_disk}"
             else:
                 files_disk.write_bytes(bytes(16 * 512))
                 if opts.volume_probe == "io":
@@ -1984,6 +1998,36 @@ def main():
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if opts.volume_probe == "subdir":
+                                def action(key, marker):
+                                    send_key(channel, key)
+                                    await_serial(serial, transcript, b"DOOR_FILES_" + marker + b"\r\n", 5)
+
+                                before = images / "door-files-volume-selection.png"
+                                failure = images / "door-files-volume-error.png"
+                                after = images / "door-files-volume-recovered.png"
+                                action("f9", b"ROOT")
+                                execute(channel, "screendump", {"filename": str(before), "format": "png"})
+                                action("ret", b"DIRECTORY_READ_ERROR")
+                                execute(channel, "screendump", {"filename": str(failure), "format": "png"})
+                                with Image.open(failure) as frame:
+                                    rgb = frame.convert("RGB")
+                                    x, y = (rgb.width-696)//2, (rgb.height-376)//2
+                                    for row, bits in enumerate((17,25,21,19,17,17,17)):  # N of the read error
+                                        for px in range(5):
+                                            wanted = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x14,0x25,0x45)
+                                            assert rgb.getpixel((x+39+px*2,y+155+row*2)) == wanted
+                                action("left", b"PARENT")
+                                execute(channel, "screendump", {"filename": str(after), "format": "png"})
+                                with Image.open(before) as old, Image.open(after) as new:
+                                    assert old.convert("RGB").tobytes() == new.convert("RGB").tobytes()
+                                action("ret", b"DIRECTORY")
+                                action("ret", b"PREVIEW_TEXT")
+                                action("esc", b"PREVIEW_CLOSED")
+                                action("esc", b"CLOSED")
+                                assert hashlib.sha256(files_disk.read_bytes()).hexdigest() == files_digest
+                                print("Door Files: subdirectory read error, identical parent selection, and explicit retry verified.")
+                                return
                             if opts.volume_probe:
                                 marker, glyph = {
                                     "none": (b"NO_VOLUME", (15,16,16,14,1,1,30)),
