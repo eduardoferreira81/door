@@ -109,7 +109,7 @@ static bool keyboard_move;
 static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
 static bool desktop_history;
-static unsigned desktop_history_offset;
+static uint64_t desktop_history_id;
 static const DoorBootFacts *desktop_boot_facts;
 static int desktop_focus = -1;
 static bool keyboard_ready, pointer_ready, pointer_left;
@@ -233,7 +233,7 @@ static int desktop_dock_hint(void) {
 
 static void desktop_paint(const DoorFrame *draw) {
     door_frame_desktop(draw, desktop_page, desktop_boot_facts, keyboard_ready, pointer_ready,
-                       desktop_history, desktop_history_offset);
+                       desktop_history, desktop_history_id);
     door_frame_files_entry(draw);
     door_frame_shortcuts_button(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
@@ -429,7 +429,7 @@ static void desktop_action(int action) {
     } else if ((unsigned)action != desktop_page || menu_was_open) {
         desktop_page = (unsigned)action;
         desktop_history = false;
-        desktop_history_offset = 0;
+        desktop_history_id = 0;
         desktop_refresh();
         serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
     }
@@ -1120,7 +1120,12 @@ static int console_read(void) {
         if (front_app == APP_NONE && desktop_page == 1) {
             if (key == 'h' || key == 'H' || (key == 27 && desktop_history)) {
                 desktop_history = !desktop_history;
-                desktop_history_offset = 0;
+                desktop_history_id = 0;
+                if (desktop_history) {
+                    DoorTaskSnapshot snap;
+                    door_task_snapshot(&snap);
+                    if (snap.count) desktop_history_id = snap.recent[snap.count - 1].id;
+                }
                 desktop_refresh();
                 serial_write(desktop_history ? "DOOR_TASK_VIEW_OPEN\r\n" : "DOOR_TASK_VIEW_CLOSED\r\n");
                 return -1;
@@ -1128,9 +1133,12 @@ static int console_read(void) {
             if (desktop_history && (key == DOOR_KEY_UP || key == DOOR_KEY_DOWN)) {
                 DoorTaskSnapshot snap;
                 door_task_snapshot(&snap);
-                if (key == DOOR_KEY_UP && desktop_history_offset + 1 < snap.count)
-                    ++desktop_history_offset;
-                if (key == DOOR_KEY_DOWN && desktop_history_offset) --desktop_history_offset;
+                if (snap.count) {
+                    unsigned index = door_task_history_index(&snap, desktop_history_id);
+                    if (key == DOOR_KEY_UP && index) --index;
+                    if (key == DOOR_KEY_DOWN && index + 1 < snap.count) ++index;
+                    desktop_history_id = snap.recent[index].id;
+                }
                 desktop_refresh();
                 serial_write("DOOR_TASK_VIEW_NAVIGATED\r\n");
                 return -1;

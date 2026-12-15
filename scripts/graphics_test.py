@@ -2183,6 +2183,19 @@ def main():
                                 send_key(channel, "down")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
                                 history_frame(4, "native", "timeout", recent=8)
+                                # While the view is open, add a benign execution.
+                                # Next after selected ID 4 is still ID 5, not ID 6.
+                                serial.sendall(b"run APPS/OK.APP\r")
+                                assert b"DOOR_APP_EXIT" in await_serial(serial, transcript, b"door> ", 5)
+                                send_key(channel, "down")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                history_frame(5, "native", "exit", 0, recent=8)
+                                for _ in range(2):
+                                    serial.sendall(b"run APPS/OK.APP\r")
+                                    assert b"DOOR_APP_EXIT" in await_serial(serial, transcript, b"door> ", 5)
+                                send_key(channel, "up")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                history_frame(6, "native", "exit", 0, recent=8)
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
                                 print("Door task history: eight retained IDs after rotation; boot diagnostic stays separate.")

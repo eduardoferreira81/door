@@ -397,7 +397,7 @@ static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y,
 }
 
 static void desktop_task_history(const DoorFrame *f, unsigned x, unsigned y,
-                                 const DoorTaskSnapshot *session, unsigned offset) {
+                                 const DoorTaskSnapshot *session, uint64_t selected_id) {
     const uint32_t muted = 0xa9badb, light = 0xf3efff, cyan = 0x79dcff;
     const unsigned left = x + 213, top = y + 177;
     desk_text(f, left, y + 151, &label_task_history_title, cyan);
@@ -407,7 +407,7 @@ static void desktop_task_history(const DoorFrame *f, unsigned x, unsigned y,
         desk_text(f, left + 16, top + 15, &label_task_missing, light);
         return;
     }
-    const unsigned index = offset < session->count ? session->count - 1 - offset : 0;
+    const unsigned index = door_task_history_index(session, selected_id);
     const DoorTaskRecord record = session->recent[index];
     desk_text(f, left + 16, top + 18, &label_task_history_id, muted);
     desk_number(f, left + 176, top + 12, record.id, 16, light);
@@ -452,7 +452,7 @@ static unsigned desktop_dock_top(const DoorFrame *f) {
 }
 
 bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *boot,
-                        bool keyboard_ready, bool pointer_ready, bool history, unsigned offset) {
+                        bool keyboard_ready, bool pointer_ready, bool history, uint64_t selected_id) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
     desktop_wallpaper(f);
@@ -491,7 +491,7 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
         desk_text(f, x + 213, y + 122, &label_page_system, light);
         DoorTaskSnapshot session;
         door_task_snapshot(&session);
-        if (history) desktop_task_history(f, x, y, &session, offset);
+        if (history) desktop_task_history(f, x, y, &session, selected_id);
         else {
             desktop_latest_task(f, x, y, &session);
             /* Give the measured values priority over the static build context. */
