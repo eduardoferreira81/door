@@ -2210,6 +2210,9 @@ def main():
                                 send_key(channel, "h")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
                                 history_frame(14, "native", "exit", 0, recent=8, launch_pages=7)
+                                serial.sendall(b"tasks pages\r")
+                                details = await_serial(serial, transcript, b"door> ", 5)
+                                assert b"14 Door saida=0 | paginas verificadas | ao iniciar=7\r\n" in details, details
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
                                 print("Door task history: stable IDs and observed startup pages; boot diagnostic stays separate.")
