@@ -391,8 +391,9 @@ static void pe_command(const DoorConsoleInfo *info, void (*write)(const char *),
     }
 }
 
-static void tasks(void (*write)(const char *)) {
+static void tasks(void (*write)(const char *), bool show_pages) {
     write("Historico de diagnostico desta sessao (ate 8):\r\n");
+    if (show_pages) write("Paginas de 4 KiB na reserva, antes de iniciar; nao e pico de RAM.\r\n");
     DoorTaskSnapshot session;
     door_task_snapshot(&session);
     if (session.boot.id && session.boot.outcome == DOOR_TASK_BOOT_VERIFIED)
@@ -417,8 +418,14 @@ static void tasks(void (*write)(const char *)) {
         case DOOR_TASK_YIELDED: write("cessao"); break;
         default: write("resultado nao confirmado"); break;
         }
-        write(record.cleanup_verified ? " | paginas verificadas\r\n"
-                                      : " | recuperacao de memoria nao confirmada\r\n");
+        write(record.cleanup_verified ? " | paginas verificadas"
+                                      : " | recuperacao de memoria nao confirmada");
+        if (show_pages) {
+            write(" | ao iniciar=");
+            if (record.prepared_pages) decimal(write, record.prepared_pages);
+            else write("nao medido");
+        }
+        write("\r\n");
     }
 }
 
@@ -426,7 +433,7 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem tasks ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
+        write("Comandos: help info mem tasks [pages] ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
@@ -439,8 +446,8 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                line[4] == 'e' && line[5] == ' ') {
         run_app(info, write, line + 6, true);
 #endif
-    } else if (equal(line, "tasks")) {
-        tasks(write);
+    } else if (equal(line, "tasks") || equal(line, "tasks pages")) {
+        tasks(write, equal(line, "tasks pages"));
     } else if (equal(line, "info")) {
         write("Door x86-64 | kernel proprio | boot UEFI\r\n");
     } else if (equal(line, "mem")) {

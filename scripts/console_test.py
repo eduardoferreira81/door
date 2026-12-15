@@ -77,6 +77,8 @@ def exercise(client, transcript, fat, user_file, fault=False):
     until(PROMPT)
     baseline = command(b"tasks\r")
     assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline
+    boot_pages = command(b"tasks pages\r")
+    assert b"1 Boot teste ring3 verificado\r\n" in boot_pages and b"ao iniciar=" not in boot_pages, boot_pages
     if user_file:
         assert b"Paginas no alocador de RAM: 2048\r\n" in command(b"mem\r")
         assert b"Teste VM: run" in command(b"help\r")
@@ -92,6 +94,15 @@ def exercise(client, transcript, fat, user_file, fault=False):
         assert b"2 Door saida=" in trace, trace
         assert b"3 Door falha | paginas verificadas\r\n4 Door tempo limite | paginas verificadas\r\n" in trace, trace
         assert b"APPS/" not in trace, trace
+        detailed = command(b"tasks pages\r")
+        assert b"nao e pico de RAM" in detailed, detailed
+        for row in (
+            b"2 Door saida=0 | paginas verificadas | ao iniciar=6",
+            b"3 Door falha | paginas verificadas | ao iniciar=6",
+            b"4 Door tempo limite | paginas verificadas | ao iniciar=6",
+        ):
+            assert row+b"\r\n" in detailed, detailed
+        assert command(b"tasks\r") == trace
         for _ in range(2):
             data = command(b"run APPS/DATA.APP\r")
             assert b"DOOR DATA OK\r\nDOOR_APP_EXIT programa concluiu." in data

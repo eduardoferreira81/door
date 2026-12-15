@@ -149,3 +149,7 @@ O cenário gráfico `--desktop-lab` verifica a linha nas capturas de
 `OK.APP` (6 páginas), falha e prazo, e de `DATA.APP` (7 páginas com dados/BSS).
 A suíte de alocação verifica que páginas previamente ocupadas não entram na
 contagem, inclusive em uma reserva que cruza dois blocos do bitmap.
+
+No console, `tasks pages` apresenta a mesma medição por ID, sem alterar o
+formato de `tasks`. O teste gráfico confere o mesmo registro antes de
+fechar Sistema. Ausência de amostragem não é exibida como zero.
