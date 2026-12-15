@@ -78,7 +78,7 @@ LABELS = (
     ("task_missing", "Nenhum registro observado", 14, "Regular"),
     ("task_history_hint", "H · Histórico desta sessão", 12, "SemiBold"),
     ("task_history_title", "Histórico em memória · somente leitura", 18, "SemiBold"),
-    ("task_history_keys", "↑ mais antigo   ↓ mais recente   Esc volta", 13, "Regular"),
+    ("task_history_keys", "↑ ↓ percorrem    Home mais antigo    End mais recente    Esc volta", 13, "Regular"),
     ("task_history_id", "Registro (não é PID)", 13, "Regular"),
     ("task_history_source", "Origem observada", 13, "Regular"),
     ("task_history_result", "Resultado observado", 13, "Regular"),

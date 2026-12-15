@@ -55,6 +55,12 @@ O teste inicia a ISO em uma VM sem rede, verifica interação pelo teclado e mou
 
 O [wallpaper Nexus Flow Full HD](../assets/branding/wallpapers/nexus-flow-fhd.jpg) é incorporado em 1920×1080, com cores de 24 bits e recorte central. O boot usa a composição original 1280×720. O logo da interface vem do PNG transparente aprovado, sem redesenho. As imagens são preparadas no build; o kernel não precisa interpretar JPEG, PNG ou SVG.
 
+**Histórico em Sistema:** abra com `H` e volte com `Esc`. Use as setas para
+percorrer a sessão, `Home` para ir ao registro mais antigo ainda retido e
+`End` para ir ao mais recente. A vista é somente leitura e mantém no máximo
+oito resultados recentes em RAM. O diagnóstico de boot tem um cartão próprio:
+continua visível quando a entrada original deixa esse histórico.
+
 **Full HD opcional:** `DOOR_CASE=vm_desktop_fhd bash scripts/build.sh` gera `out/vm_desktop_fhd/door.iso`. O Door solicita 1920×1080 se o firmware UEFI anunciar um framebuffer compatível. Se não houver esse modo, mantém o modo anterior. Em QEMU, `/usr/bin/python3 scripts/graphics_test.py --desktop-fhd` verifica a resolução da captura, a tela Sistema e entrada PS/2. Não muda a escala dos elementos da interface nem configura o monitor do computador hospedeiro.
 
 **VirtualBox:** selecione Mouse PS/2 nas configurações da VM. O Door prepara diretamente o teclado e o mouse PS/2; ainda não há suporte a Tablet USB. O boot já foi observado em VirtualBox, mas a interação deste build precisa ser confirmada também nessa VM. A visão geral mostra se teclado ou mouse não responderam durante o boot, mesmo sem conseguir clicar ou digitar. A tela Sistema mostra os dois estados. “Detectado” confirma a inicialização, não que a VM já capturou o teclado e o mouse.
