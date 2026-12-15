@@ -1912,7 +1912,7 @@ def main():
                                 serial.sendall(b"tasks\r")
                                 events = await_serial(serial, transcript, b"door> ", 5)
                                 assert b"2 Door saida=" in events, events
-                                assert b"3 Door falha\r\n4 Door tempo limite\r\n" in events, events
+                                assert b"3 Door falha | paginas verificadas\r\n4 Door tempo limite | paginas verificadas\r\n" in events, events
                             elif opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),

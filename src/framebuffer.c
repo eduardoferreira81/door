@@ -381,11 +381,10 @@ static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y,
     case DOOR_TASK_FAULTED: outcome = &label_task_fault; break;
     case DOOR_TASK_TIMED_OUT: outcome = &label_task_timeout; break;
     case DOOR_TASK_YIELDED: outcome = &label_task_yield; break;
-    case DOOR_TASK_CLEANUP_UNVERIFIED: outcome = &label_task_cleanup; break;
     case DOOR_TASK_UNCONFIRMED: break;
     }
-    desk_text(f, x + 475, y + 137, outcome, light);
-    if (record.outcome == DOOR_TASK_EXITED)
+    desk_text(f, x + 475, y + 137, record.cleanup_verified ? outcome : &label_task_cleanup, light);
+    if (record.cleanup_verified && record.outcome == DOOR_TASK_EXITED)
         desk_number(f, x + 527, y + 132, record.exit_status, 18, light);
 }
 

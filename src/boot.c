@@ -1338,7 +1338,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     const uint64_t probe_id = door_task_begin(DOOR_TASK_BOOT_PROBE);
     if (!probe_id || door_run_isolated_user_probe(&conventional_pool, false, &user_fault) != DOOR_PROBE_OK ||
         !pool_unchanged(&conventional_pool, &before_probes) ||
-        !door_task_finish(probe_id, DOOR_TASK_BOOT_VERIFIED, 0)) {
+        !door_task_finish(probe_id, DOOR_TASK_BOOT_VERIFIED, 0, true)) {
         serial_write("DOOR_BOOT_FAILED isolated user probe\r\n");
         halt();
     }
