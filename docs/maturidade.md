@@ -68,6 +68,6 @@ automática, teste de persistência ou validação em hardware físico.
 A mesma suíte inclui um EIO persistente no setor de dados de
 `ARQUIVO/ANTIGO.TXT`, separado da falha única de `NOTAS.LOG`. Exige duas
 tentativas explícitas com o mesmo diagnóstico, que Esc permita fechar a
-prévia e Arquivos, e que Sistema e a visão geral respondam em seguida.
+prévia e Arquivos, e que Sistema abra pelo menu Iniciar em seguida.
 O cenário sem volume continua separado. EIO retornado pelo dispositivo não
 equivale a dispositivo desconectado ou I/O sem resposta.

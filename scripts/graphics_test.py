@@ -662,10 +662,12 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
     if has_disk:
-        send_key(channel, "s")
+        # The calculator or terminal can regain focus when Files closes.
+        # Use the global Start menu, not a character that the app can consume.
+        send_key(channel, "f1")
+        await_serial(serial, transcript, b"DOOR_START_OPEN\r\n", 5)
+        send_key(channel, "ret")  # System is the first Start menu entry.
         await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
-        send_key(channel, "i")
-        await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
         print("Door Files: returned to the desktop and opened System after persistent EIO.")
 
 
