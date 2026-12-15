@@ -672,7 +672,8 @@ static void files_navigate(enum DoorFilesDestination destination, unsigned ances
         }
     }
     desktop_refresh();
-    serial_write(destination == FILES_ROOT ? "DOOR_FILES_TO_ROOT\r\n" :
+    serial_write(!files_view.readable ? "DOOR_FILES_DIRECTORY_READ_ERROR\r\n" :
+                 destination == FILES_ROOT ? "DOOR_FILES_TO_ROOT\r\n" :
                  destination == FILES_ANCESTOR ? "DOOR_FILES_ANCESTOR\r\n" :
                  up ? "DOOR_FILES_PARENT\r\n" : "DOOR_FILES_DIRECTORY\r\n");
 }

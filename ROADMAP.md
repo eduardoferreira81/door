@@ -69,3 +69,7 @@ sucedida não é apresentado como pasta vazia e não impede a retomada.
 A raiz ilegível fica distinta de pasta vazia, preservando a indicação do
 volume montado. Próximo: validar retomada da listagem e navegação sem perder
 o contexto após falha de leitura de uma subpasta.
+
+O teste de navegação após falha transitória em subpasta cobre a retomada
+explícita com seleção preservada. Próximo: voltar à Central e vincular os
+eventos de tarefa já observados a uma vista gráfica navegável.

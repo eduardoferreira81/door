@@ -93,3 +93,8 @@ realmente vazio. Ambos conservam `D:/`; só o segundo mostra “PASTA VAZIA”.
 O primeiro não expõe linhas incompletas e registra a falha de leitura da
 raiz separadamente na serial. Nos dois casos Esc fecha Arquivos, Sistema
 continua disponível e o disco conserva seu SHA-256.
+
+A CI também injeta uma falha transitória na leitura dos dados de uma
+subpasta. Valida o aviso gráfico, a distinção na serial e a volta à mesma
+seleção pelo teclado, com tela anterior idêntica. A reabertura explícita
+lista a subpasta e abre o arquivo de teste sem alterar o disco virtual.
