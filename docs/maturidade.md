@@ -80,3 +80,9 @@ de montar o volume. A CI verifica as três apresentações em QEMU, a saída
 com Esc, o acesso a Sistema e a integridade das duas imagens descartáveis.
 O estado indisponível também pode significar interface não suportada:
 não confirma ausência física. Não há reparo ou gravação.
+
+O cenário transitório usa FAT16 válido em um disco descartável. O primeiro
+acesso ao último setor declarado do volume falha; fechar e reabrir Arquivos
+deve montar o mesmo volume, voltar a mostrar `D:/`, listar o arquivo
+sintético selecionado e abrir sua prévia. O teste verifica o SHA-256 depois
+da execução. Não há remontagem automática, reparo ou gravação.

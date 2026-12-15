@@ -61,3 +61,7 @@ um EIO retornado.
 Arquivos distingue indisponibilidade do disco virtual, formato incompatível e
 erro de leitura na montagem. Próximo: avaliar a recuperação depois de erro
 transitório na montagem e a separação entre montagem e leitura da pasta raiz.
+
+A CI agora cobre reabertura explícita depois de falha transitória de
+montagem. Próximo: provar que um erro ao listar a raiz após montagem bem
+sucedida não é apresentado como pasta vazia e não impede a retomada.
