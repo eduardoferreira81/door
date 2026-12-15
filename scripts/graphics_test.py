@@ -2196,6 +2196,11 @@ def main():
                                 send_key(channel, "up")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
                                 history_frame(6, "native", "exit", 0, recent=8)
+                                for key, number in (("end", 13), ("home", 6), ("up", 6),
+                                                    ("end", 13), ("down", 13), ("up", 12)):
+                                    send_key(channel, key)
+                                    await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                    history_frame(number, "native", "exit", 0, recent=8)
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
                                 print("Door task history: eight retained IDs after rotation; boot diagnostic stays separate.")

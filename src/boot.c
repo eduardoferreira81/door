@@ -1130,13 +1130,16 @@ static int console_read(void) {
                 serial_write(desktop_history ? "DOOR_TASK_VIEW_OPEN\r\n" : "DOOR_TASK_VIEW_CLOSED\r\n");
                 return -1;
             }
-            if (desktop_history && (key == DOOR_KEY_UP || key == DOOR_KEY_DOWN)) {
+            if (desktop_history && (key == DOOR_KEY_UP || key == DOOR_KEY_DOWN ||
+                                    key == DOOR_KEY_HOME || key == DOOR_KEY_END)) {
                 DoorTaskSnapshot snap;
                 door_task_snapshot(&snap);
                 if (snap.count) {
                     unsigned index = door_task_history_index(&snap, desktop_history_id);
-                    if (key == DOOR_KEY_UP && index) --index;
-                    if (key == DOOR_KEY_DOWN && index + 1 < snap.count) ++index;
+                    if (key == DOOR_KEY_HOME) index = 0;
+                    else if (key == DOOR_KEY_END) index = snap.count - 1;
+                    else if (key == DOOR_KEY_UP && index) --index;
+                    else if (key == DOOR_KEY_DOWN && index + 1 < snap.count) ++index;
                     desktop_history_id = snap.recent[index].id;
                 }
                 desktop_refresh();
