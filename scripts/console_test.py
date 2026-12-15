@@ -16,6 +16,7 @@ OVMF_VARS = os.getenv("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
 PROMPT = b"door> "
 FAULT_SECTOR = 4
 FAULT_BYTES = b"DOOR-RETRY-PROBE"
+FAT_PROBE = b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n"
 
 
 def connect(path, qemu):
@@ -214,6 +215,24 @@ def exercise(client, transcript, fat, user_file, fault=False):
             assert b"PE fora do subconjunto de laboratorio." in result, result
         assert b"Door x86-64 | kernel proprio" in command(b"info\r")
         return
+    if fat and fault:
+        cat = b"diskcat leia.txt\r"
+        listing = command(b"diskls\r")
+        assert b"LEIA.TXT\r\n" in listing, listing
+        failed = command(cat)
+        assert b"Falha de leitura no disco FAT16.\r\n" in failed, failed
+        for unexpected in (b"DOOR FAT16 read-only probe", b"FIM DO ARQUIVO",
+                           b"Volume FAT16 ou cadeia invalida.", b"Arquivo FAT16 nao encontrado."):
+            assert unexpected not in failed, failed
+        assert command(b"diskls\r") == listing
+        assert b"FIM DO ARQUIVO\r\n" in command(b"diskcat pasta/interna/nested.txt\r")
+        assert b"Arquivo FAT16 nao encontrado." in command(b"diskcat AUSENTE.TXT\r")
+        recovered = command(cat)
+        assert recovered.endswith(FAT_PROBE.replace(b"\n", b"\r\n") + PROMPT), recovered
+        assert recovered.count(b"DOOR FAT16 read-only probe\r\n") == 40, recovered
+        assert b"Falha de leitura" not in recovered, recovered
+        print("QEMU FAT16: EIO on second data sector, no partial payload, explicit retry and independent reads passed.")
+        return
     if fat:
         listing = command(b"diskls\r")
         assert b"LEIA.TXT\r\n" in listing and b"GRANDE.TXT\r\n" in listing
@@ -306,7 +325,7 @@ def exercise(client, transcript, fat, user_file, fault=False):
 
 
 def run_guest(out, directory, disk, fat, user_file=False, fault_config=None):
-    # The rule is used only with the synthetic raw probe, never with boot or user media.
+    # Fault rules apply only to disposable read-only data fixtures, never to boot media.
     backend = f"blkdebug:{fault_config}:{disk}" if fault_config else str(disk)
     endpoint = f"{directory}/console"
     vars_file = f"{directory}/vars.fd"
@@ -336,6 +355,36 @@ def run_guest(out, directory, disk, fat, user_file=False, fault_config=None):
                 qemu.kill()
                 qemu.wait()
         Path(endpoint).unlink(missing_ok=True)
+
+
+def second_probe_sector(disk):
+    # Locate LEIA.TXT's second cluster in this 512-byte, one-sector-cluster
+    # fixture. Check known bytes so a bogus location cannot pass the test.
+    image = disk.read_bytes()
+    def word(offset):
+        return int.from_bytes(image[offset:offset + 2], "little")
+
+    assert word(11) == 512 and image[13] == 1
+    fat_start = word(14)
+    root = fat_start + image[16] * word(22)
+    entries = word(17)
+    data_start = root + (entries * 32 + 511) // 512
+    entry, = [i for i in range(root * 512, root * 512 + entries * 32, 32)
+              if image[i:i + 11] == b"LEIA    TXT"]
+    first = word(entry + 26)
+    second = word(fat_start * 512 + first * 2)
+    assert 2 <= first < 0xfff0 and 2 <= second < 0xfff0 and first != second
+    sector = data_start + second - 2
+    assert image[sector * 512:(sector + 1) * 512] == FAT_PROBE[512:1024]
+    return sector
+
+
+def eio_rule(directory, sector):
+    config = Path(directory) / "one-shot-eio.conf"
+    # Linux/QEMU CI: EIO is errno 5. Only the first read overlapping this sector fails.
+    config.write_text('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
+                      f'sector = "{sector}"\nonce = "on"\n', encoding="ascii")
+    return config
 
 
 def pin_metadata_dates(disk):
@@ -378,11 +427,7 @@ def main():
             start = FAULT_SECTOR * 512
             fixture[start:start + len(FAULT_BYTES)] = FAULT_BYTES
             disk.write_bytes(fixture)
-            config = Path(directory) / "one-shot-eio.conf"
-            # Linux/QEMU CI: EIO is errno 5. Only the first read overlapping this sector fails.
-            config.write_text('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
-                              f'sector = "{FAULT_SECTOR}"\nonce = "on"\n', encoding="ascii")
-            run_guest(out, directory, disk, fat=False, fault_config=config)
+            run_guest(out, directory, disk, fat=False, fault_config=eio_rule(directory, FAULT_SECTOR))
             assert disk.read_bytes() == fixture
 
         with disk.open("wb") as image:
@@ -390,7 +435,7 @@ def main():
         subprocess.run(["mkfs.vfat", "-F", "16", "-s", "4" if user_file else "1", "-i", "2468ACE0",
                         "-n", "DOOR_TEST", disk], check=True)
         text = Path(directory) / "fixture.txt"
-        text.write_bytes(b"DOOR FAT16 read-only probe\n" * 40 + b"FIM DO ARQUIVO\n")
+        text.write_bytes(FAT_PROBE)
         subprocess.run(["mcopy", "-i", disk, text, "::LEIA.TXT"], check=True)
         if user_file:
             text.write_bytes(bytes((i * 29 + 7) & 255 for i in range(530)))
@@ -867,6 +912,10 @@ def main():
         before = hashlib.sha256(disk.read_bytes()).digest()
         run_guest(out, directory, disk, fat=True, user_file=user_file)
         assert hashlib.sha256(disk.read_bytes()).digest() == before
+        if not user_file:
+            sector = second_probe_sector(disk)
+            run_guest(out, directory, disk, fat=True, fault_config=eio_rule(directory, sector))
+            assert hashlib.sha256(disk.read_bytes()).digest() == before
     if user_file:
         print("External FAT16 programs passed: Door C app returned 42; isolated PE fixture returned 73; Win64 ExitProcess returned 305419896; Win64 executed code past 2 MiB, read data and bound its IAT past 128 KiB in RO/NX pages streamed from FAT16, relocated pointers on separate writable pages, verified stdout type and mode, validated a .pdata directory at SQLite's scale without unwinding, emitted validated UTF-16 as UTF-8 on serial, streamed initialized data with a relocation beyond 128 KiB, bound a separate read-only .idata section, applied 3802 streamed writable DIR64 relocations, applied a read-only relocation without allowing guest writes, mapped inert resource and debug metadata, verified process, thread, startup guest system information and UTF-8 code page queries and bidirectional UTF-8/UTF-16 conversion, and cleaned up repeated runs.")
     else:

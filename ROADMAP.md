@@ -42,3 +42,8 @@ O teste de console agora inclui um EIO transitório isolado no disco bruto
 virtual. Próximo: levar a prova a uma leitura de arquivo FAT16 e medir
 recuperação após a falha, distinguindo erro do dispositivo, formato inválido
 e ausência de arquivo, sem ativar escrita.
+
+O cenário de console FAT16 agora exige recuperação explícita de uma falha no
+segundo setor de um arquivo, sem saída parcial. Próxima prova independente:
+verificar o diagnóstico da prévia gráfica em falha de leitura e a recuperação
+sem perder seleção ou posição na pasta, ainda em disco virtual somente leitura.
