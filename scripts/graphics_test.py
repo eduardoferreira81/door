@@ -1808,7 +1808,7 @@ def main():
     group.add_argument("--desktop-fhd", action="store_true")
     group.add_argument("--desktop-lab", action="store_true")
     group.add_argument("--desktop-no-ps2", action="store_true")
-    parser.add_argument("--volume-probe", choices=("none", "invalid", "io"))
+    parser.add_argument("--volume-probe", choices=("none", "invalid", "io", "retry"))
     opts = parser.parse_args()
     if opts.volume_probe and not opts.desktop:
         parser.error("--volume-probe requires --desktop")
@@ -1854,13 +1854,31 @@ def main():
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
         files_disk = None
-        if opts.volume_probe in ("invalid", "io"):
+        if opts.volume_probe in ("invalid", "io", "retry"):
             files_disk = directory / "volume-probe.img"
-            files_disk.write_bytes(bytes(16 * 512))
-            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             backend = str(files_disk)
-            if opts.volume_probe == "io":
-                backend = f"blkdebug:{eio_rule(directory, 0, once=False)}:{files_disk}"
+            if opts.volume_probe == "retry":
+                with files_disk.open("wb") as image:
+                    image.truncate(16 * 1024 * 1024)
+                subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", str(files_disk)],
+                               check=True, stdout=subprocess.DEVNULL)
+                sample = directory / "retry.txt"
+                sample.write_bytes(b"Door mount retry\n")
+                subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::RETRY.TXT"], check=True)
+                with files_disk.open("r+b") as image:
+                    bpb = image.read(512)
+                    sectors = (int.from_bytes(bpb[19:21], "little") or
+                               int.from_bytes(bpb[32:36], "little"))
+                    assert 0 < sectors <= 16 * 1024 * 1024 // 512
+                    # Move the device end away from the mount's capacity probe.
+                    # A firmware read of the last device sector cannot consume EIO.
+                    image.truncate(17 * 1024 * 1024)
+                backend = f"blkdebug:{eio_rule(directory, sectors - 1)}:{files_disk}"
+            else:
+                files_disk.write_bytes(bytes(16 * 512))
+                if opts.volume_probe == "io":
+                    backend = f"blkdebug:{eio_rule(directory, 0, once=False)}:{files_disk}"
+            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
             args += ["-drive", f"if=none,id=doordisk,file={backend},format=raw,readonly=on,rerror=report",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
         elif opts.desktop and not (opts.desktop_fhd or opts.desktop_no_ps2 or opts.volume_probe):
@@ -1962,6 +1980,7 @@ def main():
                                     "none": (b"NO_VOLUME", (15,16,16,14,1,1,30)),
                                     "invalid": (b"VOLUME_INVALID", (17,17,17,17,17,10,4)),
                                     "io": (b"VOLUME_IO", (31,16,16,30,16,16,16)),
+                                    "retry": (b"VOLUME_IO", (31,16,16,30,16,16,16)),
                                 }[opts.volume_probe]
                                 send_key(channel, "f9")
                                 await_serial(serial, transcript, b"DOOR_FILES_" + marker + b"\r\n", 5)
@@ -1977,6 +1996,22 @@ def main():
                                             assert rgb.getpixel((x+39+px*2,y+155+row*2)) == wanted
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+                                if opts.volume_probe == "retry":
+                                    # Explicitly reopen rather than silently retrying.
+                                    send_key(channel, "f9")
+                                    await_serial(serial, transcript, b"DOOR_FILES_ROOT\r\n", 5)
+                                    recovered = images / "door-files-volume-recovered.png"
+                                    execute(channel, "screendump", {"filename": str(recovered), "format": "png"})
+                                    with Image.open(recovered) as frame:
+                                        rgb = frame.convert("RGB")
+                                        assert (0x79,0xdc,0xff) in set(rgb.crop((x+37,y+71,x+55,y+78)).getdata())
+                                        assert rgb.getpixel((x+28,y+130)) == (0,0xc8,0xff)
+                                    send_key(channel, "ret")
+                                    await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+                                    send_key(channel, "esc")
+                                    await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+                                    send_key(channel, "esc")
+                                    await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
                                 send_key(channel, "s")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
                                 if files_disk:
