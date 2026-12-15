@@ -56,6 +56,17 @@ int main(void) {
     assert(before.count == 2 && before.recent[0].id == 1 && before.recent[1].id == 2);
     entry.boot.id = entry.recent[0].id = 500;
     assert(door_task_snapshot(&entry) && entry.boot.id == 2 && entry.recent[0].id == 19);
+    assert(door_task_history_index(&entry, 1) == 0);
+    assert(entry.recent[door_task_history_index(&entry, 21)].id == 21);
+    assert(entry.recent[door_task_history_index(&entry, 0)].id == 26);
+    assert(entry.recent[door_task_history_index(&entry, UINT64_MAX)].id == 26);
+    const uint64_t added = door_task_begin(DOOR_TASK_NATIVE_LAB);
+    assert(added == 27 && door_task_finish(added, DOOR_TASK_EXITED, 0, true));
+    assert(door_task_snapshot(&entry));
+    assert(entry.recent[door_task_history_index(&entry, 19)].id == 20);
+    assert(entry.recent[door_task_history_index(&entry, 21)].id == 21);
+    const DoorTaskSnapshot empty = {0};
+    assert(door_task_history_index(&empty, 21) == 0);
     puts("Bounded task journal snapshots and boot evidence verified.");
     return 0;
 }

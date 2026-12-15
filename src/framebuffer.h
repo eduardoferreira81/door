@@ -91,7 +91,7 @@ void door_frame_desktop_hint_damage(const DoorFrame *, DoorFrame *);
 void door_frame_desktop_task(const DoorFrame *, unsigned action, bool active, bool hidden);
 bool door_frame_window_close_hit(const DoorWindow *, unsigned x, unsigned y);
 bool door_frame_desktop(const DoorFrame *, unsigned page, const DoorBootFacts *boot,
-                        bool keyboard_ready, bool pointer_ready, bool history, unsigned offset);
+                        bool keyboard_ready, bool pointer_ready, bool history, uint64_t selected_id);
 void door_frame_terminal_open(const DoorFrame *, const DoorWindow *);
 void door_frame_terminal_repaint(const DoorFrame *, const DoorWindow *, bool active);
 void door_frame_console_store(const char *);

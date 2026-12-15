@@ -53,3 +53,12 @@ int door_task_snapshot(DoorTaskSnapshot *out) {
         task_copy(&out->recent[i], &records[(oldest + i) % DOOR_TASK_JOURNAL_LIMIT]);
     return 1;
 }
+
+unsigned door_task_history_index(const DoorTaskSnapshot *snapshot, uint64_t selected_id) {
+    if (!snapshot->count) return 0;
+    if (selected_id) {
+        for (unsigned i = 0; i < snapshot->count; ++i)
+            if (snapshot->recent[i].id >= selected_id) return i;
+    }
+    return snapshot->count - 1;
+}

@@ -44,4 +44,8 @@ int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
 /* Detached copy for one render/report. Not an interrupt or SMP synchronization primitive. */
 int door_task_snapshot(DoorTaskSnapshot *out);
 
+/* Index by ID in a non-null snapshot; 0 selects newest, an evicted ID
+ * resolves to the first retained record at or after it. Empty returns 0. */
+unsigned door_task_history_index(const DoorTaskSnapshot *snapshot, uint64_t selected_id);
+
 #endif
