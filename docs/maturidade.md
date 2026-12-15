@@ -71,3 +71,12 @@ tentativas explícitas com o mesmo diagnóstico, que Esc permita fechar a
 prévia e Arquivos, e que Sistema abra pelo menu Iniciar em seguida.
 O cenário sem volume continua separado. EIO retornado pelo dispositivo não
 equivale a dispositivo desconectado ou I/O sem resposta.
+
+### Arquivos: diagnósticos de montagem
+
+Arquivos distingue disco virtual indisponível de um setor inicial legível
+sem FAT16 compatível e de falha de leitura ao montar. Não exibe `D:/` antes
+de montar o volume. A CI verifica as três apresentações em QEMU, a saída
+com Esc, o acesso a Sistema e a integridade das duas imagens descartáveis.
+O estado indisponível também pode significar interface não suportada:
+não confirma ausência física. Não há reparo ou gravação.

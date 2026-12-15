@@ -1430,7 +1430,7 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
     file_text(f, x+629, y+27, "FECHAR", 1, 0xf3efff);
     round_box(f, x+24, y+59, 648, 34, 8, 0x20365a);
     if (v->preview != FILES_LIST) { files_preview(f, v, x, y); return; }
-    file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
+    if (v->mount == FILES_VOLUME_READY) file_text(f, x+37, y+71, "D:/", 1, 0x79dcff);
     files_path_breadcrumbs(f, v, x, y, 0);
     if (v->count) {
         round_box(f, x+DOOR_FILES_OPEN_X, y+DOOR_FILES_ROOT_Y,
@@ -1450,8 +1450,10 @@ void door_frame_files(const DoorFrame *f, const DoorFilesView *v) {
               1, v->order == FILES_DATE_ORDER ? 0x79dcff : 0xa9badb);
     file_text(f, x+511, y+104, v->order == FILES_SIZE_ORDER ? "MAIOR TAMANHO" : "TAMANHO",
               1, v->order == FILES_SIZE_ORDER ? 0x79dcff : 0xa9badb);
-    if (!v->ready || !v->readable || !v->count) {
-        const char *notice = !v->ready ? "SEM VOLUME FAT16 VIRTUAL" :
+    if (v->mount != FILES_VOLUME_READY || !v->readable || !v->count) {
+        const char *notice = v->mount == FILES_VOLUME_UNAVAILABLE ? "SEM DISCO VIRTUAL DISPONIVEL" :
+                             v->mount == FILES_VOLUME_INVALID ? "VOLUME SEM FAT16 COMPATIVEL" :
+                             v->mount == FILES_VOLUME_IO ? "FALHA DE LEITURA DO VOLUME" :
                              !v->readable ? "NAO FOI POSSIVEL LER A PASTA" : "PASTA VAZIA";
         file_text(f, x+39, y+155, notice, 2, 0xf3efff);
     }

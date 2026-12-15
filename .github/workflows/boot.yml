@@ -108,6 +108,15 @@ jobs:
             tail -n 40 out/vm_desktop/graphics-serial.log out/vm_desktop/graphics-qemu.log
             exit 1
           fi
+      - name: Distinguish unavailable, incompatible, and unreadable virtual volumes
+        timeout-minutes: 3
+        run: |
+          for probe in none invalid io; do
+            if ! /usr/bin/python3 scripts/graphics_test.py --desktop --volume-probe "$probe"; then
+              tail -n 40 "out/vm_desktop/volume-$probe/"graphics-{serial,qemu}.log
+              exit 1
+            fi
+          done
       - name: Boot desktop without a PS/2 controller
         timeout-minutes: 2
         run: |
@@ -150,6 +159,7 @@ jobs:
             out/vm_desktop/door-shortcuts.png
             out/vm_desktop/door-shortcuts-key-focus.png
             out/vm_desktop/door-shortcuts-focus-restored.png
+            out/vm_desktop/volume-*/door-files-volume.png
             out/vm_desktop/door-files.png
             out/vm_desktop/door-files-shortcuts.png
             out/vm_desktop/door-files-folder.png
