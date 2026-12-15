@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from console_test import OVMF_CODE, OVMF_VARS, ROOT, connect
+from console_test import OVMF_CODE, OVMF_VARS, ROOT, connect, eio_rule
 
 
 def await_serial(client, transcript, marker, timeout):
@@ -360,7 +360,25 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         with Image.open(nested) as frame:
             assert frame.convert("RGB").getpixel((left+42, top+133)) == (0x98, 0xae, 0xf8)
         send_key(channel, "right")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_ERROR\r\n", 5)
+        failed = out / "door-files-preview-read-error.png"
+        execute(channel, "screendump", {"filename": str(failed), "format": "png"})
+        with Image.open(failed) as frame:
+            rgb = frame.convert("RGB")
+            # First glyph of "NAO FOI POSSIVEL LER O ARQUIVO" at 2x scale.
+            for row, bits in enumerate((17, 25, 21, 19, 17, 17, 17)):
+                for px in range(5):
+                    expected = (0xf3, 0xef, 0xff) if bits & (16 >> px) else (0x20, 0x36, 0x5a)
+                    assert rgb.getpixel((left+38+px*2, top+127+row*2)) == expected
+        send_key(channel, "left")
+        await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        retriable = out / "door-files-preview-retry-selection.png"
+        execute(channel, "screendump", {"filename": str(retriable), "format": "png"})
+        with Image.open(nested) as before, Image.open(retriable) as after:
+            assert before.convert("RGB").crop(area).tobytes() == after.convert("RGB").crop(area).tobytes()
+        send_key(channel, "right")
         await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_TEXT\r\n", 5)
+        print("Door Files: read error shown, selection retained, and explicit preview retry succeeded.")
         text_preview = out / "door-files-text-preview.png"
         execute(channel, "screendump", {"filename": str(text_preview), "format": "png"})
         with Image.open(text_preview) as frame:
@@ -1846,8 +1864,17 @@ def main():
                     source = ROOT / "out" / "vm_user_file" / "apps" / name
                     subprocess.run(["mcopy", "-i", str(files_disk), str(source), f"::APPS/{name}"],
                                    check=True)
-            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
-            args += ["-drive", f"if=none,id=doordisk,file={files_disk},format=raw,readonly=on",
+            fixture = files_disk.read_bytes()
+            files_digest = hashlib.sha256(fixture).hexdigest()
+            backend = str(files_disk)
+            if not opts.desktop_lab:
+                # Target only the unique data sector for NOTAS.LOG in this
+                # disposable image; no boot, filesystem metadata or user data.
+                sample = notes.read_bytes()
+                assert len(sample) < 512
+                offset, = (i for i in range(512, len(fixture), 512) if fixture.startswith(sample, i))
+                backend = f"blkdebug:{eio_rule(directory, offset // 512)}:{files_disk}"
+            args += ["-drive", f"if=none,id=doordisk,file={backend},format=raw,readonly=on,rerror=report",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=errors) as qemu:

@@ -154,6 +154,8 @@ jobs:
             out/vm_desktop/door-files-shortcuts.png
             out/vm_desktop/door-files-folder.png
             out/vm_desktop/door-files-text-preview.png
+            out/vm_desktop/door-files-preview-read-error.png
+            out/vm_desktop/door-files-preview-retry-selection.png
             out/vm_desktop/door-files-preview-scroll.png
             out/vm_desktop/door-files-preview-track-0.png
             out/vm_desktop/door-files-preview-track-1.png
