@@ -1315,7 +1315,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
 #endif
     serial_write("DOOR_USER_START ring3 probe\r\n");
     DoorUserFault user_fault;
-    PagePoolBitmap before_probes;
+    PagePoolSnapshot before_probes;
     pool_snapshot(&conventional_pool, &before_probes);
 #ifdef DOOR_USER_TEST
     if (door_run_isolated_user_probe(&conventional_pool, true, &user_fault) != DOOR_PROBE_FAULT ||
