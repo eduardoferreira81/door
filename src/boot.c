@@ -108,6 +108,8 @@ static int drag_x, drag_y;
 static bool keyboard_move;
 static int move_origin_x, move_origin_y;
 static unsigned desktop_page, pointer_x, pointer_y;
+static bool desktop_history;
+static unsigned desktop_history_offset;
 static const DoorBootFacts *desktop_boot_facts;
 static int desktop_focus = -1;
 static bool keyboard_ready, pointer_ready, pointer_left;
@@ -230,7 +232,8 @@ static int desktop_dock_hint(void) {
 }
 
 static void desktop_paint(const DoorFrame *draw) {
-    door_frame_desktop(draw, desktop_page, desktop_boot_facts, keyboard_ready, pointer_ready);
+    door_frame_desktop(draw, desktop_page, desktop_boot_facts, keyboard_ready, pointer_ready,
+                       desktop_history, desktop_history_offset);
     door_frame_files_entry(draw);
     door_frame_shortcuts_button(draw);
     if (desktop_focus >= 0) door_frame_desktop_focus(draw, (unsigned)desktop_focus);
@@ -425,6 +428,8 @@ static void desktop_action(int action) {
         desktop_raise(app);
     } else if ((unsigned)action != desktop_page || menu_was_open) {
         desktop_page = (unsigned)action;
+        desktop_history = false;
+        desktop_history_offset = 0;
         desktop_refresh();
         serial_write(desktop_page ? "DOOR_DESKTOP_SYSTEM\r\n" : "DOOR_DESKTOP_OVERVIEW\r\n");
     }
@@ -1112,6 +1117,25 @@ static int console_read(void) {
             case DOOR_KEY_DELETE: return DOOR_CONSOLE_DELETE;
             }
         }
+        if (front_app == APP_NONE && desktop_page == 1) {
+            if (key == 'h' || key == 'H' || (key == 27 && desktop_history)) {
+                desktop_history = !desktop_history;
+                desktop_history_offset = 0;
+                desktop_refresh();
+                serial_write(desktop_history ? "DOOR_TASK_VIEW_OPEN\r\n" : "DOOR_TASK_VIEW_CLOSED\r\n");
+                return -1;
+            }
+            if (desktop_history && (key == DOOR_KEY_UP || key == DOOR_KEY_DOWN)) {
+                DoorTaskSnapshot snap;
+                door_task_snapshot(&snap);
+                if (key == DOOR_KEY_UP && desktop_history_offset + 1 < snap.count)
+                    ++desktop_history_offset;
+                if (key == DOOR_KEY_DOWN && desktop_history_offset) --desktop_history_offset;
+                desktop_refresh();
+                serial_write("DOOR_TASK_VIEW_NAVIGATED\r\n");
+                return -1;
+            }
+        }
         if ((key >= DOOR_KEY_UP && key <= DOOR_KEY_RIGHT) ||
             (key >= DOOR_KEY_HOME && key <= DOOR_KEY_DELETE)) return -1;
         if (front_app == APP_CALC) { desktop_calc_key(key); return -1; }
@@ -1418,7 +1442,7 @@ __attribute__((noreturn)) void door_kernel_main(Uintn size, Uintn stride,
     if (boot_frame_visible && boot_frame.width >= 800 && boot_frame.height >= 560) {
         pointer_ready = door_mouse_vm_init();
         desktop_active = door_frame_desktop(&boot_frame, 0, desktop_boot_facts,
-                                            keyboard_ready, pointer_ready);
+                                            keyboard_ready, pointer_ready, false, 0);
         if (desktop_active) {
             door_frame_files_entry(&boot_frame);
             door_frame_shortcuts_button(&boot_frame);

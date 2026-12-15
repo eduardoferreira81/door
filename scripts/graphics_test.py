@@ -1631,7 +1631,7 @@ def check_desktop_wallpaper(frame, top, bottom, dock):
 
 
 def check_session_numbers(frame, x, y, pages, pool, paging, recent=1,
-                          source="boot", outcome="verified", status=None):
+                          source="boot", outcome="verified", status=None, history_id=None):
     header = (ROOT / "src" / "desktop_labels.h").read_text(encoding="ascii")
     background, foreground = (0x20, 0x36, 0x5a), (0xf3, 0xef, 0xff)
 
@@ -1659,6 +1659,22 @@ def check_session_numbers(frame, x, y, pages, pool, paging, recent=1,
 
     muted = (0xa9, 0xba, 0xdb)
     surface = (0x17, 0x28, 0x4a)
+    if history_id is not None:
+        label("task_history_title", x + 213, y + 151, (0x79, 0xdc, 0xff), paper=surface)
+        label("task_history_id", x + 229, y + 195, muted)
+        number(history_id, x + 389, y + 189, cell=16)
+        label("task_" + source, x + 389, y + 233, foreground)
+        label("task_" + outcome, x + 389, y + 271, foreground)
+        if status is not None:
+            number(status, x + 443, y + 267)
+        else:
+            assert set(frame.crop((x+490,y+267,x+528,y+292)).getdata()) == {background}
+        if source != "boot":
+            label("task_history_confirmed", x + 389, y + 309, foreground)
+        else:
+            assert set(frame.crop((x+389,y+309,x+500,y+333)).getdata()) == {background}
+        label("task_history_keys", x + 213, y + 376, muted, paper=surface)
+        return
     label("task_latest", x + 365, y + 117, muted, paper=surface)
     label("task_" + source, x + 365, y + 137, foreground, paper=surface)
     label("task_" + outcome, x + 475, y + 137, foreground, paper=surface)
@@ -2103,6 +2119,36 @@ def main():
                                     assert marker in await_serial(serial, transcript, b"door> ", 5), name
                                     frame_of_system(out / f"door-system-after-{name.lower()}.png",
                                                     count, "native", outcome, status)
+                                send_key(channel, "s")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+                                def history_frame(number, source, outcome, status=None):
+                                    capture_path = images / f"door-task-history-{number}.png"
+                                    execute(channel, "screendump", {"filename": str(capture_path), "format": "png"})
+                                    with Image.open(capture_path) as frame:
+                                        x, y = (frame.width-768)//2, (frame.height-472)//2
+                                        check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging,
+                                                              4, source, outcome, status, number)
+
+                                send_key(channel, "h")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
+                                history_frame(4, "native", "timeout")
+                                for number, source, outcome, status in (
+                                        (3, "native", "fault", None),
+                                        (2, "native", "exit", 0),
+                                        (1, "boot", "verified", None),
+                                        (1, "boot", "verified", None)):
+                                    send_key(channel, "up")
+                                    await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                    history_frame(number, source, outcome, status)
+                                send_key(channel, "down")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                history_frame(2, "native", "exit", 0)
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
+                                restored_system = images / "door-system-after-history.png"
+                                execute(channel, "screendump", {"filename": str(restored_system), "format": "png"})
+                                with Image.open(restored_system) as frame, Image.open(out / "door-system-after-spin.png") as before:
+                                    assert frame.convert("RGB").tobytes() == before.convert("RGB").tobytes()
                                 serial.sendall(b"tasks\r")
                                 events = await_serial(serial, transcript, b"door> ", 5)
                                 assert b"2 Door saida=" in events, events

@@ -358,34 +358,70 @@ static void desktop_input_state(const DoorFrame *f, unsigned x, unsigned y,
     }
 }
 
+static const DeskLabel *desktop_task_source(DoorTaskSource source) {
+    switch (source) {
+    case DOOR_TASK_BOOT_PROBE: return &label_task_boot;
+    case DOOR_TASK_NATIVE_LAB: return &label_task_native;
+    case DOOR_TASK_PE_LAB: return &label_task_pe;
+    }
+    return &label_task_unknown_source;
+}
+
+static const DeskLabel *desktop_task_outcome(DoorTaskOutcome outcome) {
+    switch (outcome) {
+    case DOOR_TASK_BOOT_VERIFIED: return &label_task_verified;
+    case DOOR_TASK_EXITED: return &label_task_exit;
+    case DOOR_TASK_FAULTED: return &label_task_fault;
+    case DOOR_TASK_TIMED_OUT: return &label_task_timeout;
+    case DOOR_TASK_YIELDED: return &label_task_yield;
+    case DOOR_TASK_UNCONFIRMED: break;
+    }
+    return &label_task_unconfirmed;
+}
+
 static void desktop_latest_task(const DoorFrame *f, unsigned x, unsigned y,
                                 const DoorTaskSnapshot *session) {
     const uint32_t muted = 0xa9badb, light = 0xf3efff;
+    desk_text(f, x + 365, y + 97, &label_task_history_hint, muted);
     desk_text(f, x + 365, y + 117, &label_task_latest, muted);
     if (!session->count) {
         desk_text(f, x + 365, y + 137, &label_task_missing, light);
         return;
     }
     const DoorTaskRecord record = session->recent[session->count - 1];
-    const DeskLabel *source = &label_task_unknown_source;
-    switch (record.source) {
-    case DOOR_TASK_BOOT_PROBE: source = &label_task_boot; break;
-    case DOOR_TASK_NATIVE_LAB: source = &label_task_native; break;
-    case DOOR_TASK_PE_LAB: source = &label_task_pe; break;
-    }
-    desk_text(f, x + 365, y + 137, source, light);
-    const DeskLabel *outcome = &label_task_unconfirmed;
-    switch (record.outcome) {
-    case DOOR_TASK_BOOT_VERIFIED: outcome = &label_task_verified; break;
-    case DOOR_TASK_EXITED: outcome = &label_task_exit; break;
-    case DOOR_TASK_FAULTED: outcome = &label_task_fault; break;
-    case DOOR_TASK_TIMED_OUT: outcome = &label_task_timeout; break;
-    case DOOR_TASK_YIELDED: outcome = &label_task_yield; break;
-    case DOOR_TASK_UNCONFIRMED: break;
-    }
-    desk_text(f, x + 475, y + 137, record.cleanup_verified ? outcome : &label_task_cleanup, light);
+    desk_text(f, x + 365, y + 137, desktop_task_source(record.source), light);
+    desk_text(f, x + 475, y + 137, record.cleanup_verified ? desktop_task_outcome(record.outcome) :
+              &label_task_cleanup, light);
     if (record.cleanup_verified && record.outcome == DOOR_TASK_EXITED)
         desk_number(f, x + 527, y + 132, record.exit_status, 18, light);
+}
+
+static void desktop_task_history(const DoorFrame *f, unsigned x, unsigned y,
+                                 const DoorTaskSnapshot *session, unsigned offset) {
+    const uint32_t muted = 0xa9badb, light = 0xf3efff, cyan = 0x79dcff;
+    const unsigned left = x + 213, top = y + 177;
+    desk_text(f, left, y + 151, &label_task_history_title, cyan);
+    round_box(f, left, top, 522, 181, 12, 0x20365a);
+    desk_text(f, left, y + 376, &label_task_history_keys, muted);
+    if (!session->count) {
+        desk_text(f, left + 16, top + 15, &label_task_missing, light);
+        return;
+    }
+    const unsigned index = offset < session->count ? session->count - 1 - offset : 0;
+    const DoorTaskRecord record = session->recent[index];
+    desk_text(f, left + 16, top + 18, &label_task_history_id, muted);
+    desk_number(f, left + 176, top + 12, record.id, 16, light);
+    desk_text(f, left + 16, top + 56, &label_task_history_source, muted);
+    desk_text(f, left + 176, top + 56, desktop_task_source(record.source), light);
+    desk_text(f, left + 16, top + 94, &label_task_history_result, muted);
+    desk_text(f, left + 176, top + 94, desktop_task_outcome(record.outcome), light);
+    if (record.outcome == DOOR_TASK_EXITED)
+        desk_number(f, left + 230, top + 90, record.exit_status, 18, light);
+    if (record.source != DOOR_TASK_BOOT_PROBE) {
+        desk_text(f, left + 16, top + 132, &label_task_history_scope, muted);
+        desk_text(f, left + 176, top + 132, record.cleanup_verified ?
+                  &label_task_history_confirmed : &label_task_cleanup, light);
+    }
 }
 
 static void desktop_boot_diagnostic(const DoorFrame *f, unsigned left, unsigned top,
@@ -416,7 +452,7 @@ static unsigned desktop_dock_top(const DoorFrame *f) {
 }
 
 bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *boot,
-                        bool keyboard_ready, bool pointer_ready) {
+                        bool keyboard_ready, bool pointer_ready, bool history, unsigned offset) {
     if (f->width < 800 || f->height < 560 || page > 1) return false;
     const unsigned x = (f->width - 768) / 2, y = (f->height - 472) / 2;
     desktop_wallpaper(f);
@@ -455,38 +491,41 @@ bool door_frame_desktop(const DoorFrame *f, unsigned page, const DoorBootFacts *
         desk_text(f, x + 213, y + 122, &label_page_system, light);
         DoorTaskSnapshot session;
         door_task_snapshot(&session);
-        desktop_latest_task(f, x, y, &session);
-        /* Give the measured values priority over the static build context. */
-        const unsigned left = x + 213, right = x + 513, metrics = y + 173, context = y + 280;
-        const uint32_t tile = 0x20365a;
-        round_box(f, left, metrics, 286, 94, 12, tile);
-        round_box(f, right, metrics, 222, 94, 12, tile);
-        desk_text(f, left + 16, metrics + 17, &label_memory_boot, lilac);
-        desk_text(f, right + 16, metrics + 17, &label_display_size, lilac);
+        if (history) desktop_task_history(f, x, y, &session, offset);
+        else {
+            desktop_latest_task(f, x, y, &session);
+            /* Give the measured values priority over the static build context. */
+            const unsigned left = x + 213, right = x + 513, metrics = y + 173, context = y + 280;
+            const uint32_t tile = 0x20365a;
+            round_box(f, left, metrics, 286, 94, 12, tile);
+            round_box(f, right, metrics, 222, 94, 12, tile);
+            desk_text(f, left + 16, metrics + 17, &label_memory_boot, lilac);
+            desk_text(f, right + 16, metrics + 17, &label_display_size, lilac);
 
-        /* This is the conventional memory in the boot map, not current free RAM.
-         * Even the maximum uint64_t page count fits using tighter digit cells. */
-        const uint64_t mib = boot->conventional_pages >> 8;
-        const bool large = mib >= UINT64_C(1000000000);
-        const uint64_t ram = large ? mib >> 10 : mib;
-        const unsigned unit_x = desk_number(f, left + 16, metrics + 43, ram,
-                                            ram >= UINT64_C(1000000000000) ? 16 : 18, light);
-        desk_text(f, unit_x + 5, metrics + 50, large ? &label_unit_gib : &label_unit_mib, muted);
-        const unsigned sign_x = desk_number(f, right + 16, metrics + 43, f->width, 18, light);
-        desk_text(f, sign_x + 5, metrics + 47, &label_calc_12, muted);
-        desk_number(f, sign_x + 24, metrics + 43, f->height, 18, light);
+            /* This is the conventional memory in the boot map, not current free RAM.
+             * Even the maximum uint64_t page count fits using tighter digit cells. */
+            const uint64_t mib = boot->conventional_pages >> 8;
+            const bool large = mib >= UINT64_C(1000000000);
+            const uint64_t ram = large ? mib >> 10 : mib;
+            const unsigned unit_x = desk_number(f, left + 16, metrics + 43, ram,
+                                                ram >= UINT64_C(1000000000000) ? 16 : 18, light);
+            desk_text(f, unit_x + 5, metrics + 50, large ? &label_unit_gib : &label_unit_mib, muted);
+            const unsigned sign_x = desk_number(f, right + 16, metrics + 43, f->width, 18, light);
+            desk_text(f, sign_x + 5, metrics + 47, &label_calc_12, muted);
+            desk_number(f, sign_x + 24, metrics + 43, f->height, 18, light);
 
-        round_box(f, left, context, 286, 77, 12, 0x1b2f51);
-        round_box(f, right, context, 222, 77, 12, 0x1b2f51);
-        desk_text(f, left + 16, context + 12, &label_pool_capacity, muted);
-        desk_text(f, right + 16, context + 12, &label_paging_frames, muted);
-        const unsigned pool_unit = desk_number(f, left + 16, context + 36,
-                                               boot->pool_pages, 16, light);
-        const unsigned paging_unit = desk_number(f, right + 16, context + 36,
-                                                 boot->paging_frames, 16, light);
-        desk_text(f, pool_unit + 5, context + 43, &label_unit_kib_pages, muted);
-        desk_text(f, paging_unit + 5, context + 43, &label_unit_kib_pages, muted);
-        desktop_boot_diagnostic(f, left, y + 368, &session);
+            round_box(f, left, context, 286, 77, 12, 0x1b2f51);
+            round_box(f, right, context, 222, 77, 12, 0x1b2f51);
+            desk_text(f, left + 16, context + 12, &label_pool_capacity, muted);
+            desk_text(f, right + 16, context + 12, &label_paging_frames, muted);
+            const unsigned pool_unit = desk_number(f, left + 16, context + 36,
+                                                   boot->pool_pages, 16, light);
+            const unsigned paging_unit = desk_number(f, right + 16, context + 36,
+                                                     boot->paging_frames, 16, light);
+            desk_text(f, pool_unit + 5, context + 43, &label_unit_kib_pages, muted);
+            desk_text(f, paging_unit + 5, context + 43, &label_unit_kib_pages, muted);
+            desktop_boot_diagnostic(f, left, y + 368, &session);
+        }
     }
 
     const unsigned dock = desktop_dock_top(f);
