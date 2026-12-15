@@ -415,10 +415,10 @@ static void tasks(void (*write)(const char *)) {
         case DOOR_TASK_FAULTED: write("falha"); break;
         case DOOR_TASK_TIMED_OUT: write("tempo limite"); break;
         case DOOR_TASK_YIELDED: write("cessao"); break;
-        case DOOR_TASK_CLEANUP_UNVERIFIED: write("recuperacao de recursos nao confirmada"); break;
         default: write("resultado nao confirmado"); break;
         }
-        write("\r\n");
+        write(record.cleanup_verified ? " | paginas verificadas\r\n"
+                                      : " | recuperacao de memoria nao confirmada\r\n");
     }
 }
 

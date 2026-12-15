@@ -85,7 +85,7 @@ def exercise(client, transcript, fat, user_file):
         assert b"DOOR_APP_TIMEOUT programa encerrado." in spin and b"~" not in spin
         trace = command(b"tasks\r")
         assert b"2 Door saida=" in trace, trace
-        assert b"3 Door falha\r\n4 Door tempo limite\r\n" in trace, trace
+        assert b"3 Door falha | paginas verificadas\r\n4 Door tempo limite | paginas verificadas\r\n" in trace, trace
         assert b"APPS/" not in trace, trace
         for _ in range(2):
             data = command(b"run APPS/DATA.APP\r")
@@ -106,7 +106,7 @@ def exercise(client, transcript, fat, user_file):
         assert b"1 Boot teste ring3 verificado\r\n" not in bounded, bounded
         rows = [line for line in bounded.splitlines() if b" Door " in line]
         assert [int(line.split()[0]) for line in rows] == list(range(4, 12)), bounded
-        assert b"8 Door saida=42\r\n9 Door saida=42\r\n" in bounded, bounded
+        assert b"8 Door saida=42 | paginas verificadas\r\n9 Door saida=42 | paginas verificadas\r\n" in bounded, bounded
         inspected = command(b"peinfo APPS/DOORPE.EXE\r")
         assert b"PE32+ x86-64\r\n" in inspected and b"Entrada RVA: 0x00010002\r\n" in inspected
         for _ in range(2):
@@ -114,7 +114,7 @@ def exercise(client, transcript, fat, user_file):
             assert b"PE DE TESTE NO DOOR\r\n" in pe_app, pe_app
             assert b"Codigo de saida: 73\r\n" in pe_app, pe_app
         pe_trace = command(b"tasks\r")
-        assert b"12 PE32+ saida=73\r\n13 PE32+ saida=73\r\n" in pe_trace, pe_trace
+        assert b"12 PE32+ saida=73 | paginas verificadas\r\n13 PE32+ saida=73 | paginas verificadas\r\n" in pe_trace, pe_trace
         listing = command(b"peimports APPS/WINEXIT.EXE\r")
         assert b"KERNEL32.dll!ExitProcess" in listing, listing
         for _ in range(2):

@@ -2,6 +2,7 @@
 #define DOOR_TASK_JOURNAL_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 /* Boot-session diagnostic history, not a process table. Use only on the
  * current serial kernel path, never from an interrupt or a second CPU. */
@@ -13,8 +14,7 @@ typedef enum {
     DOOR_TASK_EXITED,
     DOOR_TASK_FAULTED,
     DOOR_TASK_TIMED_OUT,
-    DOOR_TASK_YIELDED,
-    DOOR_TASK_CLEANUP_UNVERIFIED
+    DOOR_TASK_YIELDED
 } DoorTaskOutcome;
 typedef struct {
     uint64_t id;
@@ -22,6 +22,8 @@ typedef struct {
     DoorTaskOutcome outcome;
     /* Meaningful only for DOOR_TASK_EXITED. */
     uint32_t exit_status;
+    /* Only the task-image release and scoped allocator check, not all system resources. */
+    bool cleanup_verified;
 } DoorTaskRecord;
 
 typedef struct {
@@ -37,7 +39,8 @@ typedef struct {
 uint64_t door_task_begin(DoorTaskSource source);
 /* Finish the matching execution only once, after recovery was checked.
  * A begin alone does not yield a completed history record. */
-int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status);
+int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
+                     bool cleanup_verified);
 /* Detached copy for one render/report. Not an interrupt or SMP synchronization primitive. */
 int door_task_snapshot(DoorTaskSnapshot *out);
 

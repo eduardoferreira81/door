@@ -1224,6 +1224,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
         release_task_image(&image, pool) && data_released && text_released &&
         ro_released && meta_released && imports_released && resources_released &&
         pool_unchanged(pool, &before);
+    const unsigned observed = result;
     if (!cleanup_verified) result = DOOR_PROBE_FAILED;
     const uint32_t count = door_app_output_count;
     if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) {
@@ -1233,15 +1234,15 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     }
     for (size_t i = 0; i < DOOR_APP_OUTPUT_MAX; ++i) door_app_output[i] = 0;
     door_app_output_count = 0;
+    const uint32_t observed_exit_status = door_app_exit_status;
     door_app_exit_status = 0;
     if (journal_id) {
         DoorTaskOutcome outcome = DOOR_TASK_UNCONFIRMED;
-        if (!cleanup_verified) outcome = DOOR_TASK_CLEANUP_UNVERIFIED;
-        else if (result == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) outcome = DOOR_TASK_EXITED;
-        else if (result == DOOR_PROBE_FAULT) outcome = DOOR_TASK_FAULTED;
-        else if (result == DOOR_PROBE_PREEMPTED) outcome = DOOR_TASK_TIMED_OUT;
-        else if (result == DOOR_PROBE_YIELDED) outcome = DOOR_TASK_YIELDED;
-        if (!door_task_finish(journal_id, outcome, output->exit_status))
+        if (observed == DOOR_PROBE_OK && count <= DOOR_APP_OUTPUT_MAX) outcome = DOOR_TASK_EXITED;
+        else if (observed == DOOR_PROBE_FAULT) outcome = DOOR_TASK_FAULTED;
+        else if (observed == DOOR_PROBE_PREEMPTED) outcome = DOOR_TASK_TIMED_OUT;
+        else if (observed == DOOR_PROBE_YIELDED) outcome = DOOR_TASK_YIELDED;
+        if (!door_task_finish(journal_id, outcome, observed_exit_status, cleanup_verified))
             return DOOR_PROBE_FAILED;
     }
     return result;

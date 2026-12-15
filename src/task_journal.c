@@ -11,6 +11,7 @@ static void task_copy(DoorTaskRecord *out, const DoorTaskRecord *record) {
     out->source = record->source;
     out->outcome = record->outcome;
     out->exit_status = record->exit_status;
+    out->cleanup_verified = record->cleanup_verified;
 }
 
 uint64_t door_task_begin(DoorTaskSource source) {
@@ -22,18 +23,20 @@ uint64_t door_task_begin(DoorTaskSource source) {
     return active_id;
 }
 
-int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status) {
+int door_task_finish(uint64_t id, DoorTaskOutcome outcome, uint32_t exit_status,
+                     bool cleanup_verified) {
     if (!id || id != active_id) return 0;
     const DoorTaskSource source = active_source;
     records[next].id = id;
     records[next].source = source;
     if (source == DOOR_TASK_BOOT_PROBE) {
-        if (outcome != DOOR_TASK_BOOT_VERIFIED) outcome = DOOR_TASK_UNCONFIRMED;
-    } else if (outcome < DOOR_TASK_EXITED || outcome > DOOR_TASK_CLEANUP_UNVERIFIED) {
+        if (outcome != DOOR_TASK_BOOT_VERIFIED || !cleanup_verified) outcome = DOOR_TASK_UNCONFIRMED;
+    } else if (outcome < DOOR_TASK_EXITED || outcome > DOOR_TASK_YIELDED) {
         outcome = DOOR_TASK_UNCONFIRMED;
     }
     records[next].outcome = outcome;
     records[next].exit_status = outcome == DOOR_TASK_EXITED ? exit_status : 0;
+    records[next].cleanup_verified = cleanup_verified;
     if (source == DOOR_TASK_BOOT_PROBE) task_copy(&boot_probe, &records[next]);
     next = (next + 1) % DOOR_TASK_JOURNAL_LIMIT;
     if (count < DOOR_TASK_JOURNAL_LIMIT) ++count;
