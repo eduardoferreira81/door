@@ -638,12 +638,35 @@ def check_files(channel, serial, transcript, out, w, h, has_disk, mouse=None):
         print("Door Files: date ordering by header and F10 preserves the selected file.")
         send_key(channel, "backspace")
         await_serial(serial, transcript, b"DOOR_FILES_PARENT\r\n", 5)
+        # ARQUIVO holds the separate persistent EIO fixture. Test explicit
+        # retries without conflating the failure with an absent volume.
+        for key, marker in (("end", b"LAST"), ("ret", b"DIRECTORY"), ("home", b"FIRST")):
+            send_key(channel, key)
+            await_serial(serial, transcript, b"DOOR_FILES_" + marker + b"\r\n", 5)
+        failures = []
+        for attempt in range(2):
+            send_key(channel, "ret")
+            await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_ERROR\r\n", 5)
+            frame = out / f"door-files-persistent-error-{attempt}.png"
+            execute(channel, "screendump", {"filename": str(frame), "format": "png"})
+            with Image.open(frame) as image:
+                failures.append(image.convert("RGB").crop(area).tobytes())
+            send_key(channel, "esc")
+            await_serial(serial, transcript, b"DOOR_FILES_PREVIEW_CLOSED\r\n", 5)
+        assert failures[0] == failures[1]
+        print("Door Files: two explicit attempts reported the same persistent read error.")
         print("Door Files: LOG and Markdown rendered as plain UTF-8; binary CSV still rejected.")
         print("Door Files: read-only FAT16 root, file sizes and dates, letter jump, Home/End and Page Up/Down, folder navigation and Backspace restored the selected folder and viewport pixel-for-pixel.")
     else:
         print("Door Files: missing virtual volume reported without a crash.")
     send_key(channel, "esc")
     await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+    if has_disk:
+        send_key(channel, "s")
+        await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+        send_key(channel, "i")
+        await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
+        print("Door Files: returned to the desktop and opened System after persistent EIO.")
 
 
 def send_key(channel, key):
@@ -1855,7 +1878,9 @@ def main():
                 subprocess.run(["mcopy", "-i", str(files_disk), str(sample), f"::EX{index:02}.TXT"],
                                check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO"], check=True)
-            subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::ARQUIVO/ANTIGO.TXT"], check=True)
+            old_note = directory / "old-note.txt"
+            old_note.write_bytes(b"Old file probe!\n")
+            subprocess.run(["mcopy", "-i", str(files_disk), str(old_note), "::ARQUIVO/ANTIGO.TXT"], check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA"], check=True)
             subprocess.run(["mmd", "-i", str(files_disk), "::ARQUIVO/SUBPASTA/FINAL"], check=True)
             if opts.desktop_lab:
@@ -1868,12 +1893,16 @@ def main():
             files_digest = hashlib.sha256(fixture).hexdigest()
             backend = str(files_disk)
             if not opts.desktop_lab:
-                # Target only the unique data sector for NOTAS.LOG in this
-                # disposable image; no boot, filesystem metadata or user data.
-                sample = notes.read_bytes()
-                assert len(sample) < 512
-                offset, = (i for i in range(512, len(fixture), 512) if fixture.startswith(sample, i))
-                backend = f"blkdebug:{eio_rule(directory, offset // 512)}:{files_disk}"
+                # Match only known fixture payload, not disk metadata.
+                def data_sector(path):
+                    payload = path.read_bytes()
+                    assert 0 < len(payload) < 512
+                    offset, = (i for i in range(512, len(fixture), 512)
+                               if fixture.startswith(payload, i))
+                    return offset // 512
+
+                rules = eio_rule(directory, data_sector(notes), persistent_sector=data_sector(old_note))
+                backend = f"blkdebug:{rules}:{files_disk}"
             args += ["-drive", f"if=none,id=doordisk,file={backend},format=raw,readonly=on,rerror=report",
                      "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL,
