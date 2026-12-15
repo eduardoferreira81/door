@@ -6,7 +6,7 @@ enum { ROOT = 17, DATA = 18, SECTORS = 4112 };
 static unsigned char bpb[512], fat[512], root[512], first[512], last[512], subdir[512], output[4096];
 static unsigned char sub_tail[512];
 static uint32_t unreadable = UINT32_MAX;
-static unsigned root_reads;
+static unsigned root_reads, failed_reads;
 static bool long_directory;
 
 static void put16(unsigned char *p, uint16_t x) {
@@ -16,7 +16,13 @@ static void put16(unsigned char *p, uint16_t x) {
 
 static bool read_sector(void *ctx, uint32_t lba, unsigned char *out) {
     (void)ctx;
-    if (lba == unreadable || lba >= SECTORS) return false;
+    if (lba == unreadable) {
+        /* Model a block transport that modifies its destination before failure. */
+        memset(out, 0xdd, 512);
+        ++failed_reads;
+        return false;
+    }
+    if (lba >= SECTORS) return false;
     const unsigned char *in = NULL;
     switch (lba) {
     case 0: in = bpb; break;
@@ -260,6 +266,35 @@ int main(void) {
     assert(door_fat_read_at(&file, 0, output, 2) == DOOR_FAT_OK);
     assert(!memcmp(output, "AA", 2));
     assert(door_fat_read_at(&file, 515, output, 1) == DOOR_FAT_FORMAT);
+    /* Fail a data-cache refill after copying one byte from the first sector.
+     * Explicit retry on this same open file must not return failed-sector data. */
+    DoorFatFile independent;
+    assert(door_fat_open(&fs, "HELLO.TXT", &independent) == DOOR_FAT_OK);
+    assert(door_fat_read_at(&independent, 512, output, 3) == DOOR_FAT_OK);
+    const unsigned before_data_failure = failed_reads;
+    unreadable = DATA + 3;
+    memset(output, 0x69, 6);
+    assert(door_fat_read_at(&file, 511, output, 4) == DOOR_FAT_IO);
+    assert(failed_reads == before_data_failure + 1 && file.data_tag == UINT32_MAX);
+    assert(output[0] == 'A' && output[1] == 0x69 && output[4] == 0x69);
+    assert(door_fat_read_at(&independent, 512, output, 3) == DOOR_FAT_OK);
+    assert(!memcmp(output, "B!\n", 3)); /* Its already-valid cache remains independent. */
+    unreadable = UINT32_MAX;
+    assert(door_fat_read_at(&file, 511, output, 4) == DOOR_FAT_OK);
+    assert(!memcmp(output, "AB!\n", 4) && output[4] == 0x69);
+
+    /* A failure while downloading a FAT table sector must not grow the index. */
+    assert(door_fat_open(&fs, "HELLO.TXT", &file) == DOOR_FAT_OK);
+    const unsigned before_table_failure = failed_reads;
+    unreadable = fs.fat;
+    memset(output, 0x69, 6);
+    assert(door_fat_read_at(&file, 511, output, 4) == DOOR_FAT_IO);
+    assert(failed_reads == before_table_failure + 1 && file.indexed == 1);
+    assert(file.fat_tag == UINT32_MAX && output[0] == 0x69);
+    unreadable = UINT32_MAX;
+    assert(door_fat_read_at(&file, 511, output, 4) == DOOR_FAT_OK);
+    assert(file.indexed == 2 && !memcmp(output, "AB!\n", 4) && output[4] == 0x69);
+
     put16(root + 30, 17); /* Claim a file larger than the 1 MiB index at 1 sector/cluster. */
     assert(door_fat_open(&fs, "hello.txt", &file) == DOOR_FAT_OK);
     assert(door_fat_read_at(&file, 1024 * 1024, output, 1) == DOOR_FAT_TOO_BIG);

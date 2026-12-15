@@ -93,5 +93,8 @@ typedef struct {
 DoorFatStatus door_fat_open(const DoorFat16 *, const char *, DoorFatFile *);
 /* Validate the exact bounded chain using FAT sectors only. Leave output on error. */
 DoorFatStatus door_fat_allocation(DoorFatFile *, uint64_t *bytes);
+/* Output is valid only on OK: an IO error may leave a copied prefix.
+ * A failed sector transfer is not cached. It is safe to retry the range on the
+ * same open file after the device recovers, on the same immutable volume. */
 DoorFatStatus door_fat_read_at(DoorFatFile *, uint32_t offset, unsigned char *, size_t);
 #endif

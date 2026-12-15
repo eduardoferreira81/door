@@ -22,3 +22,13 @@ Estado inicial pós-integração da Constituição em 14/12/2026. Refere-se ao s
 **Referência da versão:** [CI do PR #2](https://github.com/eduardoferreira81/door/actions/runs/49228228150), [artefato desktop](https://github.com/eduardoferreira81/door/actions/runs/49228228150/artifacts/16722507095) e [roteiro de reprodução](testar-door.md).
 
 O perfil de laboratório também exercita falha de leitura simulada após escrita parcial da segunda página de uma seção PE, sob pressão no alocador. O teste usa mapeamento e liberação reais no convidado, confere páginas zeradas, tabela de páginas e alocador, e repete o carregamento com sucesso. Não simula defeito físico do armazenamento.
+
+### FAT16: recuperação de leitura no host
+O leitor de faixas foi testado com erro injetado no callback de setor do volume
+somente leitura. A falha no setor de dados após a cópia de um prefixo devolveu
+erro sem tornar o setor parcialmente preenchido válido no cache. Outro handle
+manteve seu cache independente. A falha ao buscar uma tabela FAT não fez avançar
+o índice. Repetir a mesma leitura no mesmo handle funcionou nos dois casos após
+restaurar o callback. A saída de uma leitura com erro deve ser descartada; este
+teste não comprova recuperação do dispositivo virtio, falha física, nem mudança
+de mídia. A integração QEMU permanece uma prova separada de operação normal.
