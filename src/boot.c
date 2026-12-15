@@ -582,7 +582,8 @@ static void files_toggle(void) {
                        files_first_sector_unavailable ? FILES_VOLUME_UNAVAILABLE : FILES_VOLUME_IO;
     files_list();
     desktop_refresh();
-    serial_write(files_view.mount == FILES_VOLUME_READY ? "DOOR_FILES_ROOT\r\n" :
+    serial_write(files_view.mount == FILES_VOLUME_READY
+                     ? (files_view.readable ? "DOOR_FILES_ROOT\r\n" : "DOOR_FILES_ROOT_READ_ERROR\r\n") :
                  files_view.mount == FILES_VOLUME_INVALID ? "DOOR_FILES_VOLUME_INVALID\r\n" :
                  files_view.mount == FILES_VOLUME_IO ? "DOOR_FILES_VOLUME_IO\r\n" :
                                                       "DOOR_FILES_NO_VOLUME\r\n");

@@ -65,3 +65,7 @@ transitório na montagem e a separação entre montagem e leitura da pasta raiz.
 A CI agora cobre reabertura explícita depois de falha transitória de
 montagem. Próximo: provar que um erro ao listar a raiz após montagem bem
 sucedida não é apresentado como pasta vazia e não impede a retomada.
+
+A raiz ilegível fica distinta de pasta vazia, preservando a indicação do
+volume montado. Próximo: validar retomada da listagem e navegação sem perder
+o contexto após falha de leitura de uma subpasta.

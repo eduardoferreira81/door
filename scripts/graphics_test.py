@@ -1808,7 +1808,7 @@ def main():
     group.add_argument("--desktop-fhd", action="store_true")
     group.add_argument("--desktop-lab", action="store_true")
     group.add_argument("--desktop-no-ps2", action="store_true")
-    parser.add_argument("--volume-probe", choices=("none", "invalid", "io", "retry"))
+    parser.add_argument("--volume-probe", choices=("none", "invalid", "io", "retry", "root-io", "empty"))
     opts = parser.parse_args()
     if opts.volume_probe and not opts.desktop:
         parser.error("--volume-probe requires --desktop")
@@ -1854,17 +1854,18 @@ def main():
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
         files_disk = None
-        if opts.volume_probe in ("invalid", "io", "retry"):
+        if opts.volume_probe and opts.volume_probe != "none":
             files_disk = directory / "volume-probe.img"
             backend = str(files_disk)
-            if opts.volume_probe == "retry":
+            if opts.volume_probe in ("retry", "root-io", "empty"):
                 with files_disk.open("wb") as image:
                     image.truncate(16 * 1024 * 1024)
                 subprocess.run(["mkfs.vfat", "-F", "16", "-s", "1", str(files_disk)],
                                check=True, stdout=subprocess.DEVNULL)
-                sample = directory / "retry.txt"
-                sample.write_bytes(b"Door mount retry\n")
-                subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::RETRY.TXT"], check=True)
+                if opts.volume_probe != "empty":
+                    sample = directory / "retry.txt"
+                    sample.write_bytes(b"Door volume probe\n")
+                    subprocess.run(["mcopy", "-i", str(files_disk), str(sample), "::RETRY.TXT"], check=True)
                 with files_disk.open("r+b") as image:
                     bpb = image.read(512)
                     sectors = (int.from_bytes(bpb[19:21], "little") or
@@ -1873,7 +1874,15 @@ def main():
                     # Move the device end away from the mount's capacity probe.
                     # A firmware read of the last device sector cannot consume EIO.
                     image.truncate(17 * 1024 * 1024)
-                backend = f"blkdebug:{eio_rule(directory, sectors - 1)}:{files_disk}"
+                if opts.volume_probe == "retry":
+                    backend = f"blkdebug:{eio_rule(directory, sectors - 1)}:{files_disk}"
+                elif opts.volume_probe == "root-io":
+                    root_sector = int.from_bytes(bpb[14:16], "little") + bpb[16] * int.from_bytes(bpb[22:24], "little")
+                    assert 0 < root_sector < sectors - 1
+                    with files_disk.open("rb") as image:
+                        image.seek(root_sector * 512)
+                        assert b"RETRY   TXT" in image.read(512)
+                    backend = f"blkdebug:{eio_rule(directory, root_sector, once=False)}:{files_disk}"
             else:
                 files_disk.write_bytes(bytes(16 * 512))
                 if opts.volume_probe == "io":
@@ -1981,6 +1990,8 @@ def main():
                                     "invalid": (b"VOLUME_INVALID", (17,17,17,17,17,10,4)),
                                     "io": (b"VOLUME_IO", (31,16,16,30,16,16,16)),
                                     "retry": (b"VOLUME_IO", (31,16,16,30,16,16,16)),
+                                    "root-io": (b"ROOT_READ_ERROR", (17,25,21,19,17,17,17)),
+                                    "empty": (b"ROOT", (30,17,17,30,16,16,16)),
                                 }[opts.volume_probe]
                                 send_key(channel, "f9")
                                 await_serial(serial, transcript, b"DOOR_FILES_" + marker + b"\r\n", 5)
@@ -1989,7 +2000,12 @@ def main():
                                 with Image.open(shot) as frame:
                                     rgb = frame.convert("RGB")
                                     x, y = (frame.width - 696) // 2, (frame.height - 376) // 2
-                                    assert set(rgb.crop((x+37,y+71,x+55,y+78)).getdata()) == {(0x20,0x36,0x5a)}
+                                    path_colors = set(rgb.crop((x+37,y+71,x+55,y+78)).getdata())
+                                    if opts.volume_probe in ("root-io", "empty"):
+                                        assert (0x79,0xdc,0xff) in path_colors
+                                        assert rgb.getpixel((x+28,y+130)) == (0x14,0x25,0x45)
+                                    else:
+                                        assert path_colors == {(0x20,0x36,0x5a)}
                                     for row, bits in enumerate(glyph):
                                         for px in range(5):
                                             wanted = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x14,0x25,0x45)
