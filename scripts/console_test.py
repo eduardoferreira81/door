@@ -379,11 +379,17 @@ def second_probe_sector(disk):
     return sector
 
 
-def eio_rule(directory, sector):
-    config = Path(directory) / "one-shot-eio.conf"
-    # Linux/QEMU CI: EIO is errno 5. Only the first read overlapping this sector fails.
-    config.write_text('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
-                      f'sector = "{sector}"\nonce = "on"\n', encoding="ascii")
+def eio_rule(directory, sector, *, persistent_sector=None):
+    config = Path(directory) / "read-eio.conf"
+    # Linux/QEMU CI: EIO is errno 5. Never target boot or user media.
+    def rule(lba, once):
+        return ('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
+                f'sector = "{lba}"\nonce = "{once}"\n')
+    rules = rule(sector, "on")
+    if persistent_sector is not None:
+        assert persistent_sector != sector
+        rules += "\n" + rule(persistent_sector, "off")
+    config.write_text(rules, encoding="ascii")
     return config
 
 

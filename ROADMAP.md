@@ -52,3 +52,8 @@ A suíte gráfica padrão agora inclui erro de dispositivo na prévia e repetiç
 explícita após voltar à mesma seleção. Próximo: diferenciar, em ambiente
 descartável, falha persistente de leitura e ausência de volume sem perder a
 capacidade de retornar à área de trabalho.
+
+O cenário de EIO persistente passa a exigir saída para o desktop e acesso a
+Sistema após duas tentativas. Próximo incremento: avaliar a distinção entre
+falha de montagem e ausência de volume; não inferir desconexão a partir de
+um EIO retornado.

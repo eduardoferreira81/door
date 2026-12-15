@@ -64,3 +64,10 @@ reabrir explicitamente a prévia com texto e metadados verificados. A leitura
 prévia de outro arquivo e a comparação final do SHA-256 continuam na suíte.
 As capturas mostram erro e recuperação no QEMU; não há gravação, recuperação
 automática, teste de persistência ou validação em hardware físico.
+
+A mesma suíte inclui um EIO persistente no setor de dados de
+`ARQUIVO/ANTIGO.TXT`, separado da falha única de `NOTAS.LOG`. Exige duas
+tentativas explícitas com o mesmo diagnóstico, que Esc permita fechar a
+prévia e Arquivos, e que Sistema abra pelo menu Iniciar em seguida.
+O cenário sem volume continua separado. EIO retornado pelo dispositivo não
+equivale a dispositivo desconectado ou I/O sem resposta.
