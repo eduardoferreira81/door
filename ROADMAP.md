@@ -37,3 +37,8 @@ Depois da prova de cache e repetição explícita no host, testar sinalização 
 recuperação de I/O pelo dispositivo virtual em QEMU. Manter fluxo somente
 leitura, preservar diagnósticos específicos e evitar repetição automática que
 possa mascarar erro ou bloquear a interface.
+
+O teste de console agora inclui um EIO transitório isolado no disco bruto
+virtual. Próximo: levar a prova a uma leitura de arquivo FAT16 e medir
+recuperação após a falha, distinguindo erro do dispositivo, formato inválido
+e ausência de arquivo, sem ativar escrita.
