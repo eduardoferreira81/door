@@ -1174,7 +1174,7 @@ unsigned door_run_user_file(PagePool *pool, const DoorApp *app, const DoorPeLab 
     _Alignas(16) UserContext context;
     unsigned result = DOOR_PROBE_FAILED;
     const uint64_t root = read_cr3();
-    PagePoolBitmap before;
+    PagePoolSnapshot before;
     pool_snapshot(pool, &before);
     unsigned code_slot = 0;
     volatile uint16_t *mailbox = NULL;
@@ -1332,10 +1332,10 @@ static bool test_pe_section_pressure(PagePool *pool, uint64_t root, bool expect_
  * path; no kernel allocation policy or production memory limit is changed. */
 bool door_task_pressure_selftest(PagePool *pool) {
     if (pool->pages <= FRAME_COUNT + 2) return false;
-    PagePoolBitmap original, held_snapshot;
+    PagePoolSnapshot original, held_snapshot;
     pool_snapshot(pool, &original);
     for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i)
-        if (original.words[i]) return false;
+        if (original.used.words[i]) return false;
 
     const uint64_t kernel_cr3 = read_cr3();
     unsigned held = 0;
@@ -1401,7 +1401,7 @@ static bool test_task_pair(PagePool *pool, PairMode mode) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
     const uint64_t kernel_cr3 = read_cr3();
-    PagePoolBitmap used_before;
+    PagePoolSnapshot used_before;
     pool_snapshot(pool, &used_before);
     uint64_t trace = 0;
     unsigned ready = 3, budget = 8;
@@ -1462,7 +1462,7 @@ bool door_preemption_selftest(PagePool *pool) {
     TaskImage image[2];
     image[0].allocated = image[1].allocated = 0;
     const uint64_t kernel_cr3 = read_cr3();
-    PagePoolBitmap used_before;
+    PagePoolSnapshot used_before;
     pool_snapshot(pool, &used_before);
     bool success = false;
     if (!enable_nx() || !legacy_fx_ready()) return false;

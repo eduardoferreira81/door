@@ -47,13 +47,16 @@ bool pool_free(PagePool *pool, uintptr_t address) {
     return true;
 }
 
-void pool_snapshot(const PagePool *pool, PagePoolBitmap *snapshot) {
-    volatile uint64_t *out = snapshot->words;
+void pool_snapshot(const PagePool *pool, PagePoolSnapshot *snapshot) {
+    snapshot->base = pool->base;
+    snapshot->pages = pool->pages;
+    volatile uint64_t *out = snapshot->used.words;
     for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i) out[i] = pool->used.words[i];
 }
 
-bool pool_unchanged(const PagePool *pool, const PagePoolBitmap *snapshot) {
+bool pool_unchanged(const PagePool *pool, const PagePoolSnapshot *snapshot) {
+    if (pool->base != snapshot->base || pool->pages != snapshot->pages) return false;
     for (unsigned i = 0; i < DOOR_POOL_WORDS; ++i)
-        if (pool->used.words[i] != snapshot->words[i]) return false;
+        if (pool->used.words[i] != snapshot->used.words[i]) return false;
     return true;
 }
