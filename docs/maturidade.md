@@ -86,3 +86,10 @@ acesso ao último setor declarado do volume falha; fechar e reabrir Arquivos
 deve montar o mesmo volume, voltar a mostrar `D:/`, listar o arquivo
 sintético selecionado e abrir sua prévia. O teste verifica o SHA-256 depois
 da execução. Não há remontagem automática, reparo ou gravação.
+
+A leitura da raiz ocorre depois da montagem. A CI compara um disco com EIO
+persistente no primeiro setor do diretório raiz com outro disco FAT16
+realmente vazio. Ambos conservam `D:/`; só o segundo mostra “PASTA VAZIA”.
+O primeiro não expõe linhas incompletas e registra a falha de leitura da
+raiz separadamente na serial. Nos dois casos Esc fecha Arquivos, Sistema
+continua disponível e o disco conserva seu SHA-256.
