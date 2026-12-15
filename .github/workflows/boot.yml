@@ -239,6 +239,7 @@ jobs:
           path: |
             out/vm_desktop_lab/door-system.png
             out/vm_desktop_lab/door-system-after-*.png
+            out/vm_desktop_lab/door-task-history-*.png
             out/vm_desktop_lab/graphics-serial.log
           if-no-files-found: error
           retention-days: 30

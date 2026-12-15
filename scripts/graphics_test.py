@@ -2125,13 +2125,13 @@ def main():
                                                     count, "native", outcome, status)
                                 send_key(channel, "s")
                                 await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
-                                def history_frame(number, source, outcome, status=None):
+                                def history_frame(number, source, outcome, status=None, recent=4):
                                     capture_path = images / f"door-task-history-{number}.png"
                                     execute(channel, "screendump", {"filename": str(capture_path), "format": "png"})
                                     with Image.open(capture_path) as frame:
                                         x, y = (frame.width-768)//2, (frame.height-472)//2
                                         check_session_numbers(frame.convert("RGB"), x, y, pages, pool, paging,
-                                                              4, source, outcome, status, number)
+                                                              recent, source, outcome, status, number)
 
                                 send_key(channel, "h")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
@@ -2157,6 +2157,36 @@ def main():
                                 events = await_serial(serial, transcript, b"door> ", 5)
                                 assert b"2 Door saida=" in events, events
                                 assert b"3 Door falha | paginas verificadas\r\n4 Door tempo limite | paginas verificadas\r\n" in events, events
+                                # Rotate the real eight-record ring, then inspect the
+                                # newest, oldest and adjacent records using visible IDs.
+                                for _ in range(6):
+                                    serial.sendall(b"run APPS/OK.APP\r")
+                                    assert b"DOOR_APP_EXIT" in await_serial(serial, transcript, b"door> ", 5)
+                                serial.sendall(b"tasks\r")
+                                rotated = await_serial(serial, transcript, b"door> ", 5)
+                                ids = re.findall(rb"^([0-9]+) Door ", rotated, re.MULTILINE)
+                                assert [int(value) for value in ids] == list(range(3, 11)), rotated
+                                assert b"Diagnostico do boot: teste ring3 verificado." in rotated, rotated
+                                assert b"1 Boot teste ring3 verificado" not in rotated, rotated
+                                send_key(channel, "i")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_OVERVIEW\r\n", 5)
+                                frame_of_system(out / "door-system-after-rotation.png", 8, "native", "exit", 0)
+                                send_key(channel, "s")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+                                send_key(channel, "h")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_OPEN\r\n", 5)
+                                history_frame(10, "native", "exit", 0, recent=8)
+                                for _ in range(8):
+                                    send_key(channel, "up")
+                                    await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                history_frame(3, "native", "fault", recent=8)
+                                send_key(channel, "down")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_NAVIGATED\r\n", 5)
+                                history_frame(4, "native", "timeout", recent=8)
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
+                                print("Door task history: eight retained IDs after rotation; boot diagnostic stays separate.")
+
                             elif opts.desktop:
                                 for key, marker, path in (
                                         ("s", b"DOOR_DESKTOP_SYSTEM\r\n", system),
