@@ -42,3 +42,15 @@ os bytes exatos e imagem final idêntica à inicial. O firmware e a ISO não
 passam pelo injetor. Esta prova não cobre reconexão, falha permanente,
 time-out de DMA, recuperação de mídia física ou escrita. Os testes de
 FAT16 no host e de leitura FAT16 normal em QEMU continuam separados.
+
+### FAT16: erro de dispositivo durante a leitura de um arquivo no QEMU
+
+O cenário `scripts/console_test.py` deriva do FAT16 descartável o setor do
+segundo bloco de `LEIA.TXT` e verifica seus bytes antes de configurar um EIO
+único pelo `blkdebug`. Pelo console serial, exige erro de I/O sem imprimir o
+prefixo nem o final do arquivo, listagem inalterada, leitura de outro arquivo
+e diagnóstico distinto para um nome ausente. A repetição explícita valida o
+conteúdo integral, em ordem, e o SHA-256 do disco deve permanecer igual. O
+teste separado de volume inválido e a prova de disco bruto continuam ativos.
+Esses critérios se limitam a uma falha transitória em dados somente leitura;
+não abrangem a prévia gráfica, falha permanente, gravação ou hardware físico.
