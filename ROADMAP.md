@@ -57,3 +57,7 @@ O cenário de EIO persistente passa a exigir saída para o desktop e acesso a
 Sistema após duas tentativas. Próximo incremento: avaliar a distinção entre
 falha de montagem e ausência de volume; não inferir desconexão a partir de
 um EIO retornado.
+
+Arquivos distingue indisponibilidade do disco virtual, formato incompatível e
+erro de leitura na montagem. Próximo: avaliar a recuperação depois de erro
+transitório na montagem e a separação entre montagem e leitura da pasta raiz.

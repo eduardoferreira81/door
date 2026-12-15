@@ -379,13 +379,13 @@ def second_probe_sector(disk):
     return sector
 
 
-def eio_rule(directory, sector, *, persistent_sector=None):
+def eio_rule(directory, sector, *, persistent_sector=None, once=True):
     config = Path(directory) / "read-eio.conf"
     # Linux/QEMU CI: EIO is errno 5. Never target boot or user media.
     def rule(lba, once):
         return ('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
                 f'sector = "{lba}"\nonce = "{once}"\n')
-    rules = rule(sector, "on")
+    rules = rule(sector, "on" if once else "off")
     if persistent_sector is not None:
         assert persistent_sector != sector
         rules += "\n" + rule(persistent_sector, "off")

@@ -43,6 +43,7 @@ enum {
 enum DoorFilesOrder { FILES_DISK_ORDER, FILES_NAME_ORDER, FILES_SIZE_ORDER, FILES_DATE_ORDER };
 bool door_frame_files_date_valid(uint16_t packed);
 enum DoorFilesPreview { FILES_LIST, FILES_TEXT, FILES_UNSUPPORTED, FILES_READ_ERROR };
+enum DoorFilesMount { FILES_VOLUME_UNAVAILABLE, FILES_VOLUME_INVALID, FILES_VOLUME_IO, FILES_VOLUME_READY };
 typedef struct {
     char name[13];
     uint32_t bytes;
@@ -60,7 +61,8 @@ typedef struct {
     size_t copied, preview_start;
     unsigned preview_top, preview_lines;
     bool more_text, large_text;
-    bool ready, readable, limited;
+    enum DoorFilesMount mount;
+    bool readable, limited;
 } DoorFilesView;
 unsigned door_frame_files_ancestor(const DoorFilesView *, unsigned x);
 void door_frame_files_entry(const DoorFrame *);

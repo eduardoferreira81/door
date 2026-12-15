@@ -497,10 +497,14 @@ static void desktop_reveal(void) {
     }
 }
 
+static bool files_first_sector_unavailable;
+
 static bool files_read_sector(void *context, uint32_t lba, unsigned char *out) {
     if (!files_reads) return false;
     --files_reads;
-    return door_block_read(context, lba, out) == DOOR_BLOCK_OK;
+    const DoorBlockStatus status = door_block_read(context, lba, out);
+    if (lba == 0) files_first_sector_unavailable = status == DOOR_BLOCK_UNAVAILABLE;
+    return status == DOOR_BLOCK_OK;
 }
 
 static bool files_before(const DoorFileRow *a, const DoorFileRow *b) {
@@ -535,7 +539,7 @@ static void files_list(void) {
     files_view.count = files_view.offset = files_view.selected = 0;
     files_view.limited = false;
     files_view.readable = false;
-    if (!files_view.ready) return;
+    if (files_view.mount != FILES_VOLUME_READY) return;
     files_reads = 160;
     DoorFatDirectory dir;
     DoorFatStatus status = door_fat_directory_open(&files_volume, files_view.path, &dir);
@@ -571,10 +575,17 @@ static void files_toggle(void) {
     files_view.preview = FILES_LIST;
     files_view.order = FILES_DISK_ORDER;
     files_reads = 160;
-    files_view.ready = door_fat_mount(&files_volume, files_read_sector, files_pool) == DOOR_FAT_OK;
+    files_first_sector_unavailable = false;
+    const DoorFatStatus status = door_fat_mount(&files_volume, files_read_sector, files_pool);
+    files_view.mount = status == DOOR_FAT_OK ? FILES_VOLUME_READY :
+                       status == DOOR_FAT_FORMAT ? FILES_VOLUME_INVALID :
+                       files_first_sector_unavailable ? FILES_VOLUME_UNAVAILABLE : FILES_VOLUME_IO;
     files_list();
     desktop_refresh();
-    serial_write(files_view.ready ? "DOOR_FILES_ROOT\r\n" : "DOOR_FILES_NO_VOLUME\r\n");
+    serial_write(files_view.mount == FILES_VOLUME_READY ? "DOOR_FILES_ROOT\r\n" :
+                 files_view.mount == FILES_VOLUME_INVALID ? "DOOR_FILES_VOLUME_INVALID\r\n" :
+                 files_view.mount == FILES_VOLUME_IO ? "DOOR_FILES_VOLUME_IO\r\n" :
+                                                      "DOOR_FILES_NO_VOLUME\r\n");
 }
 
 static void files_focus(unsigned row) {

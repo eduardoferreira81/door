@@ -1808,7 +1808,10 @@ def main():
     group.add_argument("--desktop-fhd", action="store_true")
     group.add_argument("--desktop-lab", action="store_true")
     group.add_argument("--desktop-no-ps2", action="store_true")
+    parser.add_argument("--volume-probe", choices=("none", "invalid", "io"))
     opts = parser.parse_args()
+    if opts.volume_probe and not opts.desktop:
+        parser.error("--volume-probe requires --desktop")
     opts.desktop = opts.desktop or opts.desktop_fhd or opts.desktop_no_ps2 or opts.desktop_lab
     keyboard = opts.keyboard or opts.desktop
     profile = ("vm_desktop_lab" if opts.desktop_lab else "vm_desktop_fhd" if opts.desktop_fhd else "vm_desktop" if opts.desktop
@@ -1816,6 +1819,9 @@ def main():
     out = ROOT / "out" / profile
     if opts.desktop_no_ps2:
         images = out / "no-ps2"
+        images.mkdir(exist_ok=True)
+    elif opts.volume_probe:
+        images = out / ("volume-" + opts.volume_probe)
         images.mkdir(exist_ok=True)
     else:
         images = out
@@ -1848,7 +1854,16 @@ def main():
             "-qmp", f"unix:{qmp_path},server=on,wait=off",
         ]
         files_disk = None
-        if opts.desktop and not opts.desktop_fhd and not opts.desktop_no_ps2:
+        if opts.volume_probe in ("invalid", "io"):
+            files_disk = directory / "volume-probe.img"
+            files_disk.write_bytes(bytes(16 * 512))
+            files_digest = hashlib.sha256(files_disk.read_bytes()).hexdigest()
+            backend = str(files_disk)
+            if opts.volume_probe == "io":
+                backend = f"blkdebug:{eio_rule(directory, 0, once=False)}:{files_disk}"
+            args += ["-drive", f"if=none,id=doordisk,file={backend},format=raw,readonly=on,rerror=report",
+                     "-device", "virtio-blk-pci,drive=doordisk,disable-modern=on,disable-legacy=off"]
+        elif opts.desktop and not (opts.desktop_fhd or opts.desktop_no_ps2 or opts.volume_probe):
             files_disk = directory / "files.img"
             with files_disk.open("wb") as image:
                 image.truncate(16 * 1024 * 1024)
@@ -1942,6 +1957,32 @@ def main():
                             execute(channel, "screendump", {
                                 "filename": str(capture), "format": "png",
                             })
+                            if opts.volume_probe:
+                                marker, glyph = {
+                                    "none": (b"NO_VOLUME", (15,16,16,14,1,1,30)),
+                                    "invalid": (b"VOLUME_INVALID", (17,17,17,17,17,10,4)),
+                                    "io": (b"VOLUME_IO", (31,16,16,30,16,16,16)),
+                                }[opts.volume_probe]
+                                send_key(channel, "f9")
+                                await_serial(serial, transcript, b"DOOR_FILES_" + marker + b"\r\n", 5)
+                                shot = images / "door-files-volume.png"
+                                execute(channel, "screendump", {"filename": str(shot), "format": "png"})
+                                with Image.open(shot) as frame:
+                                    rgb = frame.convert("RGB")
+                                    x, y = (frame.width - 696) // 2, (frame.height - 376) // 2
+                                    assert set(rgb.crop((x+37,y+71,x+55,y+78)).getdata()) == {(0x20,0x36,0x5a)}
+                                    for row, bits in enumerate(glyph):
+                                        for px in range(5):
+                                            wanted = (0xf3,0xef,0xff) if bits & (16 >> px) else (0x14,0x25,0x45)
+                                            assert rgb.getpixel((x+39+px*2,y+155+row*2)) == wanted
+                                send_key(channel, "esc")
+                                await_serial(serial, transcript, b"DOOR_FILES_CLOSED\r\n", 5)
+                                send_key(channel, "s")
+                                await_serial(serial, transcript, b"DOOR_DESKTOP_SYSTEM\r\n", 5)
+                                if files_disk:
+                                    assert hashlib.sha256(files_disk.read_bytes()).hexdigest() == files_digest
+                                print(f"Door Files mount diagnostic and desktop recovery: {opts.volume_probe}.")
+                                return
                             if opts.desktop_no_ps2:
                                 with Image.open(capture) as frame:
                                     check_input_status(frame, (0xff, 0xbf, 0x79))
