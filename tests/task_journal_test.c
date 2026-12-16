@@ -1,9 +1,42 @@
 #include "../src/task_journal.h"
 #include <assert.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
+static void check_full_width_export(void) {
+    /* Exercise the console's 1 KiB budget at the decimal limits of V1. */
+    DoorTaskSnapshot widest = { .count = DOOR_TASK_JOURNAL_LIMIT };
+    widest.boot = (DoorTaskRecord){ .id = UINT64_MAX - DOOR_TASK_JOURNAL_LIMIT,
+        .source = DOOR_TASK_BOOT_PROBE, .outcome = DOOR_TASK_UNCONFIRMED };
+    for (unsigned i = 0; i < widest.count; ++i) {
+        widest.recent[i] = (DoorTaskRecord){ .id = widest.boot.id + 1 + i,
+            .source = DOOR_TASK_NATIVE_LAB, .outcome = DOOR_TASK_EXITED,
+            .exit_status = UINT32_MAX, .prepared_pages = UINT_MAX };
+    }
+    char out[1024], expected[1024];
+    int n = snprintf(expected, sizeof expected, "DOOR_TASKS_V1\nboot=unconfirmed id=%" PRIu64 "\n",
+                     widest.boot.id);
+    assert(n > 0 && (size_t)n < sizeof expected);
+    size_t length = (size_t)n;
+    for (unsigned i = 0; i < widest.count; ++i) {
+        n = snprintf(expected + length, sizeof expected - length,
+                     "task id=%" PRIu64 " scope=native exit status=%" PRIu32
+                     " launch-pages=%u cleanup=unconfirmed\n",
+                     widest.recent[i].id, UINT32_MAX, UINT_MAX);
+        assert(n > 0 && (size_t)n < sizeof expected - length);
+        length += (size_t)n;
+    }
+    memset(out, '!', sizeof out);
+    assert(!door_task_export_v1(&widest, out, length));
+    for (size_t i = 0; i < sizeof out; ++i) assert(out[i] == '!');
+    assert(door_task_export_v1(&widest, out, length + 1) == length);
+    assert(!memcmp(out, expected, length + 1) && out[length + 1] == '!');
+}
+
 int main(void) {
+    check_full_width_export();
     DoorTaskSnapshot entry, before;
     assert(!door_task_snapshot(NULL));
     assert(door_task_snapshot(&entry));
