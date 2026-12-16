@@ -2,6 +2,7 @@
 import errno
 import hashlib
 import struct
+import threading
 import unittest
 
 HEADER = struct.Struct(">4sBQ16sH")
@@ -72,7 +73,16 @@ def next_generation(recovery):
 
 
 def publish_model(backend, session, payload):
-    """Exercise the proposed write ordering against an in-memory fixture."""
+    """Hold the writer gate through reading, selecting and both syncs."""
+    if not backend.writer_lock.acquire(blocking=False):
+        raise OSError(errno.EBUSY, "history writer already active")
+    try:
+        publish_locked(backend, session, payload)
+    finally:
+        backend.writer_lock.release()
+
+
+def publish_locked(backend, session, payload):
     observed = []
     for index in range(2):
         try:
@@ -107,6 +117,7 @@ class RamSlots:
         self.capacity = capacity
         self.sync_error = sync_error
         self.calls = []
+        self.writer_lock = threading.Lock()
 
     def read(self, index):
         value = self.slots[index]
@@ -265,6 +276,62 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish_model(unreadable, self.session, b"must not stage")
         self.assertEqual(unreadable.calls, [])
+
+
+    def test_concurrent_or_reentrant_writer_is_rejected_before_read(self):
+        for phase in ("read", "data", "marker", "final sync"):
+            with self.subTest(phase=phase):
+                case = self
+                seen = []
+
+                class Interleaving(RamSlots):
+                    def compete(self):
+                        if seen:
+                            return
+                        seen.append(True)
+                        with case.assertRaises(OSError) as error:
+                            publish_model(self, b"C" * 16, b"competing")
+                        case.assertEqual(error.exception.errno, errno.EBUSY)
+
+                    def read(self, index):
+                        if phase == "read":
+                            self.compete()
+                        return super().read(index)
+
+                    def stage(self, index, component, value):
+                        if phase == ("data" if component == 0 else "marker"):
+                            self.compete()
+                        super().stage(index, component, value)
+
+                    def sync(self):
+                        if phase == "final sync" and self.pending[1] == 1:
+                            self.compete()
+                        super().sync()
+
+                fixture = Interleaving((self.stale, self.old))
+                publish_model(fixture, b"B" * 16, bytes(range(256)) * 4)
+                self.assertEqual(seen, [True])
+                self.assertEqual(fixture.calls, [
+                    ("stage", 0, 0), ("sync", 0, 0),
+                    ("stage", 0, 1), ("sync", 0, 1),
+                ])
+                self.assertEqual(fixture.slots, [self.new, self.old])
+                publish_model(fixture, b"C" * 16, b"retried")
+                self.assertEqual(probe(fixture.read),
+                                 ("valid", (decode(self.new)[0] + 1, b"C" * 16, b"retried")))
+
+    def test_writer_error_releases_gate_and_retry_rechecks_durable_generation(self):
+        for timing in ("before", "after"):
+            with self.subTest(timing=timing):
+                fixture = RamSlots((self.stale, self.old), sync_error=(1, timing))
+                with self.assertRaises(OSError) as error:
+                    publish_model(fixture, b"B" * 16, bytes(range(256)) * 4)
+                self.assertEqual(error.exception.errno, errno.EIO)
+                before = self.old if timing == "before" else self.new
+                fixture.sync_error = None
+                publish_model(fixture, b"C" * 16, b"retried")
+                self.assertEqual(probe(fixture.read),
+                                 ("valid", (decode(before)[0] + 1, b"C" * 16, b"retried")))
 
 
 if __name__ == "__main__":
