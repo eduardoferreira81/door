@@ -76,6 +76,9 @@ def exercise(client, transcript, fat, user_file, fault=False):
     assert (short_read in boot) == user_file, boot
     until(PROMPT)
     baseline = command(b"tasks\r")
+    boot_export = command(b"tasks export\r")
+    assert b"DOOR_TASKS_V1\r\nboot=verified id=1\r\ndoor> " in boot_export, boot_export
+    assert b"task id=" not in boot_export, boot_export
     assert b"1 Boot teste ring3 verificado\r\n" in baseline, baseline
     boot_pages = command(b"tasks pages\r")
     assert b"1 Boot teste ring3 verificado\r\n" in boot_pages and b"ao iniciar=" not in boot_pages, boot_pages
@@ -102,6 +105,15 @@ def exercise(client, transcript, fat, user_file, fault=False):
             b"4 Door tempo limite | paginas verificadas | ao iniciar=6",
         ):
             assert row+b"\r\n" in detailed, detailed
+        exported = command(b"tasks export\r")
+        assert b"DOOR_TASKS_V1\r\nboot=verified id=1\r\n" in exported, exported
+        for row in (
+            b"task id=2 scope=native exit status=0 launch-pages=6 cleanup=verified",
+            b"task id=3 scope=native fault launch-pages=6 cleanup=verified",
+            b"task id=4 scope=native timeout launch-pages=6 cleanup=verified",
+        ):
+            assert row+b"\r\n" in exported, exported
+        assert b"APPS/" not in exported and b"task id=1 " not in exported, exported
         assert command(b"tasks\r") == trace
         for _ in range(2):
             data = command(b"run APPS/DATA.APP\r")
@@ -120,6 +132,10 @@ def exercise(client, transcript, fat, user_file, fault=False):
         bounded = command(b"tasks\r")
         assert b"Diagnostico do boot: teste ring3 verificado.\r\n" in bounded, bounded
         assert b"1 Boot teste ring3 verificado\r\n" not in bounded, bounded
+        exported = command(b"tasks export\r")
+        export_rows = re.findall(rb"^task id=(\d+) ", exported, re.MULTILINE)
+        assert [int(value) for value in export_rows] == list(range(4, 12)), exported
+        assert b"boot=verified id=1\r\n" in exported, exported
         rows = [line for line in bounded.splitlines() if b" Door " in line]
         assert [int(line.split()[0]) for line in rows] == list(range(4, 12)), bounded
         assert b"8 Door saida=42 | paginas verificadas\r\n9 Door saida=42 | paginas verificadas\r\n" in bounded, bounded

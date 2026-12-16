@@ -2,6 +2,7 @@
 #define DOOR_TASK_JOURNAL_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <stdbool.h>
 
 /* Boot-session diagnostic history, not a process table. Use only on the
@@ -49,5 +50,10 @@ int door_task_snapshot(DoorTaskSnapshot *out);
 /* Index by ID in a non-null snapshot; 0 selects newest, an evicted ID
  * resolves to the first retained record at or after it. Empty returns 0. */
 unsigned door_task_history_index(const DoorTaskSnapshot *snapshot, uint64_t selected_id);
+
+/* Format an immutable detached snapshot as V1 diagnostic text. Result length
+ * excludes NUL. Zero means invalid input or no capacity; out is untouched.
+ * Snapshot and output buffers must not overlap. No I/O or allocation. */
+size_t door_task_export_v1(const DoorTaskSnapshot *snapshot, char *out, size_t capacity);
 
 #endif

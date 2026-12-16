@@ -429,11 +429,31 @@ static void tasks(void (*write)(const char *), bool show_pages) {
     }
 }
 
+/* Explicit local diagnostic. No disk or network backend. */
+static void export_tasks(void (*write)(const char *)) {
+    DoorTaskSnapshot snapshot;
+    char report[1024];
+    if (!door_task_snapshot(&snapshot) ||
+        !door_task_export_v1(&snapshot, report, sizeof report)) {
+        write("Exportacao do historico indisponivel.\r\n");
+        return;
+    }
+    /* The serializer uses LF; the serial console uses CRLF. */
+    char *line = report;
+    for (char *end = report; *end; ++end) {
+        if (*end != '\n') continue;
+        *end = 0;
+        write(line);
+        write("\r\n");
+        line = end + 1;
+    }
+}
+
 static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                     const char *line) {
     if (!*line) return;
     if (equal(line, "help")) {
-        write("Comandos: help info mem tasks [pages] ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
+        write("Comandos: help info mem tasks [pages|export] ls cat <arquivo> pci sector <N> diskls [pasta] diskfind <padrao> diskcat <caminho> diskstat [caminho] peinfo <arquivo> peimports <arquivo> pecheck <arquivo>\r\n");
 #ifdef DOOR_VM_USER_FILE
         write("Teste VM: run <caminho FAT16> ou runpe <PE> [argumentos]\r\n");
     } else if (equal(line, "run")) {
@@ -446,6 +466,8 @@ static void command(const DoorConsoleInfo *info, void (*write)(const char *),
                line[4] == 'e' && line[5] == ' ') {
         run_app(info, write, line + 6, true);
 #endif
+    } else if (equal(line, "tasks export")) {
+        export_tasks(write);
     } else if (equal(line, "tasks") || equal(line, "tasks pages")) {
         tasks(write, equal(line, "tasks pages"));
     } else if (equal(line, "info")) {
