@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test history recovery contract on host
+        run: python3 tests/history_recovery_test.py
       - name: Install build and VM tools
         run: |
           # The runner's regional EC2 mirror repeatedly timed out. Keep the
