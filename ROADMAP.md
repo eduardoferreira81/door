@@ -78,7 +78,9 @@ eventos de tarefa já observados a uma vista gráfica navegável.
 limitado da sessão. A rotação dos oito registros foi validada no QEMU.
 A seleção é por identificador; se o registro já saiu do histórico,
 a vista parte do primeiro ainda retido. Não persistir eventos até haver
-desenho de gravação e recuperação validado. O próximo incremento mede
-as novas páginas da reserva de execução antes do despacho, por registro.
-A validação em QEMU distingue um programa nativo simples de outro com
-dados/BSS. O valor não é pico de RAM, cota, nem inventário dos processos.
+desenho de gravação e recuperação validado. A medição conta novas páginas da reserva de execução antes do despacho,
+por registro, e não é pico de RAM, cota ou inventário dos processos.
+O console oferece `tasks export` por ação explícita, sem escrever no
+volume. O [contrato de exportação](docs/contrato-exportacao-historico.md)
+mantém a persistência como proposta futura. Próximo: confirmar em QEMU
+que a exportação preserva o quadro e os IDs apresentados em Sistema.
