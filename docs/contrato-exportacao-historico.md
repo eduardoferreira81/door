@@ -114,6 +114,18 @@ A capacidade e os erros aqui são injetados em RAM, não medidos em um
 dispositivo, e não comprovaram falta de espaço real, tolerância física ou
 persistência no FAT16. Nenhum gravador é incluído no Door.
 
+### Contenção entre publicações no modelo
+
+A exclusão pertence ao backend e começa **antes** da primeira leitura.
+Permanece ativa durante a seleção e as duas sincronizações. Um segundo
+pedido retorna ocupado, sem ler, reservar geração ou escrever. A tentativa
+posterior sempre relê ambos os slots. Um erro durante a confirmação nunca
+vira sucesso; mesmo assim, a trava é liberada e a releitura decide qual
+geração durável ficou visível. O teste força uma tentativa concorrente
+nos quatro pontos em um único processo, sem depender de escalonamento ou
+esperas. A trava Python é apenas da instância do fixture, não prova
+exclusão entre processos, escritores externos ou dispositivos.
+
 ## Evidências exigidas
 
 | Ambiente | Provar |
