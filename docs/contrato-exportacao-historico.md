@@ -71,6 +71,17 @@ Esta especificação não comprova durabilidade de um dispositivo real. Um
 protótipo em memória pode validar a seleção e as falhas simuladas sem
 introduzir nenhum caminho de escrita na imagem do Door.
 
+### Prova de host, sem armazenamento
+
+`python3 tests/history_recovery_test.py` exercita o leitor com dois slots de
+bytes descartáveis: todos os prefixos da carga e da confirmação, inclusive
+cauda antiga, mutação de um bit em cada posição, versão desconhecida,
+conflitos de geração, limite de 1 KiB e identificação de sessão. A amostra
+usa SHA-256 para ligar a confirmação ao conteúdo; não é formato de disco
+homologado, implementação de kernel ou substituto de testar durabilidade,
+falta de espaço e recuperação em um backend real. Nenhum arquivo ou volume
+é aberto pelos testes.
+
 ## Evidências exigidas
 
 | Ambiente | Provar |
