@@ -82,6 +82,23 @@ homologado, implementação de kernel ou substituto de testar durabilidade,
 falta de espaço e recuperação em um backend real. Nenhum arquivo ou volume
 é aberto pelos testes.
 
+### Falha ao ler um slot
+
+Distinguir um slot explicitamente vazio de um slot inválido, e ambos de
+uma leitura que não terminou. Se o outro slot ainda oferecer um registro
+confirmado, ele pode servir como referência de diagnóstico, mas não pode
+ser anunciado como a edição mais recente: a leitura que falhou pode
+esconder uma geração posterior. Não reintroduzir o registro no histórico
+ativo, nem selecionar slot para sobrescrever ou alocar nova geração com
+base nessa resposta parcial. Uma nova leitura completa pode estabelecer o
+estado; não reparar ou apagar automaticamente.
+
+Para o protótipo, alocar geração 1 exige que ambos os slots tenham sido
+lidos e sejam explicitamente vazios. Leitura incompleta sem outro registro
+válido, corrupção sem par válido e conflito não equivalem a volume novo.
+O teste injeta falhas no leitor em memória nas duas ordens de slots. Isso
+não prova recuperação de dispositivo real.
+
 ## Evidências exigidas
 
 | Ambiente | Provar |

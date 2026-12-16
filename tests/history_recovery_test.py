@@ -42,9 +42,30 @@ def recover(*slots):
     return ("valid", newest.pop()) if len(newest) == 1 else ("conflict", None)
 
 
+def probe(read_slot):
+    """Read exactly two slots; retain only an explicitly incomplete result on I/O error.
+
+    The test interface returns (data, marker) for a complete read. Only
+    (b'', b'') means an explicitly empty slot; partial device reads are errors.
+    """
+    slots = []
+    failed = False
+    for index in range(2):
+        try:
+            slots.append(read_slot(index))
+        except OSError:
+            failed = True
+    status, record = recover(*slots)
+    if failed:
+        return ("incomplete", record) if record else ("unreadable", None)
+    if status == "unavailable":
+        return ("empty" if slots == [(b"", b"")] * 2 else "invalid"), None
+    return status, record
+
+
 def next_generation(recovery):
     status, record = recovery
-    if status == "conflict" or (record and record[0] == MAX_GEN):
+    if status not in ("empty", "valid") or (record and record[0] == MAX_GEN):
         raise ValueError("recovery required")
     return record[0] + 1 if record else 1
 
@@ -92,6 +113,51 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(next_generation(recover(self.old)), 8)
         self.assertEqual(recover(self.new)[1][1], b"B" * 16)
         self.assertNotEqual(recover(self.new)[1][1], self.session)
+
+
+    def test_unreadable_slot_never_certifies_latest_or_permits_reuse(self):
+        for pair in ((self.old, self.new), (self.new, self.old)):
+            for missing in range(2):
+                attempts = []
+
+                def read(index):
+                    attempts.append(index)
+                    if index == missing:
+                        raise OSError("simulated read error")
+                    return pair[index]
+
+                result = probe(read)
+                self.assertEqual(attempts, [0, 1])
+                self.assertEqual(result, ("incomplete", decode(pair[1 - missing])))
+                with self.assertRaises(ValueError):
+                    next_generation(result)
+                # A fresh read can establish which snapshot actually is latest.
+                self.assertEqual(probe(pair.__getitem__), ("valid", decode(self.new)))
+
+    def test_empty_invalid_and_unreadable_are_not_interchangeable(self):
+        empty = (b"", b"")
+        broken = (self.new[0][:-1], self.new[1])
+        for pair, expected in (((empty, empty), "empty"), ((empty, broken), "invalid")):
+            self.assertEqual(probe(pair.__getitem__), (expected, None))
+        self.assertEqual(next_generation(("empty", None)), 1)
+
+        for other in (empty, broken, None):
+            def read(index):
+                if index == 0 or other is None:
+                    raise OSError("simulated read error")
+                return other
+
+            self.assertEqual(probe(read), ("unreadable", None))
+        for status in ("unavailable", "invalid", "unreadable"):
+            with self.assertRaises(ValueError):
+                next_generation((status, None))
+
+    def test_readable_pair_with_conflicting_generations_still_blocks(self):
+        pair = (self.new, encode(8, self.session, b"conflicting snapshot"))
+        result = probe(pair.__getitem__)
+        self.assertEqual(result, ("conflict", None))
+        with self.assertRaises(ValueError):
+            next_generation(result)
 
 
 if __name__ == "__main__":
