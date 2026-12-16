@@ -95,6 +95,12 @@ int main(void) {
     assert(entry.recent[door_task_history_index(&entry, 21)].id == 21);
     assert(entry.recent[door_task_history_index(&entry, 0)].id == 26);
     assert(entry.recent[door_task_history_index(&entry, UINT64_MAX)].id == 26);
+    DoorTaskSnapshot detached;
+    assert(door_task_snapshot(&detached) && detached.count == DOOR_TASK_JOURNAL_LIMIT);
+    char captured[1024], after_rotation[1024];
+    const size_t captured_size = door_task_export_v1(&detached, captured, sizeof captured);
+    assert(captured_size > 0 && captured_size == strlen(captured));
+    assert(strstr(captured, "\ntask id=19 ") && strstr(captured, "\ntask id=26 "));
     const uint64_t added = door_task_begin(DOOR_TASK_NATIVE_LAB);
     assert(added == 27 && door_task_finish(added, DOOR_TASK_EXITED, 0, true, 0));
     assert(door_task_snapshot(&entry));
@@ -108,6 +114,9 @@ int main(void) {
     assert(strstr(report, "DOOR_TASKS_V1\nboot=verified id=2\n") == report);
     assert(strstr(report, "task id=20 scope=pe-lab unknown launch-pages=23 cleanup=verified\n"));
     assert(strstr(report, "task id=27 scope=native exit status=0 launch-pages=unknown cleanup=verified\n"));
+    assert(door_task_export_v1(&detached, after_rotation, sizeof after_rotation) == captured_size);
+    assert(memcmp(captured, after_rotation, captured_size + 1) == 0);
+    assert(!strstr(after_rotation, "\ntask id=27 "));
     assert(!strstr(report, "task id=19") && !strstr(report, "task id=2 "));
     assert(door_task_export_v1(&entry, exact, size + 1) == size);
     assert(strcmp(exact, report) == 0);
