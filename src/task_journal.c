@@ -101,8 +101,10 @@ static size_t export_snapshot(const DoorTaskSnapshot *snapshot, char *out) {
     export_text(out, &len, "DOOR_TASKS_V1\n");
     if (snapshot->boot.id) {
         if (snapshot->boot.source != DOOR_TASK_BOOT_PROBE ||
-            snapshot->boot.outcome != DOOR_TASK_BOOT_VERIFIED) return 0;
-        export_text(out, &len, "boot=verified id=");
+            (snapshot->boot.outcome != DOOR_TASK_BOOT_VERIFIED &&
+             snapshot->boot.outcome != DOOR_TASK_UNCONFIRMED)) return 0;
+        export_text(out, &len, snapshot->boot.outcome == DOOR_TASK_BOOT_VERIFIED ?
+                    "boot=verified id=" : "boot=unconfirmed id=");
         export_number(out, &len, snapshot->boot.id);
         export_char(out, &len, '\n');
     }
@@ -112,7 +114,7 @@ static size_t export_snapshot(const DoorTaskSnapshot *snapshot, char *out) {
         previous = record->id;
         if (record->source == DOOR_TASK_BOOT_PROBE) {
             if (record->id != snapshot->boot.id ||
-                record->outcome != DOOR_TASK_BOOT_VERIFIED) return 0;
+                record->outcome != snapshot->boot.outcome) return 0;
             continue;
         }
         if (record->id == snapshot->boot.id ||
