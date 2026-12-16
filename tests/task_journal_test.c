@@ -90,6 +90,13 @@ int main(void) {
     assert(door_task_export_v1(&before, exact, sizeof exact) &&
            strcmp(exact, "DOOR_TASKS_V1\nboot=verified id=2\n"
                   "task id=1 scope=native unknown launch-pages=unknown cleanup=unconfirmed\n") == 0);
+    DoorTaskSnapshot uncertain = before;
+    uncertain.boot.outcome = uncertain.recent[1].outcome = DOOR_TASK_UNCONFIRMED;
+    assert(door_task_export_v1(&uncertain, exact, sizeof exact) &&
+           strcmp(exact, "DOOR_TASKS_V1\nboot=unconfirmed id=2\n"
+                  "task id=1 scope=native unknown launch-pages=unknown cleanup=unconfirmed\n") == 0);
+    uncertain.recent[1].outcome = DOOR_TASK_BOOT_VERIFIED;
+    assert(!door_task_export_v1(&uncertain, exact, sizeof exact));
     puts("Bounded task journal snapshots and boot evidence verified.");
     return 0;
 }
