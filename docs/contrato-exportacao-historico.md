@@ -1,11 +1,10 @@
 # Histórico de execução: contrato proposto de exportação e recuperação
 
-Estado: **proposta**, sem mudança no kernel, no volume ou no comportamento de Sistema.
+Estado: **experimental no ramo**, com exportação local no console, sem mudança no volume ou no comportamento de Sistema.
 O histórico atual guarda até oito ocorrências em RAM; o ID só vale no boot.
-A vista gráfica e `tasks pages` consultam a mesma medição. O caminho serial
-é automático apenas para os testes; exportar dados nunca será implícito.
+A vista gráfica e `tasks pages` consultam a mesma medição. A exportação serial exige o comando explícito `tasks export`. Nenhum arquivo é gravado.
 
-## Próximo incremento: exportação explícita em memória
+## Exportação explícita em memória
 
 - Capturar um único snapshot do histórico e formatá-lo fora da região de
   captura. Se o anel avançar durante a formatação, a saída ainda representa
