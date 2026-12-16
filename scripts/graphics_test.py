@@ -2213,6 +2213,16 @@ def main():
                                 serial.sendall(b"tasks pages\r")
                                 details = await_serial(serial, transcript, b"door> ", 5)
                                 assert b"14 Door saida=0 | paginas verificadas | ao iniciar=7\r\n" in details, details
+                                serial.sendall(b"tasks export\r")
+                                exported = await_serial(serial, transcript, b"door> ", 5)
+                                assert b"DOOR_TASKS_V1\r\nboot=verified id=1\r\n" in exported, exported
+                                assert b"task id=14 scope=native exit status=0 launch-pages=7 cleanup=verified\r\n" in exported, exported
+                                exported_ids = re.findall(rb"^task id=(\d+) ", exported, re.MULTILINE)
+                                assert [int(value) for value in exported_ids] == list(range(7, 15)), exported
+                                exported_view = images / "door-task-history-after-export.png"
+                                execute(channel, "screendump", {"filename": str(exported_view), "format": "png"})
+                                with Image.open(exported_view) as frame, Image.open(images / "door-task-history-14.png") as before:
+                                    assert frame.convert("RGB").tobytes() == before.convert("RGB").tobytes()
                                 send_key(channel, "esc")
                                 await_serial(serial, transcript, b"DOOR_TASK_VIEW_CLOSED\r\n", 5)
                                 print("Door task history: stable IDs and observed startup pages; boot diagnostic stays separate.")
