@@ -1,4 +1,5 @@
 """Host-only model of the Door export recovery contract; never opens a device."""
+import errno
 import hashlib
 import struct
 import unittest
@@ -68,6 +69,75 @@ def next_generation(recovery):
     if status not in ("empty", "valid") or (record and record[0] == MAX_GEN):
         raise ValueError("recovery required")
     return record[0] + 1 if record else 1
+
+
+def publish_model(backend, session, payload):
+    """Exercise the proposed write ordering against an in-memory fixture."""
+    observed = []
+    for index in range(2):
+        try:
+            observed.append(backend.read(index))
+        except OSError as error:
+            observed.append(error)
+
+    def read(index):
+        value = observed[index]
+        if isinstance(value, OSError):
+            raise value
+        return value
+
+    recovery = probe(read)
+    generation = next_generation(recovery)
+    active = next((index for index, slot in enumerate(observed)
+                   if recovery[1] is not None and decode(slot) == recovery[1]), None)
+    inactive = 0 if active is None else 1 - active
+    data, marker = encode(generation, session, payload)
+    backend.stage(inactive, 0, data)
+    backend.sync()
+    backend.stage(inactive, 1, marker)
+    backend.sync()
+
+
+class RamSlots:
+    """Fixture only; stage and durable buffers never open a file or device."""
+    def __init__(self, slots, *, full_at=None, capacity=None, sync_error=None):
+        self.slots = list(slots)
+        self.pending = None
+        self.full_at = full_at
+        self.capacity = capacity
+        self.sync_error = sync_error
+        self.calls = []
+
+    def read(self, index):
+        value = self.slots[index]
+        if isinstance(value, OSError):
+            raise value
+        return value
+
+    def stage(self, index, component, value):
+        self.calls.append(("stage", index, component))
+        if self.full_at == component and len(value) > self.capacity:
+            # A short write may have become visible despite the ENOSPC.
+            self.pending = (index, component, value[:self.capacity])
+            self.flush_pending()
+            raise OSError(errno.ENOSPC, "simulated capacity exhausted")
+        self.pending = (index, component, value)
+
+    def flush_pending(self):
+        index, component, value = self.pending
+        slot = list(self.slots[index])
+        slot[component] = value
+        self.slots[index] = tuple(slot)
+        self.pending = None
+
+    def sync(self):
+        index, component, _ = self.pending
+        self.calls.append(("sync", index, component))
+        if self.sync_error == (component, "before"):
+            raise OSError(errno.EIO, "simulated sync failure before durability")
+        self.flush_pending()
+        if self.sync_error == (component, "after"):
+            raise OSError(errno.EIO, "simulated sync failure after durability")
 
 
 class RecoveryTest(unittest.TestCase):
@@ -158,6 +228,43 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(result, ("conflict", None))
         with self.assertRaises(ValueError):
             next_generation(result)
+
+
+    def test_quota_short_write_never_replaces_last_confirmed_snapshot(self):
+        for active in range(2):
+            for part in range(2):
+                for capacity in (0, 1, len(self.new[part]) - 1):
+                    slots = (self.old, self.stale) if active == 0 else (self.stale, self.old)
+                    fixture = RamSlots(slots, full_at=part, capacity=capacity)
+                    with self.assertRaises(OSError) as caught:
+                        publish_model(fixture, b"B" * 16, bytes(range(256)) * 4)
+                    self.assertEqual(caught.exception.errno, errno.ENOSPC)
+                    self.assertEqual(fixture.slots[active], self.old)
+                    self.assertEqual(probe(fixture.slots.__getitem__), ("valid", decode(self.old)))
+                    self.assertEqual(fixture.calls, [
+                        ("stage", 1 - active, 0), ("sync", 1 - active, 0),
+                        ("stage", 1 - active, 1), ("sync", 1 - active, 1),
+                    ][:part * 2 + 1])
+
+    def test_sync_fault_yields_only_last_known_or_complete_next_snapshot(self):
+        for phase in (0, 1):
+            for timing in ("before", "after"):
+                fixture = RamSlots((self.stale, self.old), sync_error=(phase, timing))
+                with self.assertRaises(OSError) as caught:
+                    publish_model(fixture, b"B" * 16, bytes(range(256)) * 4)
+                self.assertEqual(caught.exception.errno, errno.EIO)
+                expected = self.new if (phase, timing) == (1, "after") else self.old
+                self.assertEqual(fixture.slots[1], self.old)
+                self.assertEqual(probe(fixture.slots.__getitem__), ("valid", decode(expected)))
+
+    def test_exact_capacity_and_unreadable_gate(self):
+        fixture = RamSlots((self.stale, self.old), full_at=1, capacity=MARKER.size)
+        publish_model(fixture, b"B" * 16, bytes(range(256)) * 4)
+        self.assertEqual(fixture.slots, [self.new, self.old])
+        unreadable = RamSlots((OSError(errno.EIO, "simulated read error"), self.old))
+        with self.assertRaises(ValueError):
+            publish_model(unreadable, self.session, b"must not stage")
+        self.assertEqual(unreadable.calls, [])
 
 
 if __name__ == "__main__":

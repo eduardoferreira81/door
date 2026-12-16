@@ -99,6 +99,21 @@ válido, corrupção sem par válido e conflito não equivalem a volume novo.
 O teste injeta falhas no leitor em memória nas duas ordens de slots. Isso
 não prova recuperação de dispositivo real.
 
+### Falha de capacidade e sincronização simuladas
+
+O fixture de host modela buffers separados de preparação e confirmação.
+A atualização, com um único gravador, seleciona somente o slot inativo e sincroniza a carga
+inteira antes de gravar o marcador. Falta de espaço simulada durante
+uma gravação curta, na carga ou no marcador, não altera o último registro
+confirmado. A próxima tentativa deve começar com uma leitura completa.
+Se a sincronização do marcador reporta erro depois de efetivar a escrita,
+somente a releitura pode confirmar qual das duas edições integrais ficou
+disponível; a chamada não relata sucesso.
+
+A capacidade e os erros aqui são injetados em RAM, não medidos em um
+dispositivo, e não comprovaram falta de espaço real, tolerância física ou
+persistência no FAT16. Nenhum gravador é incluído no Door.
+
 ## Evidências exigidas
 
 | Ambiente | Provar |
