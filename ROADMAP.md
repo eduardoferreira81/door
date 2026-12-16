@@ -82,5 +82,7 @@ desenho de gravação e recuperação validado. A medição conta novas páginas
 por registro, e não é pico de RAM, cota ou inventário dos processos.
 O console oferece `tasks export` por ação explícita, sem escrever no
 volume. O [contrato de exportação](docs/contrato-exportacao-historico.md)
-mantém a persistência como proposta futura. Próximo: confirmar em QEMU
-que a exportação preserva o quadro e os IDs apresentados em Sistema.
+mantém a persistência como proposta futura. O QEMU confirmou que exportar
+preserva os pixels do quadro selecionado e os IDs apresentados. O teste de
+host exercita o orçamento de 1 KiB com IDs, código de saída e páginas no
+limite decimal: exige capacidade exata e nenhuma escrita quando falta espaço.
