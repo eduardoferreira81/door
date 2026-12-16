@@ -1,6 +1,7 @@
 #include "../src/task_journal.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 int main(void) {
     DoorTaskSnapshot entry, before;
@@ -68,6 +69,27 @@ int main(void) {
     assert(entry.recent[door_task_history_index(&entry, 21)].id == 21);
     const DoorTaskSnapshot empty = {0};
     assert(door_task_history_index(&empty, 21) == 0);
+    char report[1024], exact[1024];
+    size_t size = door_task_export_v1(&entry, report, sizeof report);
+    assert(size > 0 && strlen(report) == size);
+    assert(strstr(report, "DOOR_TASKS_V1\nboot=verified id=2\n") == report);
+    assert(strstr(report, "task id=20 scope=pe-lab unknown launch-pages=23 cleanup=verified\n"));
+    assert(strstr(report, "task id=27 scope=native exit status=0 launch-pages=unknown cleanup=verified\n"));
+    assert(!strstr(report, "task id=19") && !strstr(report, "task id=2 "));
+    assert(door_task_export_v1(&entry, exact, size + 1) == size);
+    assert(strcmp(exact, report) == 0);
+    memset(exact, '!', sizeof exact);
+    assert(!door_task_export_v1(&entry, exact, size));
+    for (size_t i = 0; i < sizeof exact; ++i) assert(exact[i] == '!');
+    DoorTaskSnapshot invalid = entry;
+    invalid.recent[1].id = invalid.recent[0].id;
+    assert(!door_task_export_v1(&invalid, exact, sizeof exact) && exact[0] == '!');
+    invalid.count = DOOR_TASK_JOURNAL_LIMIT + 1;
+    assert(!door_task_export_v1(&invalid, exact, sizeof exact));
+    assert(door_task_export_v1(&empty, exact, sizeof exact) && strcmp(exact, "DOOR_TASKS_V1\n") == 0);
+    assert(door_task_export_v1(&before, exact, sizeof exact) &&
+           strcmp(exact, "DOOR_TASKS_V1\nboot=verified id=2\n"
+                  "task id=1 scope=native unknown launch-pages=unknown cleanup=unconfirmed\n") == 0);
     puts("Bounded task journal snapshots and boot evidence verified.");
     return 0;
 }
