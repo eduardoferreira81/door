@@ -1,6 +1,6 @@
 # Histórico de execução: contrato proposto de exportação e recuperação
 
-Estado: **experimental no ramo**, com exportação local no console, sem mudança no volume ou no comportamento de Sistema.
+Estado: **exportação local validada em QEMU**. Persistência ainda é proposta, sem mudança no volume ou no comportamento de Sistema.
 O histórico atual guarda até oito ocorrências em RAM; o ID só vale no boot.
 A vista gráfica e `tasks pages` consultam a mesma medição. A exportação serial exige o comando explícito `tasks export`. Nenhum arquivo é gravado.
 
@@ -37,6 +37,39 @@ Se nenhuma passar, sinalize histórico indisponível sem reparo automático.
 Não misture identificadores de boots distintos; dados sem identidade de
 sessão verificável não retornam ao histórico ativo. Retenção e exclusão
 serão escolhas do usuário, não pré-requisitos de inicialização.
+
+### Seleção e publicação a provar em host
+
+1. Classificar cada slot antes de comparar gerações: tamanho permitido,
+   versão conhecida, identidade de sessão válida, checksum correto e
+   confirmação vinculada à mesma geração e ao mesmo conteúdo. Um slot
+   estruturalmente inválido nunca ganha por ter uma geração maior.
+2. Só substituir o slot inativo. Gravar e sincronizar o registro inteiro;
+   depois publicar e sincronizar a confirmação. A confirmação anterior no
+   próprio slot não deve validar a carga nova nem uma carga parcial.
+3. Em reinício, escolher o maior número de geração entre os slots válidos.
+   Se ambos tiverem a mesma geração e conteúdo idêntico, a seleção é
+   indiferente. Se divergirem, indicar conflito sem reescrever nenhum slot.
+   Não fazer a geração voltar a zero ao atingir seu limite: recusar a
+   próxima gravação até haver um procedimento de recuperação explícito.
+4. Separar seleção de registro e apresentação. Uma edição de outro boot
+   nunca entra no anel ativo; se o produto oferecer consulta a sessões
+   anteriores, mostrá-las separadamente e somente por ação explícita.
+
+A primeira prova deve simular o desligamento reiniciando o leitor a partir
+dos bytes **duráveis**, sem estruturas em memória do gravador. Com somente
+uma edição confirmada, qualquer interrupção antes da confirmação durável
+deve recuperar aquela edição. Depois da confirmação durável, a nova edição
+deve ser recuperada. Quando uma sincronização falhar, o teste deve aceitar
+qualquer um desses dois resultados íntegros, pois a confirmação pode ter
+chegado ao suporte antes do erro. Não aceitar carga parcial nem combinação
+entre slots. Em caso de confirmação incompleta, versão desconhecida ou
+metadados corrompidos, o teste deve verificar a escolha do outro slot
+válido ou a ausência de histórico, conforme o caso.
+
+Esta especificação não comprova durabilidade de um dispositivo real. Um
+protótipo em memória pode validar a seleção e as falhas simuladas sem
+introduzir nenhum caminho de escrita na imagem do Door.
 
 ## Evidências exigidas
 
